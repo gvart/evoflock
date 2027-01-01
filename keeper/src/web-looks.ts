@@ -25,12 +25,13 @@ function write(dir: string, s: State): void { const tmp = join(dir, `${FILE}.tmp
 
 /** For whoever installs an extension: keeps its look, switched off, and answers the id it is kept under, or what is wrong with it.
  *  A look that the same extension brought before is replaced, and stays on if it was. `base`: the app's own values (baseOf). */
-export function putLook(dir: string, base: Required<Look>, look: unknown, o: { name: string; by: Kept['by']['kind']; from?: string; extension: string; now: number }): { id: string } | { problems: string[] } {
-  const wrong = problems(look, base)
+export function putLook(dir: string, base: Required<Look>, look: unknown, o: { name: string; by: Kept['by']['kind']; from?: string; extension: string; now: number; /** screens that were checked already (screen-rules.ts) */ screens?: Screen[] }): { id: string } | { problems: string[] } {
+  // screens may come without a look
+  const wrong = look === undefined && o.screens?.length ? [] : problems(look, base)
   if (wrong.length) return { problems: wrong }
   const s = readLooks(dir), was = s.list.find((x) => x.extension === o.extension), rest = s.list.filter((x) => x !== was)
   if (rest.length >= MOST) return { problems: [`A home keeps ${MOST} looks at most. Remove one first.`] }
-  const kept: Kept = { id: was?.id ?? randomBytes(8).toString('hex'), name: o.name.replace(/\s+/g, ' ').trim().slice(0, NAME) || 'A look', by: { kind: o.by, ...(o.from ? { name: o.from.slice(0, 120) } : {}) }, look: tidy(look as Look), added: o.now, extension: o.extension }
+  const kept: Kept = { id: was?.id ?? randomBytes(8).toString('hex'), name: o.name.replace(/\s+/g, ' ').trim().slice(0, NAME) || 'A look', by: { kind: o.by, ...(o.from ? { name: o.from.slice(0, 120) } : {}) }, look: look === undefined ? {} : tidy(look as Look), ...(o.screens?.length ? { screens: o.screens } : {}), added: o.now, extension: o.extension }
   write(dir, { list: [...rest, kept], on: s.on })
   return { id: kept.id }
 }
@@ -45,17 +46,21 @@ export function removeOf(dir: string, extension: string): number {
 export const LOOK_FILE = 64 * 1024
 /** Reads such a file and says what the look is like, or what is wrong with it; with `keep` the home keeps it, switched off, as
  *  made by that agent. `file`: the id of the file in the chat, by which the same proposal is kept once. `css`: the app's tokens.css. */
-export function proposed(dir: string, css: string, raw: Buffer, o: { file: string; from: string | null; keep: boolean; now: number }): { name: string; problems: string[]; facts?: Facts; kept: string | null; on?: boolean; looks?: { list: (Kept & { facts: Facts })[]; on: string | null } } {
+export function proposed(dir: string, css: string, raw: Buffer, o: { file: string; from: string | null; keep: boolean; now: number }): { name: string; problems: string[]; facts?: Facts; kept: string | null; /** what it adds, when it is a screen an agent proposes: the screens as the home would keep them, and what they read */ screens?: Screen[]; reads?: string[]; on?: boolean; looks?: { list: (Kept & { facts: Facts })[]; on: string | null } } {
   const base = baseOf(css), extension = `chat:${o.file}`
-  const read = (): { format?: unknown; name?: unknown; look?: unknown } | null => { try { return raw.length <= LOOK_FILE ? JSON.parse(raw.toString('utf8')) as { format?: unknown } : null } catch { return null } }
+  const read = (): { format?: unknown; name?: unknown; look?: unknown; screens?: unknown; reads?: unknown } | null => { try { return raw.length <= LOOK_FILE ? JSON.parse(raw.toString('utf8')) as { format?: unknown } : null } catch { return null } }
   const v = read()
   const name = typeof v?.name === 'string' ? v.name.replace(/\s+/g, ' ').trim().slice(0, NAME) : ''
   if (!v || typeof v !== 'object' || v.format !== 'evoflock-look' || !name) return { name, problems: ['This is not a look an agent proposed.'], kept: null }
-  const wrong = problems(v.look, base)
+  // an agent proposes colours, or screens of the app's own lists; a page it wrote itself and a screen in place of one of the app's are not proposed this way
+  const adds = v.screens !== undefined, look = adds && v.look === undefined ? undefined : v.look
+  const own = adds && Array.isArray(v.screens) && v.screens.some((x) => x && typeof x === 'object' && ('frame' in x || 'replaces' in x)) ? ['An agent proposes screens made of the app’s own lists and boards, and none in place of a page of the app.'] : []
+  const wrong = [...(look === undefined ? [] : problems(look, base)), ...own, ...(adds && !own.length ? screenProblems(v.screens, v.reads) : [])]
   if (wrong.length) return { name, problems: wrong, kept: null }
-  if (o.keep) { const r = putLook(dir, base, v.look, { name, by: 'agent', ...(o.from ? { from: o.from } : {}), extension, now: o.now }); if ('problems' in r) return { name, problems: r.problems, kept: null } }
+  const screens = adds ? tidyScreens(v.screens, v.reads) : undefined
+  if (o.keep) { const r = putLook(dir, base, look, { name, by: 'agent', ...(o.from ? { from: o.from } : {}), extension, now: o.now, ...(screens ? { screens } : {}) }); if ('problems' in r) return { name, problems: r.problems, kept: null } }
   const s = readLooks(dir), had = s.list.find((x) => x.extension === extension)
-  return { name, problems: [], facts: factsOf(tidy(v.look as Look), base), kept: had?.id ?? null, on: !!had && s.on === had.id, ...(o.keep ? { looks: { list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, base), moves: says(x.arrange) })), on: s.on } } : {}) }
+  return { name, problems: [], facts: factsOf(look === undefined ? {} : tidy(look as Look), base), ...(screens ? { screens, reads: readsOf(screens) } : {}), kept: had?.id ?? null, on: !!had && s.on === had.id, ...(o.keep ? { looks: { list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, base), moves: says(x.arrange), reads: readsOf(x.screens) })), on: s.on } } : {}) }
 }
 
 type Needs = {

@@ -2441,6 +2441,11 @@ With MinIO, use the address for programs (often port 9000), not the one of its w
   { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::my-bucket/*"] } ] }
 ```
 
+- **An agent can propose a screen too.** With its tool `propose_screen` it names a screen, where it stands (the menu,
+  every agent, every project) and up to six parts: your agents, your work, what waits for you or your projects, each
+  as a list or a board. The card in your talk says what the screen shows and reads. "Try it for 30 seconds" puts it
+  into the app in this window, "Keep it" on every device, and it stands under Your app as made by that agent. An agent
+  writes no code for it, and can't propose a page of its own or a screen in place of one of the app's.
 - **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
   tried again every hour, and after 30 hours without a copy it stands under what needs you.
 - **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.

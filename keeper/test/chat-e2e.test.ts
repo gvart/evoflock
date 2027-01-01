@@ -371,6 +371,18 @@ test('a look an agent proposes: checked by its engine, sent as a file, and kept 
   assert.equal((await w.call('GET', `/files/${mine.id}/look`)).status, 404)
 })
 
+test('a screen an agent proposes: written by its engine from plain choices, sent as a file, and kept by the home only when the person says so', async () => {
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  const said = await pip.use('propose_screen', { name: 'Morning round', text: 'One page for your first look of the day.', place: 'menu', parts: [{ name: 'Who is up', shows: 'agents', as: 'list' }, { name: 'Waits for you', shows: 'waits', as: 'board', empty: 'Nothing waits.' }] })
+  assert.match(said.text, /^proposed as a card/)
+  const m = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'One page for your first look of the day.')
+  assert.equal(m.files[0].name, 'morning-round-screen.look')
+  const seen = await w.call('GET', `/files/${m.files[0].id}/look`)
+  assert.deepEqual([seen.name, seen.from, seen.problems, seen.kept, seen.reads, seen.screens[0].place, seen.screens[0].parts.map((p: any) => p.own)], ['Morning round', 'Pip', [], null, ['your agents', 'what waits for you'], 'menu', ['agents', 'waits']])
+  const kept = await w.call('POST', `/files/${m.files[0].id}/look`, {})
+  assert.deepEqual([kept.looks.on, kept.looks.list.at(-1).by, kept.looks.list.at(-1).screens[0].id, kept.looks.list.at(-1).reads], [null, { kind: 'agent', name: 'Pip' }, 'morning-round', ['your agents', 'what waits for you']])
+})
+
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
   assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
   const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })

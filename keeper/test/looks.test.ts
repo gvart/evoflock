@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { arrangeProblems, says, tidyArrange } from '../src/arrange-rules.ts'
 import { readsOf, screenProblems, tidyScreens } from '../src/screen-rules.ts'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
-import { framed, pageFile, lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
+import { framed, pageFile, lookPages, proposed, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
 const CSS = readFileSync(join(import.meta.dirname, '../public/tokens.css'), 'utf8'), base = baseOf(CSS)
 const PAPER = { light: { bg: '#F4EFE4', surface: '#FBF7EE', raised: '#E9E1D0', t1: '#2B2A26', t2: '#45423B', t3: '#5C574D', acc: '#1F5F78', key: '#2B2A26', 'r-3': '12px' } }
@@ -202,4 +202,17 @@ test('a page an extension wrote itself: its files come along, are checked by the
     await h.ask('DELETE', `/${id}`)
     assert.equal(pageFile(h.dir, id, 'tide.html'), null); assert.equal(existsSync(join(h.dir, 'app-look-pages', id)), false)
   } finally { await h.close() }
+})
+
+test('screens an agent proposes: only the app\'s own lists, never a page it wrote itself or one in place of a page of the app', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'looks-')), o = { file: 'f1', from: 'Pip', keep: false, now: 7 }
+  const file = (more: object) => Buffer.from(JSON.stringify({ format: 'evoflock-look', v: 1, name: 'Morning', reads: { team: { own: 'agents' } }, ...more }))
+  const screen = { id: 'morning', name: 'Morning', place: 'menu', parts: [{ name: 'Who is up', read: 'team', show: 'list' }] }
+  const seen = proposed(dir, CSS, file({ screens: [screen] }), o)
+  assert.deepEqual([seen.problems, seen.kept, seen.reads, seen.screens![0]!.parts[0]!.own, readLooks(dir).list.length], [[], null, ['your agents'], 'agents', 0])
+  assert.match(proposed(dir, CSS, file({ screens: [{ ...screen, replaces: 'front' }] }), o).problems[0]!, /none in place of a page/)
+  assert.match(proposed(dir, CSS, file({ screens: [{ id: 'x', name: 'X', place: 'menu', frame: 'x.html' }] }), o).problems[0]!, /own lists and boards/)
+  assert.match(proposed(dir, CSS, file({ screens: [{ ...screen, parts: [{ name: 'Far', read: 'far', show: 'list' }] }] }), o).problems[0]!, /says only "own"/)
+  const kept = proposed(dir, CSS, file({ screens: [screen] }), { ...o, keep: true })
+  assert.deepEqual([typeof kept.kept, readLooks(dir).list[0]!.screens![0]!.id, readLooks(dir).list[0]!.by, readLooks(dir).on], ['string', 'morning', { kind: 'agent', name: 'Pip' }, null])
 })
