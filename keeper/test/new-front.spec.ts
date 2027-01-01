@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
+import { workIn } from './fixtures/work.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo() })
@@ -50,5 +51,36 @@ test('with a team, Home says who got better against the score before, and what p
   await expect(better).toContainText('8 of 10')
   await expect(better).toContainText(/3 more than on /)
   await expect(page.getByRole('link', { name: /^Moss practises Admits a gap/ })).toHaveAttribute('href', /#\/train\/dddddddddddd$/)
+  expect(wrong).toEqual([])
+})
+
+test('Home counts what waits as the menu does, says what is asked, and keeps long names in their tiles', async ({ page }) => {
+  const work = workIn(house), name = 'A rather long name for a book about birds of the balcony', P = work.projects
+  const id = P.create({ name, about: 'Birds', team: [2, 3], lead: 2, most: 10 }).id, its = (who: number) => ({ project: (P.seenBy({ creature: who, life: 1 })!.projects as { name: string; project: number }[]).find((p) => p.name === name)!.project })
+  work.step(2, 'plan', { ...its(2), gives: 'A book', steps: [{ title: 'Draw', who: 'Moss', after: [] }, { title: 'Print', who: 'Pip', after: [1] }] })
+  P.start(id)
+  work.step(2, 'take', { ...its(2), step: 1 }); work.step(2, 'ask', { ...its(2), step: 1, text: 'Pencil or colour?', options: ['Pencil', 'Colour'] })
+  work.alone(1, { name: 'Website for the garden club', about: 'A website', gives: 'A website', steps: [{ title: 'Draw the pages' }, { title: 'Put them online' }] })
+  const wrong = await enter(page), list = page.getByRole('list', { name: 'Your home now' })
+  const moss = list.getByRole('link', { name: 'Moss, needs you' })
+  await expect(moss).toContainText('Pencil or colour?')
+  const n = Number(/(\d+) things? waits? for you/.exec(await page.locator('#page').innerText())![1])
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText(`Everything, ${n} waiting`)
+  // one that an agent does alone has its tile too
+  await expect(list.getByRole('link', { name: 'Project Website for the garden club' })).toBeVisible()
+  const wide = await list.locator('.k-who').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+  expect(wide).toEqual([])
+  // pressing it opens the question, to be answered
+  await moss.click()
+  await expect(page).toHaveURL(/#\/talk\/\d+\/./)
+  expect(wrong).toEqual([])
+})
+
+test('on a phone the way back to Home is in the tabs', async ({ page }) => {
+  const wrong = await enter(page, '#/work', 320), nav = page.getByRole('navigation', { name: 'Main' })
+  await nav.getByRole('link', { name: 'Home' }).click()
+  await expect(page).toHaveURL(/#\/front$/)
+  await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+  expect(await sideways(page)).toBe(false)
   expect(wrong).toEqual([])
 })

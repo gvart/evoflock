@@ -3,6 +3,7 @@ import { get, patch, post, del } from '../lib/api.js'
 import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
+import { bare } from '../lib/rich.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
@@ -15,6 +16,13 @@ export const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r
 /** Whose home it is first, then the rooms of several, then each agent alone. */
 const rank = (r) => (r.kind === 'room' ? 1 : byId(r.creature)?.home ? 0 : 2)
 export const inOrder = () => rooms().sort((a, b) => rank(a) - rank(b))
+/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
+export function lastSaid(r) {
+  const m = r.last
+  if (!m || m.kind !== 'said') return ''
+  const by = m.creature === null ? 'You' : r.kind === 'room' ? nameOf(byId(m.creature)) || m.name || 'Someone' : '', words = m.gone ? 'taken back' : bare(m.text).replace(/\s+/g, ' ').trim() || m.files.map((f) => f.name).join(', ')
+  return by ? `${by}: ${words}` : words
+}
 /** The talk with the one that looks after the home. */
 export const homeRoom = () => rooms().find((r) => rank(r) === 0) ?? null
 export const openRoom = async (cx) => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }

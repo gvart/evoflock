@@ -8,6 +8,8 @@
 .fr-b>b{font-family:var(--f-title);font-size:var(--fs-5);font-weight:var(--fw-4);line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere}
 .fr-b>span{color:var(--t3);font-size:var(--fs-1);line-height:1.4}
 .fr-q{flex:none;color:var(--t3);font-size:var(--fs-1)}
-.fr-m{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);padding:0 var(--sp-3);color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-2);text-decoration:none}
+.fr-v{display:-webkit-box;overflow:hidden;color:var(--t2);font-size:var(--fs-2);line-height:1.4;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.fr-a{display:flex;flex-wrap:wrap;gap:var(--sp-4);margin:var(--sp-4) 0 0}
+.fr-m{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-2);text-decoration:none}
 .m .fr{padding:var(--sp-4) var(--side) var(--sp-5)}.m .fr-g{grid-template-columns:minmax(0,1fr)}
 @media (prefers-reduced-motion:reduce){.fr-t{transition:none}}
