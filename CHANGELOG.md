@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.28.0](https://github.com/gvart/evoflock/compare/v0.27.0...v0.28.0) (2027-01-01)
+
+
+### New
+
+* a connection's page shows your own things there and sentences to try ([#403](https://github.com/gvart/evoflock/issues/403)) ([b7d58b3](https://github.com/gvart/evoflock/commit/b7d58b3a7a61e4a234db380021290707ce5c56df))
+* a live view an agent feeds stays over the writing field ([#410](https://github.com/gvart/evoflock/issues/410)) ([51a8b3f](https://github.com/gvart/evoflock/commit/51a8b3fa1769d83985aed4215a49216eb34855d2))
+* a project shows what its connections say about it ([#402](https://github.com/gvart/evoflock/issues/402)) ([c7f2035](https://github.com/gvart/evoflock/commit/c7f2035944d886e266d521e1f4404a8a03dd2ef7))
+* a pull request by Evoflock says whose agent made it ([#388](https://github.com/gvart/evoflock/issues/388)) ([9b32d84](https://github.com/gvart/evoflock/commit/9b32d841e089614ad1fb55241f647c8c96a911f9))
+* add an extension from a repository at GitHub ([#404](https://github.com/gvart/evoflock/issues/404)) ([de68b1a](https://github.com/gvart/evoflock/commit/de68b1afa7c2e1d70f6a89bea2a6acf9c649d667))
+* Agents and an agent's Now as cards ([#386](https://github.com/gvart/evoflock/issues/386)) ([89727c0](https://github.com/gvart/evoflock/commit/89727c0833377a76760dd7bb6085420c55d89afd))
+* an extension can give the app a look, tried before it stays ([#390](https://github.com/gvart/evoflock/issues/390)) ([f946801](https://github.com/gvart/evoflock/commit/f946801aebcb315b7b49c15019f414385231f787))
+* an extension can name what it changes of the app itself ([#395](https://github.com/gvart/evoflock/issues/395)) ([615697c](https://github.com/gvart/evoflock/commit/615697c4a6ebf0c24fd39d5b8a712e466925815b))
+* an extension's program runs in the closed box, where it is switched on ([#406](https://github.com/gvart/evoflock/issues/406)) ([0a17386](https://github.com/gvart/evoflock/commit/0a173862bdd316cad6cc4f9ad70476c80786225a))
+* an organization or team is chosen once for a connection ([#401](https://github.com/gvart/evoflock/issues/401)) ([89c9cd4](https://github.com/gvart/evoflock/commit/89c9cd4a2a438e047199cd2820dc7001201a99cf))
+* buttons of a card that change something ask first and work ([#398](https://github.com/gvart/evoflock/issues/398)) ([a95e4cb](https://github.com/gvart/evoflock/commit/a95e4cb52091682ed05f54d056a22b20b4b4f0a4))
+* experimental settings, and controls an agent builds for one question ([#407](https://github.com/gvart/evoflock/issues/407)) ([614580a](https://github.com/gvart/evoflock/commit/614580a20aad2dd79f34636e932519748759d5ee))
+* go back to an older version at Vercel from its card ([#378](https://github.com/gvart/evoflock/issues/378)) ([963e234](https://github.com/gvart/evoflock/commit/963e23419262d37814fe52fe254d35efc948444a))
+* jobs, films, files and questions stand in Talk as cards ([#385](https://github.com/gvart/evoflock/issues/385)) ([2ed4d51](https://github.com/gvart/evoflock/commit/2ed4d5161c2b71866523cd17a10b23a92f02f9c2))
+* merge, retry and take back from a GitHub card ([#380](https://github.com/gvart/evoflock/issues/380)) ([e978cee](https://github.com/gvart/evoflock/commit/e978ceec21b62be3aace0b52983aef6dd4f08c03))
+* pictures in the cards of extensions, and buttons that give work ([#396](https://github.com/gvart/evoflock/issues/396)) ([4e5feaf](https://github.com/gvart/evoflock/commit/4e5feaf651bc919e271ef182e7d9474282e4e270))
+* plugin cards drawn from their blocks, on shared parts ([#381](https://github.com/gvart/evoflock/issues/381)) ([179b72e](https://github.com/gvart/evoflock/commit/179b72e9da18eeec73d4cd16ef0312611fa77967))
+* plugins are called extensions, in the app, the file format and the docs ([#393](https://github.com/gvart/evoflock/issues/393)) ([b86361b](https://github.com/gvart/evoflock/commit/b86361bc45579f655add534d856329481f1349b1))
+* published agents and publications that wait for review are cards ([#397](https://github.com/gvart/evoflock/issues/397)) ([10d28b2](https://github.com/gvart/evoflock/commit/10d28b26cfb146940c204d61ddad81e6dcbe5655))
+* removing a connection says what leaves the app with it ([#400](https://github.com/gvart/evoflock/issues/400)) ([73dea5c](https://github.com/gvart/evoflock/commit/73dea5cf711ede65c7f190c215fba0b77c3cbe09))
+* the app opens on Home, with a tile for every agent and project ([#389](https://github.com/gvart/evoflock/issues/389)) ([2a48535](https://github.com/gvart/evoflock/commit/2a48535768c94c9a5fd85bc6beb7a6cfbfe79803))
+* the closed box for an extension's program, not switched on yet ([#405](https://github.com/gvart/evoflock/issues/405)) ([839337a](https://github.com/gvart/evoflock/commit/839337a2679dc8f87c766b78822d5ddf176986ca))
+* the Extensions page has three tabs: your app, services, find more ([#394](https://github.com/gvart/evoflock/issues/394)) ([22241a0](https://github.com/gvart/evoflock/commit/22241a04d2dae478dba4ea1d3ecf817e5fbfba84))
+* the Lab shows what goes on as cards ([#391](https://github.com/gvart/evoflock/issues/391)) ([cafb4ae](https://github.com/gvart/evoflock/commit/cafb4ae98eb65d27d0a37a7c64b6228d8b559bb5))
+* the Services tab says extension where it said connection ([#408](https://github.com/gvart/evoflock/issues/408)) ([e8765bd](https://github.com/gvart/evoflock/commit/e8765bd91367a43b61f22e3510c59656e45d405b))
+* the widget of a connected extension is a tile on Home ([#399](https://github.com/gvart/evoflock/issues/399)) ([cbd9004](https://github.com/gvart/evoflock/commit/cbd9004a778bfaa6fc21a25df2ca2923abeb4983))
+* whiteboards, environments and the backup as cards that show how each stands ([#383](https://github.com/gvart/evoflock/issues/383)) ([1d9172d](https://github.com/gvart/evoflock/commit/1d9172d9f76b126369d565705eb570cd09325e68))
+* Work shows each project as a card, and a project's page begins with it ([#384](https://github.com/gvart/evoflock/issues/384)) ([4099692](https://github.com/gvart/evoflock/commit/4099692c8c85e872a9cf6292e658fb8289457ea7))
+
+
+### Fixed
+
+* a GitHub card counts checks right and stays after Try again ([#414](https://github.com/gvart/evoflock/issues/414)) ([35b25ab](https://github.com/gvart/evoflock/commit/35b25abb57babdcddcee8df653c6aacf91536222))
+* a whiteboard that is being deleted is not asked for again ([#409](https://github.com/gvart/evoflock/issues/409)) ([7b9c770](https://github.com/gvart/evoflock/commit/7b9c770d85f246a8db884c504a7a1ea742e90927))
+* GitHub cards appear for a signed-in account ([#413](https://github.com/gvart/evoflock/issues/413)) ([dea8e3a](https://github.com/gvart/evoflock/commit/dea8e3ae3a5a6f721c46d8b8ac0e93f3a6cd1df2))
+* the logo of a service stands in the middle of its box on every page ([#411](https://github.com/gvart/evoflock/issues/411)) ([c6122e1](https://github.com/gvart/evoflock/commit/c6122e135a423ed011fc9cd779450a2ebdc34115))
+
 ## [0.27.0](https://github.com/gvart/evoflock/compare/v0.26.0...v0.27.0) (2026-12-31)
 
 
