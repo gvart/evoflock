@@ -176,6 +176,9 @@ function drawMenu() {
 
 // ---- pages
 const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
+/** One that was only just made has no mind to read before it opens its eyes for the first time. */
+const unborn = (c, err) => !!c?.alive && c.state === 'waking' && (err.status === 503 || err.status === 409)
+const Unborn = (c) => html`<div class="none" role="status"><h1>${nameOf(c)} has not been awake yet</h1><p>What it thinks, learns and does stands here after it wakes for the first time.</p><a class="btn pri" href=${href('home', { c: c.id })}>See how it is</a></div>`
 const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
 /** A page of a feature that is switched off: what it is, and the switch. */
 const Off = (f) => html`<div class="none"><span class="offp">${icon(f.icon, 34)}</span><h1>${f.name} is switched off</h1><p>${f.line} Everything in it is still there.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => did(() => saveFeatures([...features(), f.id]))}>Switch it on</button><button type="button" class="btn" onclick=${() => history.back()}>Go back</button></div></div>`
@@ -223,7 +226,7 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(unborn(cx.creature, cx.error) ? Unborn(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   // the page's own buttons in the head of its place
   const place = placeHere()
