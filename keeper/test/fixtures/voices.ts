@@ -46,6 +46,14 @@ export function voices(house: Demo, clock: () => number = Date.now) {
     },
     /** Feeds its live view, or takes it down, as feed_live_view does. */
     feed: (id: number, data: unknown, done = false): void => { inChat((c) => c.feedAs(me(id), { data, done })) },
+    /** Proposes a look for the app, as propose_look keeps it: words with one file, name.look. */
+    look: (id: number, text: string, name: string, look: unknown): void => {
+      const data = Buffer.from(JSON.stringify({ format: 'evoflock-look', v: 1, name, look }))
+      const files = inChat((c) => { const f = c.newFileId(); writeFileSync(c.fileAt(f), data); return [c.keep(f, me(id), `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.look`, data.length)] })
+      const db = new DatabaseSync(join(house.dataOf(id), 'brain.db'))
+      db.prepare("INSERT INTO messages (direction, text, at, files) VALUES ('out', ?, ?, ?)").run(text, clock(), JSON.stringify(files))
+      db.close()
+    },
     /** Says something in a room with files of its own. */
     send: (id: number, r: number, text: string, files: { name: string; data: string | Buffer }[]): void => inChat((c) => {
       const l = files.map((x) => { const f = c.newFileId(), data = Buffer.from(x.data as string); writeFileSync(c.fileAt(f), data); return c.keep(f, me(id), x.name, data.length).id })

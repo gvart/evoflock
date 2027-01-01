@@ -154,3 +154,7 @@ button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: po
 .qpb { display: flex; flex-wrap: wrap; gap: var(--sp-2) } .qp .sm { margin: 0 }
 /* a live view an agent built, over the writing field (lib/live-view.js) */
 .lv { max-width: 640px; margin: 0 0 var(--sp-2); background: var(--surface) } .lv .k-who .sm { color: var(--t3) }
+/* a look an agent proposes, where its file was sent (lib/look-card.js) */
+.lkc { width: 460px; max-width: 100%; background: var(--surface) } .lkr { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: var(--sp-2) }
+.lkc .xcs { display: flex; gap: var(--sp-2) } .lkc .xcs i { flex: 1; height: 28px; border-radius: var(--r-1); box-shadow: inset 0 0 0 1px var(--edge) }
+.lkc .xcn { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0 } .lkc .xcn dd { margin: 0 } .lkc .xco { font-size: var(--fs-1); color: var(--ok-t) }

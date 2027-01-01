@@ -36,6 +36,23 @@ export function removeOf(dir: string, extension: string): number {
   return gone.length
 }
 
+/** The file an agent proposes a look with (its tool propose_look), as it lies in the chat. */
+export const LOOK_FILE = 64 * 1024
+/** Reads such a file and says what the look is like, or what is wrong with it; with `keep` the home keeps it, switched off, as
+ *  made by that agent. `file`: the id of the file in the chat, by which the same proposal is kept once. `css`: the app's tokens.css. */
+export function proposed(dir: string, css: string, raw: Buffer, o: { file: string; from: string | null; keep: boolean; now: number }): { name: string; problems: string[]; facts?: Facts; kept: string | null; on?: boolean; looks?: { list: (Kept & { facts: Facts })[]; on: string | null } } {
+  const base = baseOf(css), extension = `chat:${o.file}`
+  const read = (): { format?: unknown; name?: unknown; look?: unknown } | null => { try { return raw.length <= LOOK_FILE ? JSON.parse(raw.toString('utf8')) as { format?: unknown } : null } catch { return null } }
+  const v = read()
+  const name = typeof v?.name === 'string' ? v.name.replace(/\s+/g, ' ').trim().slice(0, NAME) : ''
+  if (!v || typeof v !== 'object' || v.format !== 'evoflock-look' || !name) return { name, problems: ['This is not a look an agent proposed.'], kept: null }
+  const wrong = problems(v.look, base)
+  if (wrong.length) return { name, problems: wrong, kept: null }
+  if (o.keep) { const r = putLook(dir, base, v.look, { name, by: 'agent', ...(o.from ? { from: o.from } : {}), extension, now: o.now }); if ('problems' in r) return { name, problems: r.problems, kept: null } }
+  const s = readLooks(dir), had = s.list.find((x) => x.extension === extension)
+  return { name, problems: [], facts: factsOf(tidy(v.look as Look), base), kept: had?.id ?? null, on: !!had && s.on === had.id, ...(o.keep ? { looks: { list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, base) })), on: s.on } } : {}) }
+}
+
 type Needs = {
   /** where the home keeps what is only its own (setup.json is there too) */
   dir: string

@@ -1,6 +1,7 @@
 // What came with a message, inside it: pictures that open large, films and sounds that play, texts that open beside the chat.
 import { agentCard, isAgentFile } from './agent-card.js'
 import { isTeamFile, teamCard } from './team-card.js'
+import { isLookFile, lookCard } from './look-card.js'
 import { isPage, isText, openText } from './artifact.js'
 import { changed, fileUrl, onChat } from './chat.js'
 import { textCard } from './rich.js'
@@ -89,7 +90,7 @@ const liveOf = (f, among) => (isPage(f.name) ? { id: f.id, with: among.filter((x
 /** One file that is neither seen nor heard. */
 const plain = (f, among = []) => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size), live: liveOf(f, among) })
   : html`<a class="mcd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>${weight(f.size)}, Save it</small></span></a>`)
-const card = (f, among) => (isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f), among) : plain(f, among))
+const card = (f, among) => (isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f), among) : isLookFile(f) ? lookCard(f, plain(f)) : plain(f, among))
 export function media(files) {
   if (!files.length) return ''
   const by = (k) => files.filter((f) => sort(f) === k), pics = by('pic')

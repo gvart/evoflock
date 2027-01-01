@@ -352,6 +352,25 @@ test('controls of its own: offered once the person switched them on, and the que
   assert.equal(pip.brain.state('tries'), '[]')
 })
 
+test('a look an agent proposes: checked by its engine, sent as a file, and kept by the home only when the person says so', async () => {
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  assert.match((await pip.use('propose_look', { name: 'Odd', text: 'x', look: { dark: { bg: 'red' } } })).text, /dark\.bg: a colour is written as #RRGGBB/)
+  assert.match((await pip.use('propose_look', { name: 'Odd', text: 'x', look: { dark: { font: '#112233' } } })).text, /no such name/)
+  assert.match((await pip.use('propose_look', { name: 'Odd', text: 'x', look: {} })).text, /changes nothing/)
+  assert.match((await pip.use('propose_look', { name: 'Warm paper', text: 'Warmer grounds, as you asked.', look: { dark: { bg: '#1D1B17', surface: '#262320', raised: '#322E29', 'r-3': '10px' } } })).text, /^proposed as a card/)
+  const m = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Warmer grounds, as you asked.')
+  assert.equal(m.files[0].name, 'warm-paper.look')
+  const seen = await w.call('GET', `/files/${m.files[0].id}/look`)
+  assert.deepEqual([seen.name, seen.from, seen.problems, seen.kept, seen.facts.changes], ['Warm paper', 'Pip', [], null, 4])
+  const kept = await w.call('POST', `/files/${m.files[0].id}/look`, {})
+  assert.deepEqual([typeof kept.kept, kept.looks.on, kept.looks.list.at(-1).by], ['string', null, { kind: 'agent', name: 'Pip' }])
+  // again: the same one, not a second
+  assert.equal((await w.call('POST', `/files/${m.files[0].id}/look`, {})).looks.list.length, kept.looks.list.length)
+  // a file of the person's own, and one that is no look, are none
+  const mine = (await w.upload('mine.look', Buffer.from(JSON.stringify({ format: 'evoflock-look', name: 'Mine', look: { dark: { bg: '#1D1B17' } } })))).file
+  assert.equal((await w.call('GET', `/files/${mine.id}/look`)).status, 404)
+})
+
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
   assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
   const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })
