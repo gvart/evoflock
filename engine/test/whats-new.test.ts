@@ -40,6 +40,7 @@ const NOT_TOLD: Record<string, number[]> = {
   "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425],
   "told in every wake or by the tool when it matters": [305],
   "what happens when their person takes a connection away": [325],
+  "this telling itself": [437],
 };
 /** From here on. What came before was there when agents began to be told. */
 const SINCE = [0, 24, 0];
