@@ -8,9 +8,15 @@ import { useExtensions } from '../src/connections.ts'
 import { askFor } from '../src/extension-ask.ts'
 import { readStore } from '../src/connection-store.ts'
 // @ts-expect-error a page's file, without types
+import { card as draw } from '../public/lib/blocks.js'
+// @ts-expect-error a page's file, without types
+import { text } from '../public/lib/view.js'
+// @ts-expect-error a page's file, without types
 import { tileOf } from '../public/lib/extension-tiles.js'
 
 const SHA = 'a'.repeat(40), PR = 'https://github.com/gvart/tide-clock/pull/20', RUN = 'https://github.com/gvart/tide-clock/actions/runs/7'
+/** What a card says of its checks, and the names of its buttons, as the page draws it. */
+const seen = (c: any) => { const t: string = text(draw({ show: c.show, buttons: c.buttons }, c.item, { name: c.name, press: () => {} })); return { checks: /<b>(\d+ of \d+)<\/b> passed<\/span>(?:<span>([^<]*)<\/span>)?/.exec(t)?.slice(1).filter(Boolean).join('; '), buttons: [...t.matchAll(/<button[^>]*>([^<]+)</g)].map((m) => m[1]) } }
 /** The extension that comes with the app, a connection somebody signed in to, a real relay, and a stand-in for GitHub. */
 async function here(t: Parameters<typeof github>[0] & Parameters<typeof world>[0]) {
   useExtensions(null)
@@ -43,6 +49,27 @@ test('a link to a failed build becomes a card, and its button tries it again', a
   assert.deepEqual([got.item.name, got.item.result, (got.item.jobs as unknown[]).length], ['Tests', 'failure', 1])
   const r = await press(RUN, got.buttons.findIndex((b: any) => b.name === 'Try again'), { project: 'gvart/tide-clock', run: '7' }); assert.ok(r.ok, r.error)
   assert.deepEqual(hub.sent.map((s) => s.path), ['POST /repos/gvart/tide-clock/actions/runs/7/rerun-failed-jobs'])
+})
+
+test('checks are counted as GitHub says them: in status and conclusion', async (t) => {
+  const { hub, card } = await here(t), of = async (...checks: [string, string][]) => { hub.g.pulls[30] = { sha: SHA, checks }; return seen((await card(PR.replace('20', '30')))!).checks }
+  assert.equal(await of(['tests', 'success']), '1 of 1')
+  const { hub: h, card: again } = await here(t)
+  h.g.pulls[31] = { sha: SHA, checks: [['tests', 'success'], ['lint', 'failure'], ['docs', 'skipped']] }
+  assert.equal(seen((await again(PR.replace('20', '31')))!).checks, '2 of 3; lint, failed')
+})
+
+test('the card of a build stays while it runs again and after it passed, and a build that never failed has one too', async (t) => {
+  const { hub, card, press } = await here(t), names = ['Find out why', 'Try again']
+  hub.g.runs[7] = { name: 'Tests', status: 'completed', conclusion: 'failure' }
+  const failed = (await card(RUN))!
+  assert.deepEqual(seen(failed), { checks: '0 of 1; tests, failed', buttons: names })
+  const r = await press(RUN, 1, { project: 'gvart/tide-clock', run: '7' }); assert.ok(r.ok, r.error)
+  const runs = (await card(RUN))!
+  assert.ok(runs, 'it does not vanish under the words that say it was started'); assert.equal(runs.item.result, 'queued')
+  assert.deepEqual(seen(runs), { checks: '0 of 1; tests, running', buttons: ['Find out why'] })
+  hub.g.runs[8] = { name: 'Tests', status: 'completed', conclusion: 'success' }
+  assert.deepEqual(seen((await card(RUN.replace(/7$/, '8')))!), { checks: '1 of 1', buttons: ['Find out why'] })
 })
 
 test('every path the GitHub extension reads is let through, and nothing outside the chosen projects', async (t) => {

@@ -99,9 +99,10 @@ export async function github(t: Pick<TestContext, 'after'>) {
     const ofPull = /^\/commits\/pull%2F(\d+)%2Fhead\/check-runs$/.exec(rest), pulled = ofPull ? g.pulls[Number(ofPull[1])] : undefined
     if (pulled) return say({ check_runs: (pulled.checks ?? [['tests', 'success']]).map(([name, conclusion]) => ({ name, status: 'completed', conclusion })) })
     if (/^\/pulls\/\d+\/files$/.test(rest)) return say([{ filename: 'clock.ts', additions: 3, deletions: 1 }])
-    if (/^\/actions\/runs\/\d+\/jobs$/.test(rest)) return say({ jobs: [{ name: 'tests', status: 'completed', conclusion: 'failure' }] })
+    if (/^\/actions\/runs\/\d+\/jobs$/.test(rest)) return say({ jobs: [{ name: 'tests', status: g.runs[Number(rest.split('/')[3])]?.status, conclusion: g.runs[Number(rest.split('/')[3])]?.conclusion }] })
     if (rest === '/actions/runs') return say({ workflow_runs: Object.entries(g.runs).map(([id, r]) => ({ id: Number(id), display_title: r.name, ...r })) })
     const built = /^\/actions\/runs\/(\d+)(\/rerun-failed-jobs)?$/.exec(rest), build = built ? g.runs[Number(built[1])] : undefined
+    if (build && built![2]) Object.assign(build, { status: 'queued', conclusion: null })
     if (build) return built![2] ? say({}, 201) : say({ id: Number(built![1]), ...build })
     if (/^\/actions\/workflows\/[\w.-]+\/dispatches$/.test(rest) && body) { res.writeHead(204); return void res.end() }
     if (rest === '/pulls' && body) return say({ number: 12, html_url: `${repo.html_url}/pull/12` }, 201)

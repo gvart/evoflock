@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerOf, fill, fillPath, linked, merged, news, shape, type Item, type Vars } from './extension-read.ts'
+import { answerOf, checkState, fill, fillPath, linked, merged, news, shape, type Item, type Vars } from './extension-read.ts'
 import { LIMITS as FORMAT, readExtension, seconds, type Extension, type Problem, type Read } from './extension.ts'
 
 /** The extensions that come with the app, one folder each. One that does not hold is left out and named, so that a slip in one
@@ -36,6 +36,11 @@ export async function cardItem(reads: Reads, connection: string, extension: Exte
     old ||= !!got.old; at = Math.max(at, got.at)
   }
   for (const [field, name] of Object.entries(c.lists ?? {})) { try { const got = await reads.get(connection, extension, name, item, o); if (got.items.length) item[field] = got.items; old ||= !!got.old } catch { /* the card stands without it */ } }
+  // a service says in its own fields how a check went, GitHub in `status` and `conclusion`: the card counts `state`
+  for (const b of c.show) {
+    const field = /^\{([^{}]*)\}$/.exec(String((b as { checks?: unknown }).checks ?? ''))?.[1], l = field === undefined ? undefined : item[field]
+    if (Array.isArray(l)) item[field!] = l.map((x) => (x && typeof x === 'object' && !('state' in x) && ('status' in x || 'conclusion' in x) ? { ...x, state: checkState(x as Item) } : x))
+  }
   return any ? { item, old, at } : null
 }
 
