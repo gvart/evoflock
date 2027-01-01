@@ -30,3 +30,17 @@ export function keepOnTask(keeperData: string, t: OnTask): void {
   renameSync(`${f}.tmp`, f)
 }
 export const forgetOnTask = (keeperData: string): void => rmSync(file(keeperData), { force: true })
+
+/** Who waits for an answer of the person, looked up at most every ten seconds. While that cannot be read, or the calls that
+ *  wait cannot, it is as it was: a time that stood still does not run on for that. */
+export function waitsForYou(list: () => Promise<{ asks?: { creature: number; state: string }[]; away?: true } | undefined>, now: () => number): () => Promise<Set<number>> {
+  let at = -Infinity, who = Promise.resolve(new Set<number>())
+  return () => {
+    const was = who
+    if (now() - at > 10_000) {
+      at = now()
+      who = list().then((r) => (r?.asks && !r.away ? new Set(r.asks.filter((a) => a.state === 'waiting' || a.state === 'running').map((a) => a.creature)) : was), () => was)
+    }
+    return who
+  }
+}
