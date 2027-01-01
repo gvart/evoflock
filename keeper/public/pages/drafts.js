@@ -1,14 +1,15 @@
 // The tab Drafts of the page Agents: those that were written and not woken yet, the newest draft of each.
 import { go as toPublish } from './publish-parts.js'
 import { post } from '../lib/api.js'
-import { living, nameOf, refresh, untried } from '../lib/house.js'
+import { livesAs, living, nameOf, refresh, untried } from '../lib/house.js'
 import { creature } from '../lib/creature.js'
 import { chip, empty, steps, whose } from '../lib/parts.js'
 import { date } from '../lib/time.js'
+import { sharedWords } from '../lib/published.js'
 import { purpose } from '../lib/purpose.js'
 import { ask, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { bring, colourFor, drafted, inShort, madeBy, sharedAs } from './draft-parts.js'
+import { bring, colourFor, drafted, inShort, madeBy } from './draft-parts.js'
 import { letIt } from './on-task.js'
 
 const FEW = 6
@@ -16,7 +17,7 @@ export const EMPTY = 'Ask an agent to write one for you, let one practise in the
 /** What stands out about it: what it can't do without comes first. */
 export function chipOf(d) {
   const n = d.needs ?? {}
-  if (living().some((c) => nameOf(c).trim().toLowerCase() === d.name.trim().toLowerCase())) return chip('One lives here', 'ok')
+  if (livesAs(d.name)) return chip('One lives here', 'ok')
   if (n.memory > 2) return chip(`Needs ${n.memory} GB`, 'need')
   if (d.files) return chip('Brings files', 'need')
   if (n.programs?.length) return chip('Needs programs', 'need')
@@ -27,7 +28,7 @@ function row(cx, d) {
   const s = cx.state, on = s.ticks.has(d.id), line = inShort(d.about, d.name), to = cx.href('draft', { sub: d.id })
   const words = html`<b>${d.name}</b><span class="dr-ab">${purpose(d)}<span class="el">${line || 'It doesn’t say what it does'}</span></span>`
   return html`<li key=${d.id} class="dr-row">${s.several ? html`<button type="button" class="dr-n" role="checkbox" aria-checked=${String(on)} onclick=${() => { if (on) s.ticks.delete(d.id); else s.ticks.add(d.id); cx.draw() }}><span class=${`agk${on ? ' on' : ''}`}>${on ? icon('check', 18) : ''}</span><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></button>`
-    : html`<a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></a>`}${sharedAs(d.name) ? chip(sharedAs(d.name).state === 'waits' ? 'Sent to evoflock.com' : 'Published', 'ok') : ''}${chipOf(d)}${s.several ? '' : html`<a class="btn" href=${to} aria-label=${`Wake ${d.name}`}>Wake</a>`}</li>`
+    : html`<a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 44)}</span><span class="dr-w">${words}</span></a>`}${sharedWords(d.name) ? chip(sharedWords(d.name), 'ok') : ''}${chipOf(d)}${s.several ? '' : html`<a class="btn" href=${to} aria-label=${`Wake ${d.name}`}>Wake</a>`}</li>`
 }
 /** Wakes all that are ticked, one after the other, each with what its draft asks for. */
 async function wakeAll(cx, l) {

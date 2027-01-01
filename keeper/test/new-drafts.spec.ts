@@ -168,3 +168,22 @@ test('a draft that asks for the internet says why, and gets it only from the per
     await expect.poll(() => sent.map((s) => [s.name, s.may])).toEqual([['Sorrel', ['internet']], ['Quill', []]])
   } finally { await h.close() }
 })
+
+test('a draft that was woken under another name is here: it is no draft that waits, and its team says how it is called now', async ({ page }) => {
+  const team = JSON.stringify({ format: 'evoflock-team', v: 1, members: [{ name: 'Alba', does: 'Leads it', from: 'here' }, { name: 'Juno', does: 'Checks the result', from: 'draft', file: 'Juno.genome' }] })
+  const room = work.says(2, 'These two.', [{ name: 'team.team', text: team }, { name: 'Juno.genome', text: JUNO }]), wrong = await enter(page, '#/agents/drafts')
+  await expect(page.locator('.sddr', { hasText: 'Juno' })).toHaveCount(1)
+  await page.evaluate(async (g) => {
+    const send = (path: string, b: unknown) => fetch(`/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json())
+    const { genome } = await send('/genomes', g)
+    await send('/creatures', { runtime: 'container', mode: 'with', lifespanDays: null, name: 'Rex', from: { genome: genome.id } })
+  }, JSON.parse(JUNO))
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Rex/ })).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.dr-row', { hasText: 'Juno' })).toContainText('One lives here')
+  await expect(page.locator('.sddr', { hasText: 'Juno' })).toHaveCount(0)
+  await page.goto(`${house.base}/#/talk/${room}`)
+  await expect(page.locator('#page .tmc').last().getByRole('listitem').last()).toContainText('Lives here, now called Rex')
+  await expect(page.locator('#page .tmc').last()).toContainText('2 agents')
+  expect(wrong).toEqual([])
+})
