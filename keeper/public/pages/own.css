@@ -8,3 +8,4 @@
 .owd { display: grid; gap: var(--sp-1); margin: 2px 0 0 } .owd > div { display: flex; justify-content: space-between; gap: var(--sp-4) } .owd dt { color: var(--t2) } .owd dd { margin: 0; font-weight: var(--fw-2) }
 .owc .dst { height: 18px; border-radius: var(--r-1); margin-top: var(--sp-1) } .owk { display: flex; justify-content: space-between }
 .m .owg, .owg:only-child { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1240px) { .owg { grid-template-columns: minmax(0, 1fr) } }
+.owr { display: grid; margin: 0; padding: 0; list-style: none } .owr > li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); font-size: var(--fs-2); line-height: 1.4; overflow-wrap: anywhere } .owr > li:last-child { border: 0 }
