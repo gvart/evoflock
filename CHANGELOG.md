@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.0](https://github.com/gvart/evoflock/compare/v0.28.0...v0.29.0) (2027-01-01)
+
+
+### New
+
+* an agent proposes a look as a card in Talk ([#412](https://github.com/gvart/evoflock/issues/412)) ([d7cc2ca](https://github.com/gvart/evoflock/commit/d7cc2cabc8192d0025f594f2489d93127d565fc7))
+
+
+### Fixed
+
+* a card's chips use the words of their read, and a text keeps its paragraphs ([#415](https://github.com/gvart/evoflock/issues/415)) ([db08e03](https://github.com/gvart/evoflock/commit/db08e03543a8b210cc4bfc5ded9658b66a8ca9cf))
+
 ## [0.28.0](https://github.com/gvart/evoflock/compare/v0.27.0...v0.28.0) (2027-01-01)
 
 
