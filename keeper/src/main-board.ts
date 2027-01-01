@@ -126,7 +126,7 @@ setInterval(() => {
 }, 5000)
 // which kinds of connections each one may use, for what a plan says is missing: asked now and then, null until it is known
 let kinds: Map<number, Set<string>> | null = null
-projects.callsCost = (ids) => jobs.usedBy(ids)
+projects.callCost = (id) => jobs.callCost(id)
 projects.has = (id) => (kinds ? kinds.get(id) ?? new Set() : null)
 async function lookAtConnections(): Promise<void> {
   if (!people.ids().some((id) => people.wants?.(id))) return
@@ -135,6 +135,7 @@ async function lookAtConnections(): Promise<void> {
 }
 // a step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it
 function callForSteps(): void {
+  for (const c of projects.toCallOff()) projects.calledOff(c.step, c.job, jobs.callOff(c.job))
   for (const c of projects.toCall()) {
     try { projects.calledFor(c.step, jobs.callFor(c.by, c.who, c.text, c.files)) } catch (err) {
       // whoever does the step sees to it, and may call it itself

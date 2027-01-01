@@ -196,7 +196,6 @@ export function jobRoutes(c: JobContext) {
       return out
     },
     paces: () => jobs().paces(),
-    usedBy: (ids: number[]) => jobs().usedBy(ids),
     /** What finished jobs show of everybody who lives here, by number. */
     proofs: (): Record<number, Proof> => Object.fromEntries(c.people.ids().flatMap((id) => { const l = c.people.life(id); return l && !l.copy ? [[id, jobs().proof({ creature: id, life: l.id })]] : [] })),
     finished: (): Again[] => jobs().finished(LOOKED).map(again),

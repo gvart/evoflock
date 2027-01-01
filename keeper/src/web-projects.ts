@@ -24,8 +24,6 @@ export type ProjectContext = {
   log(payload: Record<string, unknown>): void
   /** who may use a connection of which kind now; null when that cannot be asked */
   kinds?(): Promise<Map<number, Set<string>> | null>
-  /** what tasks took, for the steps that somebody was called for */
-  callsCost?(jobs: number[]): { usd: number; week: number }
 }
 export type TeamProjects = ReturnType<typeof projectRoutes>
 
@@ -38,7 +36,7 @@ const asAsk = (w: Waiting): Ask => ({ id: w.id, creature: w.creature, at: w.at, 
 export function projectRoutes(c: ProjectContext) {
   let made: Projects | undefined
   /** Opened when it is first asked for. */
-  const projects = () => (made ??= Object.assign(new Projects(c.projectsDb, c.now, c.people, c.chat), c.callsCost ? { callsCost: (ids: number[]) => c.callsCost!(ids) } : {}))
+  const projects = () => (made ??= new Projects(c.projectsDb, c.now, c.people, c.chat))
 
   type Whole = ProjectView & { /** null when it is over, or there is no plan yet */ time: Time | null }
   /** With how long it will take. Hours and earlier work are read once for one answer. */

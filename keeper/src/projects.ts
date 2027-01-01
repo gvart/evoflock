@@ -74,6 +74,8 @@ export type ProjectView = {
 /** Something the owner has to see to. */
 export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** where its team and the person talk */ room: number; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] } }
 /** What a stretch of work cost. `counted`: whether its model has a price; `week`: the part of the plan's week it took; `ms`: awake where nothing else is counted; `open`: it is not all known yet. */
+/** `all`: it is over, and nothing more will be counted for it. */
+export type CallCost = { usd: number; week: number; ms: number; all: boolean }
 export type Cost = { id: number; usd: number; counted: boolean; week?: number; ms?: number; open?: boolean }
 export type HandOver = { id: number; of: Life; heir: Life; at: number; /** when the projects and whiteboards were there */ doneAt: number | null; /** what did not go along */ trouble: string | null }
 export type Stretch = { id: number; creature: number; from: number; to: number | null }
@@ -138,6 +140,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* an agent that comes for a task is called for this step: who, and the job of the last call (null: to be called, 0: it could not be) */ ['steps', 'calls', 'INTEGER'], ['steps', 'calls_life', 'INTEGER'], ['steps', 'called', 'INTEGER'], /* which of the project's files the one called for it gets: their ids */ ['steps', 'takes', "TEXT NOT NULL DEFAULT '[]'"],
   /* what its doer was then: see steady.ts */ ['works', 'made', 'TEXT'],
   ['projects', 'most_week', 'REAL'], ['projects', 'most_hours', 'REAL'], ['works', 'week', 'REAL NOT NULL DEFAULT 0'], ['works', 'awake', 'INTEGER NOT NULL DEFAULT 0'],
+  /* what the task took, kept here as it is forgotten there one day; and whether it is to be called off: 1 for good, 2 and the step is called for again later, 0 once that is seen to */ ['step_calls', 'usd', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'week', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'awake', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'settled', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'off', 'INTEGER NOT NULL DEFAULT 0'],
   /* it has no end: when it is taken up, as JSON, and when that is next */ ['projects', 'endless', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'rhythm', 'TEXT'], ['projects', 'turn_at', 'INTEGER'], ['projects', 'report_at', 'INTEGER'], ['projects', 'week_from', 'INTEGER NOT NULL DEFAULT 0'],
   /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'], ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
@@ -282,12 +285,11 @@ export class Projects {
   private used(p: Project, since = p.endless ? p.week_from : 0): { usd: number; week: number; hours: number } {
     const r = this.one<{ usd: number; week: number; ms: number }>('SELECT coalesce(sum(usd), 0) AS usd, coalesce(sum(week), 0) AS week, coalesce(sum(awake), 0) AS ms FROM works WHERE project = ? AND from_at >= ?', p.id, since)!
     // whoever was called for a step works on a task of its own: what that took belongs to the project all the same
-    const jobs = this.callsCost ? this.all<{ job: number }>('SELECT c.job FROM step_calls c JOIN steps s ON s.id = c.step WHERE s.project = ? AND c.at >= ?', p.id, since).map((x) => x.job) : []
-    const c = jobs.length ? this.callsCost!(jobs) : { usd: 0, week: 0 }
-    return { usd: r.usd + c.usd, week: r.week + c.week, hours: r.ms / HOUR }
+    const c = this.one<{ usd: number; week: number; ms: number }>('SELECT coalesce(sum(c.usd), 0) AS usd, coalesce(sum(c.week), 0) AS week, coalesce(sum(c.awake), 0) AS ms FROM step_calls c JOIN steps s ON s.id = c.step WHERE s.project = ? AND c.at >= ?', p.id, since)!
+    return { usd: r.usd + c.usd, week: r.week + c.week, hours: (r.ms + c.ms) / HOUR }
   }
-  /** What tasks took, by their numbers. Set by whoever has the tasks. */
-  callsCost: ((jobs: number[]) => { usd: number; week: number }) | null = null
+  /** What a task took so far, by its number, and whether that is all; null when it is not known any more. Set by whoever has the tasks. */
+  callCost: ((job: number) => CallCost | null) | null = null
   /** What each project cost in the work that began since then, the dearest first. */
   costsSince(from: number): { id: number; name: string; usd: number }[] {
     return this.all<{ id: number; name: string; usd: number }>('SELECT p.id, p.name, sum(w.usd) AS usd FROM works w JOIN projects p ON p.id = w.project WHERE w.from_at >= ? GROUP BY p.id HAVING sum(w.usd) > 0 ORDER BY usd DESC, p.id DESC LIMIT 50', from)
@@ -493,18 +495,21 @@ export class Projects {
     this.run('INSERT INTO owed (creature, life, room, data) VALUES (?, ?, ?, ?)', to.creature, to.life, p.room,
       JSON.stringify({ what, project: n, name: p.name, ...(x.step ? { step: x.step.n, title: x.step.title } : {}), ...(p.endless ? { endless: true } : {}), ...(x.words ? { words: x.words } : {}), ...(by ? { by } : {}), wakes: x.wakes === true }))
   }
-  private setStep(s: Step, state: StepState): void { this.run('UPDATE steps SET state = ?, since = ?, lab = NULL, aside = NULL WHERE id = ?', state, this.now(), s.id) }
+  private setStep(s: Step, state: StepState): void { if (state === 'done' || state === 'dropped') this.callOff(s, false); this.run('UPDATE steps SET state = ?, since = ?, lab = NULL, aside = NULL WHERE id = ?', state, this.now(), s.id) }
   private setState(p: Project, state: ProjectState, why: Project['why'] = null): void {
     this.run('UPDATE projects SET state = ?, why = ?, ended_at = ? WHERE id = ?', state, why, OPEN.includes(state) ? null : this.now(), p.id)
   }
   /** Whoever wants to start the plan has to have seen this. */
   private replanned(p: Project, by: Life | null): void { if (p.state === 'planning' || p.state === 'planned') this.run('UPDATE projects SET plan = plan + 1, own = max(own, ?) WHERE id = ?', by?.creature === PERSON ? 1 : 0, p.id) }
   private unask(s: Step): void { this.run('DELETE FROM asked WHERE step = ? AND answer IS NULL', s.id) }
+  /** Whoever was called for it stops, if it is still at it: main-board.ts sees to that. `again`: it is called anew once the step goes on. */
+  private callOff(s: Step, again: boolean): void { this.run('UPDATE step_calls SET off = ? WHERE step = ? AND settled = 0', again ? 2 : 1, s.id) }
   private stopWork(s: Step): void { this.run('UPDATE works SET to_at = ? WHERE step = ? AND to_at IS NULL', this.now(), s.id) }
 
   /** A step is ready for whoever does it. `quiet`: that one, who works alone, is awake and hears it as the answer to what it did. */
   private hand(p: Project, s: Step, by: Life | null, what: 'step' | 'back' | 'answer' | 'lab' = 'step', said: string | null = null, quiet = false): void {
     this.setStep(s, 'ready')
+    if (what === 'back') this.callOff(s, false)
     this.run(`UPDATE steps SET up = 0${what === 'back' ? ', called = NULL' : ''} WHERE id = ?`, s.id)
     if (!quiet) this.tell(p, doer(s), what, { step: s, words: said, by, wakes: true })
   }
@@ -725,7 +730,16 @@ export class Projects {
   calledFor(step: number, job: number): void {
     this.tx(() => {
       this.run('UPDATE steps SET called = ? WHERE id = ?', job, step)
-      if (job) this.run('INSERT OR IGNORE INTO step_calls VALUES (?, ?, ?)', step, job, this.now())
+      if (job) this.run('INSERT OR IGNORE INTO step_calls (step, job, at) VALUES (?, ?, ?)', step, job, this.now())
+    })
+  }
+  /** Tasks that are to be called off, as their step is over or passed on, or what the project may use is used up. */
+  toCallOff(): { step: number; job: number }[] { return this.all<{ step: number; job: number }>('SELECT step, job FROM step_calls WHERE off > 0 ORDER BY job LIMIT 100') }
+  /** That was seen to. `open`: it was still at it, so nothing came of it, and the step is called for anew when it goes on. */
+  calledOff(step: number, job: number, open: boolean): void {
+    this.tx(() => {
+      if (open) this.run('UPDATE steps SET called = NULL WHERE id = ? AND called = ? AND EXISTS (SELECT 1 FROM step_calls WHERE step = ? AND job = ? AND off = 2)', step, job, step, job)
+      this.run('UPDATE step_calls SET off = 0 WHERE step = ? AND job = ?', step, job)
     })
   }
   /** One of the team called it again itself, for a step of its own that it is called for: that is one more try. */
@@ -798,7 +812,8 @@ export class Projects {
     if (s.station !== null && to.creature === PERSON) throw new No('it is being checked; send it back to whoever built it instead', 409)
     if (s.state === 'working' || s.state === 'asks') { this.stopWork(s); if (!same(old, to)) this.tell(p, old, 'taken', { step: s, by }) }
     this.unask(s)
-    if (!same(old, to)) this.unshow(s)
+    // what it makes would go back to the one who has nothing to do with it any more
+    if (!same(old, to)) { this.unshow(s); this.callOff(s, true) }
     this.run('UPDATE steps SET who = ?, who_life = ?, said = ?, said_by = ? WHERE id = ?', to.creature, to.life, said ?? s.said, said === null ? s.said_by : by?.creature ?? PERSON, s.id)
     const next = this.stepOf(p, s.id)
     this.note(p, by, 'gave', next, `${to.creature === PERSON ? 'you' : this.nameIn(p, to) ?? `number ${to.creature}`}${said ? `: ${said}` : ''}`)
@@ -1033,6 +1048,8 @@ export class Projects {
       if (p.state !== 'running') throw new No('it does not run', 409)
       this.setState(p, 'paused', why)
       this.note(p, why === 'person' ? OWNER : null, why === 'person' ? 'paused' : 'money')
+      // a person's pause lets whoever was called finish, which is at most its one task; what is used up does not
+      if (why === 'money') for (const s of this.steps(p)) if (!over(s)) this.callOff(s, true)
       return this.putDown(p, why === 'person' ? 'paused' : 'money')
     })
   }
@@ -1057,6 +1074,7 @@ export class Projects {
   end(id: unknown): ProjectView {
     return this.tx(() => {
       const p = this.openOne(id)
+      for (const s of this.steps(p)) this.callOff(s, false)
       this.putDown(p, 'ended')
       this.setState(p, 'ended')
       this.note(p, OWNER, 'ended')
@@ -1836,14 +1854,21 @@ export class Projects {
    *  are given back: they are sent to rest, as what they do now is not paid for. */
   async count(ask: (of: Stretch[]) => Promise<Cost[]>): Promise<{ project: string; who: Life[] }[]> {
     const open = this.all<{ id: number; creature: number; from_at: number; to_at: number | null }>('SELECT id, creature, from_at, to_at FROM works WHERE settled = 0 ORDER BY id LIMIT 500')
-    if (!open.length) return []
-    const at = this.now(), costs = await ask(open.map((w) => ({ id: w.id, creature: w.creature, from: w.from_at, to: w.to_at })))
+    const calls = this.callCost ? this.all<{ step: number; job: number }>('SELECT step, job FROM step_calls WHERE settled = 0 ORDER BY job LIMIT 500') : []
+    if (!open.length && !calls.length) return []
+    const at = this.now(), costs = !open.length ? [] : await ask(open.map((w) => ({ id: w.id, creature: w.creature, from: w.from_at, to: w.to_at })))
     const was = new Map(open.map((w) => [w.id, w]))
     return this.tx(() => {
       for (const c of costs) {
         const w = was.get(c.id)
         if (!w || !Number.isFinite(c.usd) || c.usd < 0) continue
         this.run('UPDATE works SET usd = ?, counted = ?, week = ?, awake = ?, settled = ? WHERE id = ?', c.usd, c.counted ? 1 : 0, c.week ?? 0, Math.round(c.ms ?? 0), w.to_at !== null && at - w.to_at > SETTLE_MS && !c.open ? 1 : 0, c.id)
+      }
+      for (const { step, job } of calls) {
+        // one that is forgotten there keeps what was known of it
+        const c = this.callCost!(job)
+        if (c) this.run('UPDATE step_calls SET usd = ?, week = ?, awake = ?, settled = ? WHERE step = ? AND job = ?', c.usd, c.week, Math.round(c.ms), c.all ? 1 : 0, step, job)
+        else this.run('UPDATE step_calls SET settled = 1 WHERE step = ? AND job = ?', step, job)
       }
       return this.all<Project>("SELECT * FROM projects WHERE state = 'running'").filter((p) => this.broke(p)).map((p) => ({ project: p.name, who: this.pause(p.id, 'money') }))
     })
