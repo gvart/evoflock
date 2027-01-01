@@ -15,6 +15,14 @@
    a branch that has what `main` will have after the merge (that pull request squashed onto `main`). The merge then publishes those files, if nothing in the code has changed since. Otherwise it
    packs as usual.
 
+**What is new is told to the agents, too.** After an update each agent hears once, in its next wakes, of what it can use now: the list is
+`NEWS` in [`engine/src/whats-new.ts`](../engine/src/whats-new.ts). Whoever builds something that agents can use adds one or two sentences there, at the end: what it is and when to
+use it, who can, which tools came with it, and the number of the pull request. `engine/test/whats-new.test.ts` keeps anything from being forgotten:
+
+- It fails at once when there is a new tool, input or choice that is neither named in `NEWS` nor in `engine/test/fixtures/known-tools.txt`.
+- It fails on the release's pull request when a line under "New" in the changelog is neither in `NEWS` nor in the test's `NOT_TOLD`. So run it there
+  before merging, and put what is missing into `main` with a pull request of its own.
+
 **Without keys** the release is published all the same, and its notes say how to open the app. A Mac stops the first start until
 Open Anyway is pressed in System Settings, Privacy & Security, and the app there only tells about a new version, with a link.
 Windows warns before installing; there and on Linux the app updates itself.

@@ -1,0 +1,113 @@
+import type { Brain } from "./brain.ts";
+
+// What an update brought that it can use. Its tools are simply there after an update, and nothing says that they are new or
+// what they are good for. So each new thing is told once, in the first wake in which it can use it: also what came with
+// versions it slept through. Who is born now finds all of it there already, and is told nothing.
+
+/** What it has and may do right now, as far as news go by it. */
+export type Has = {
+  /** it talks with its person in the chat, and can ask them for things */
+  person: boolean;
+  /** it can begin projects, write drafts and hand them in */
+  projects: boolean;
+  /** it works on a project now */
+  inProject: boolean;
+  /** it is in a room with other agents */
+  rooms: boolean;
+  /** it looks after others */
+  role: boolean;
+  commands: boolean;
+  /** it can look at films and sounds */
+  films: boolean;
+  /** the kinds of what it was given to use outside, as it reads them: "GitHub", "Instagram and TikTok" */
+  connections: string[];
+  /** what is still being tried and its person switched on */
+  tries: string[];
+};
+export type New = {
+  /** never changed once it is out: what was told is kept by it */
+  id: string;
+  /** the pull requests it came with */
+  from: number[];
+  /** one or two sentences: what it is, and when to use it */
+  text: string;
+  /** who can use it */
+  when(h: Has): boolean;
+  /** the tools, or parts of them, that came with it: "tool", "tool.input" or "tool.input=choice" */
+  tools?: string[];
+};
+
+const connected = (h: Has, kinds: RegExp) => h.connections.some((k) => kinds.test(k));
+
+/** The oldest first; a new one goes to the end. test/whats-new.test.ts fails when something new is missing here. */
+export const NEWS: readonly New[] = [
+  { id: "check-film", from: [309], when: (h) => h.films, tools: ["check_film"],
+    text: "check_film measures a film or a sound before you hand it over: size, length, loudness, black pictures, silence, text that runs out of the picture. A film nobody looked at is not sent." },
+  { id: "packages", from: [315], when: (h) => h.commands && h.person, tools: ["use_packages"],
+    text: "use_packages gets packages from npm and PyPI into a folder of yours, also without the internet. Use it instead of npm install or pip install." },
+  { id: "endless", from: [311], when: (h) => h.projects, tools: ["start_project.endless", "project_next"],
+    text: "A project can have no end: start_project with endless. Use it when your person wants something looked after from now on, such as an app kept healthy or a channel that grows. You try one thing at a time, say whether it helped, and report once a week." },
+  { id: "starts", from: [313], when: (h) => h.person,
+    text: "A job can begin by itself when something happens: a new e-mail, a new file, a call from another program, a website that stops answering, or at GitHub a new issue, a pull request, a label or a failed build. Only your person can set this up, under Work with \"When something happens\" in place of \"Now\". Suggest it when they ask for the same thing again and again, or want you to look out for something." },
+  { id: "github", from: [310, 358, 431], when: (h) => h.role || connected(h, /^github/i),
+    text: "With a GitHub connection an agent works on your person's projects there: git clone, commits and push to a branch of its own, issues, pull requests and how their checks went. It shows at GitHub as Evoflock. Your person connects it with one press, under Extensions, Services, and says who may use it." },
+  { id: "numbers", from: [306], when: (h) => connected(h, /youtube|instagram|tiktok/i),
+    text: "Your connection for videos and posts also shows how they do: views, and for videos how long people stay. On YouTube it also shows where they leave and how they came. connection_guide has the tools. Look at these numbers before you plan the next one, and learn from them." },
+  { id: "services", from: [319, 339, 340, 341], when: (h) => h.role,
+    text: "More services can be connected, most by signing in: YouTube, Instagram and TikTok, Google Calendar, Notion, Canva, fal, Linear, Jira, Sentry, Vercel, Cloudflare, Supabase, Bluesky. When work needs one, tell your person which and what for; they find it under Extensions, Services." },
+  { id: "draft-files", from: [304, 314], when: (h) => h.projects, tools: ["draft_agent.files"],
+    text: "A draft can bring programs you made for its work: give them in files of draft_agent, so the new agent need not write them anew." },
+  { id: "backups", from: [303], when: (h) => h.role,
+    text: "This home can save itself every night, encrypted, to S3 storage such as MinIO or to another home of your person. They switch it on under Settings, Environments, Backup. Say so when they worry about losing something, or before something big." },
+  { id: "rules", from: [332], when: () => true, tools: ["standing_rules"],
+    text: "standing_rules keeps a few short rules that you are told whole in every wake. Use it for how your person wants something done each time, and for a mistake you don't want to make again." },
+  { id: "publication", from: [335, 336], when: (h) => h.projects, tools: ["prepare_publication", "my_publications"],
+    text: "prepare_publication writes the page of a good draft for evoflock.com. Your person reads it, changes what they like and publishes it, or sends it back with a word." },
+  { id: "hand-over", from: [343, 344, 345, 346, 347, 348], when: (h) => h.role, tools: ["hand_over_project"],
+    text: "A whole project can be handed to a team that runs it: it plans, builds, checks, sends out and looks after what runs, and your person is told, not asked. Nobody in it passes their own work. If you look after this home, do it with hand_over_project when your person wants something built and kept going, or a project of theirs taken over." },
+  { id: "controls", from: [407, 410], when: (h) => h.person && h.tries.includes("panels"), tools: ["ask_with_controls", "show_live_view", "feed_live_view"],
+    text: "Your person switched on controls that you build yourself. ask_with_controls asks with a page of yours when buttons cannot hold the question, such as an order to drag. show_live_view shows long work as it goes on." },
+  { id: "look", from: [412], when: (h) => h.person, tools: ["propose_look"],
+    text: "propose_look shows your person other colours and corners for their app, which they try before they keep them. Use it when they ask for another look, not on your own for taste." },
+  { id: "stop-asking", from: [430], when: (h) => h.person,
+    text: "When your person says that you ask too often, call ask_permission at once with a list in do of everything that still asks them: they allow it for good on one card." },
+  { id: "tickets", from: [433], when: (h) => h.inProject, tools: ["project_step.do=comment", "project_board"],
+    text: "Each step of a project is a ticket on a board that your person sees. Write on one with project_step, do comment, when you found something or answer what stands there. Whoever is in charge can say with project_board how soon a step is wanted, and arrange the project's first page." },
+  { id: "one-answers", from: [434], when: (h) => h.person && h.rooms, tools: ["say.ask", "say.hands"],
+    text: "In a room with several agents one answers your person, and the others keep still. When you are the one and need another, name it in ask of say; with hands it answers in your place." },
+];
+
+/** state: the ids of what it was told, as a list */
+export const NEWS_KEY = "newsTold";
+/** The most of it in one wake, in characters. What finds no room is told in the next one. */
+export const MAX_NEWS = 2_500;
+export const MAX_NEWS_SMALL = 1_200; // for a model that holds little at once
+
+const INTRO = "New here since an update, and you can use it. Each of these is told only once: keep what you will need with remember. There is nothing to do about it now, and your person need not hear of it. Use it when it fits.";
+
+function toldOf(brain: Brain): string[] {
+  try {
+    const v: unknown = JSON.parse(brain.state(NEWS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** What a wake is told of it, and what counts as told once that wake has really happened; null when there is nothing new. */
+export function whatsNew(brain: Brain, has: Has, max = MAX_NEWS, all: readonly New[] = NEWS): { text: string; ids: string[] } | null {
+  const told = new Set(toldOf(brain)), ids: string[] = [];
+  let text = INTRO;
+  for (const n of all) {
+    if (told.has(n.id) || !n.when(has)) continue;
+    const line = `\n- ${n.text}`;
+    if (ids.length > 0 && text.length + line.length > max) break;
+    text += line;
+    ids.push(n.id);
+  }
+  return ids.length > 0 ? { text, ids } : null;
+}
+
+export function newsTold(brain: Brain, ids: readonly string[]): void {
+  brain.setState(NEWS_KEY, JSON.stringify([...new Set([...toldOf(brain), ...ids])]));
+}
