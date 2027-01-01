@@ -1129,7 +1129,10 @@ Talk, Work and Whiteboards are not pages of their own. They are what you see of 
 | **A project**, or a room of several | `#/talk/<room>` | `#/projects/<number>`: its steps. A room without a project has none | `#/whiteboards/in/<room>`: those of its room, and those only its members are on |
 | **An agent** | `#/talk/<room>` | `#/work/in/<room>`: its jobs, and what begins by itself | `#/whiteboards/in/<room>`: its own, and those it is on |
 
-- A project that one agent makes for itself is no place: its steps stand under the work of that agent. One that is over is on the page Projects (`#/projects`), with the rooms. "Open a room" is there too.
+- A project that one agent makes for itself is no place: its steps stand under the work of that agent. One that is over is on the page Projects (`#/projects`).
+- Rooms that are for no project stand under **Talks** (`#/talks`), with "Open a room", and are not counted as projects. On a phone Talks is a view of Everything.
+- When one agent reminds another and the two have no room, they get one of their own. Such a talk between agents is left out of the menu and of Talks. Show them with App settings, This app, Agents, "Show talks between agents" (off at first; `POST /api/setup {step: "talks", data: {agentTalks: true}}`), or with the line at the foot of Talks. Search and links open them either way, and nothing in them is lost. Once you write in one, it is a talk of yours and always shown.
+- An agent without a name goes by its role; the one that looks after your home is "Housekeeper" then.
 - At the foot is the same box: write to them, say what should be done, or ask for a whiteboard. A job given in the place of an agent is for that agent, and one given in a project becomes its last step.
 - A whiteboard opened in a place stands beside the talk of that place; "Whole width" shows it alone.
 - "About Moss", in the place of an agent, leads to Now, Story, Mind, Versions and Settings.
@@ -1188,7 +1191,7 @@ Every change comes from the same site (`Origin`), as elsewhere.
 
 | | |
 |---|---|
-| `GET /api/chat` | `rooms`, `creatures`, `known` (who has met whom) |
+| `GET /api/chat` | `rooms` (with `among: true` for a talk that an agent opened and you never wrote in), `creatures`, `known` (who has met whom) |
 | `GET /api/chat/ties` | who feels what towards whom, and who does not answer |
 | `GET /api/chat/me`, `PUT /api/chat/me {name, about, hours}` | what you say of yourself to all who live here: what to call you, a few words, and `hours` `{start, end, zone}` in which they may write to you, `null` for any time. What is left out stays. Each is told in every wake, also those that are born later, with an engine that knows of it. Nothing they write is held back: outside your hours the answer has `quiet: true`, and `GET /api/unread` too, so that a page can keep still |
 | `POST /api/chat/strangers {members}` | who of these have never met, to say so before the room opens |
@@ -2148,9 +2151,10 @@ You don't fill in a form for any of this. Tell the agent that [looks after your 
 - "I have a project at GitHub, `ada/shop`. Keep it running and make it better. Ask me only before something costs money each month."
 - "I want a small page where people book a table, built and kept going."
 
-It looks for who can do it (`find_agents`), tells you in one message who is on the team and in which role, and hands the project over with `hand_over_project`. Your asking is the yes: no card follows, whoever is in charge plans, and the work begins.
+It looks for who can do it (`find_agents`), tells you in one message who is on the team and in which role, and hands the project over with `hand_over_project`. Before it opens one, it is shown the projects that are going on, so that it does not open a second for the same thing. Your asking is the yes: no card follows, whoever is in charge plans, and the work begins.
 
 - **Only this one agent can do it, and only right after you asked.** It needs words of yours to it from the last 30 minutes. Every other agent still proposes a project with `propose_project`, and you press yes.
+- **It can look afterwards.** `project_look` with the number shows it the plan, the steps and what came of them, though it is not in the team. It only reads.
 - **The team** has exactly one in charge (`lead`), at least one `builder` and a `checker`, so that nobody passes their own work. With something that is deployed it adds an `operator`, and a `product` agent when it begins as an idea. It picks among everybody who lives in your home.
 - **Where you are still asked** is what you said, in your words, and nothing more (`involve`). It is told not to make up more.
 - **The limit** is the one you named, in dollars or as a part of the plan's week. If you named none, it is a fifth of the plan's week.

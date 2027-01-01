@@ -10,15 +10,15 @@ const T0 = Date.UTC(2026, 11, 24)
 function world() {
   const dir = mkdtempSync(join(tmpdir(), 'chat-'))
   const now = { t: T0 }
-  const who = new Map<number, { name: string | null; life: number; alone?: boolean; dead?: boolean }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }]])
+  const who = new Map<number, { name: string | null; role?: string; life: number; alone?: boolean; dead?: boolean }>([[1, { name: 'Alba', life: 1 }], [2, { name: 'Moss', life: 1 }], [3, { name: 'Pip', life: 1 }]])
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, {
-    ids: () => [...who.keys()], name: (id) => who.get(id)?.name ?? null,
+    ids: () => [...who.keys()], name: (id) => who.get(id)?.name ?? null, role: (id) => who.get(id)?.role ?? null,
     life: (id) => { const w = who.get(id); return !w ? undefined : w.dead ? null : { id: w.life, bornAt: T0, alone: w.alone === true } },
   })
   const me = (id: number): Life => ({ creature: id, life: who.get(id)!.life })
   const all = (id: number, after = 0, read = 0) => chat.next(me(id), after, read)
   const upload = (by: Life | null, name: string, data = 'x') => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), data); return chat.keep(id, by, name, data.length) }
-  return { chat, now, who, me, all, upload }
+  return { dir, chat, now, who, me, all, upload }
 }
 const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status))
 
@@ -344,4 +344,51 @@ test('a chat from before opens with all its words', () => {
   const again = [new Chat(path, () => T0, people), new Chat(path, () => T0, people)]
   assert.deepEqual(again.map((c) => [c.words(r).at(-1)!.text, c.words(r).at(-1)!.only]), [['old words', null], ['old words', null]])
   assert.equal(again[0]!.next(me(1), 0, 0).events.at(-1)!.text, 'old words')
+})
+
+test('a talk that an agent opened is told apart from the rooms of the person, until they write in it; nothing of it is lost', () => {
+  const { chat, me } = world()
+  chat.openRoom('kitchen', [1, 2])
+  chat.remindAs(me(1), 2, 'You wanted to water the plants.')
+  const at = () => chat.rooms().filter((r) => r.kind === 'room').map((r) => [r.name, r.among])
+  // the two have a room already, and it is the person's
+  assert.deepEqual(at(), [['kitchen', false]])
+  chat.remindAs(me(1), 3, 'The report is due.')
+  assert.deepEqual(at(), [['kitchen', false], ['Alba and Pip', true]])
+  const id = chat.rooms().at(-1)!.id
+  assert.deepEqual(chat.words(id).filter((w) => w.kind === 'said').map((w) => w.text), ['The report is due.'])
+  chat.say(id, { text: 'How is it going?' })
+  assert.deepEqual(at().at(-1), ['Alba and Pip', false])
+  assert.equal(chat.words(id).filter((w) => w.kind === 'said').length, 2)
+})
+
+test('an agent without a name goes by its role, also in a talk and in words from before it had one', () => {
+  const { chat, me, who, all } = world()
+  who.set(1, { name: null, life: 1 })
+  chat.remindAs(me(1), 2, 'Hello.')
+  const room = () => chat.rooms().at(-1)!, words = () => chat.words(room().id)
+  assert.equal(room().name, 'Agent 1 and Moss')
+  who.get(1)!.role = 'Housekeeper'
+  assert.deepEqual([room().name, room().members.map((m) => m.name)], ['Housekeeper and Moss', ['Housekeeper', 'Moss']])
+  assert.deepEqual(words().filter((w) => w.creature === 1).map((w) => w.name), ['Housekeeper', 'Housekeeper'])
+  assert.deepEqual(all(2).rooms.map((r) => [r.name, r.with]), [['Housekeeper and Moss', ['Housekeeper']]])
+  // the next one tells of it in the same talk
+  chat.remindAs(me(1), 2, 'Again.')
+  assert.equal(chat.rooms().filter((r) => r.kind === 'room').length, 1)
+  who.get(1)!.name = 'Wren'
+  assert.equal(room().name, 'Wren and Moss')
+  // whoever lives there later is somebody else
+  who.set(1, { name: 'Fern', life: 2 })
+  assert.equal(words().find((w) => w.text === 'Hello.')!.name, 'Agent 1')
+})
+
+test('talks between agents from before it was kept who opened them are found by their name', () => {
+  const { dir, chat, now, me } = world()
+  chat.openRoom('Alba and Moss, the garden', [1, 2])
+  chat.remindAs(me(1), 3, 'The report is due.')
+  chat.db.exec('ALTER TABLE rooms DROP COLUMN made_by')
+  chat.close()
+  const again = new Chat(join(dir, 'chat.db'), () => now.t, { ids: () => [1, 2, 3], name: () => null, life: () => ({ id: 1, bornAt: T0, alone: false }) })
+  assert.deepEqual(again.rooms().map((r) => [r.name, r.among]), [['Alba and Moss, the garden', false], ['Alba and Pip', true]])
+  again.close()
 })

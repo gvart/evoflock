@@ -23,6 +23,8 @@ export type ProjectClient = {
   /** null when it is in none; undefined when that cannot be asked: a wake never waits on it */
   mine(): Promise<Mine | null | undefined>;
   read(): Promise<Mine>;
+  /** those it handed over to a team and is not in itself: only to read */
+  handed(): Promise<TeamProject[]>;
   act(a: Record<string, unknown>): Promise<{ say: string; working: boolean }>;
   /** starts one of its own, for what its person asked for */
   begin(a: Record<string, unknown>): Promise<{ say: string; working: boolean }>;
@@ -66,6 +68,16 @@ export function projectsFrom(url: string | undefined, token: string | undefined)
   };
   return {
     read,
+    async handed() {
+      try {
+        const v = await ask("/handed", TOLD_MS);
+        return isMine(v) ? v.projects : [];
+      } catch (e) {
+        // a host from before one could read those
+        if ((e as { status?: number }).status === 404) return [];
+        throw e;
+      }
+    },
     async mine() {
       try {
         return await read();
@@ -279,11 +291,14 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     learned: z.string().max(1000).optional().describe("only in a project without an end: how you know, and what to keep in mind the next time"),
     look_in: z.number().int().min(1).max(90).optional().describe("only in a project without an end, in place of helped: in how many days it can be seen whether it helped; numbers of a channel or a shop often come some days late"),
   };
-  reg("project_look", "See a project you work on: its steps, who does each, how far they are and what came of those that are done.", { project }, async (a) => {
-    const { projects: all } = await projects.read();
-    const p = a.project === undefined && all.length === 1 ? all[0] : all.find((x) => x.project === a.project);
-    if (!p) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}`).join(", ")}`);
-    return JSON.stringify({ ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) });
+  reg("project_look", "See a project you work on, or one that you handed over to a team: its steps, who does each, how far they are and what came of those that are done.", { project }, async (a) => {
+    let none: unknown;
+    const own = (await projects.read().catch((e) => { if (e?.status !== 404) throw e; none = e; return { projects: [] as TeamProject[] }; })).projects, over = await projects.handed(), all = [...own, ...over];
+    if (!all.length && none) throw none;
+    // one it works on and one it handed over can have the same number: then it sees both
+    const found = a.project === undefined && all.length === 1 ? all : all.filter((x) => x.project === a.project);
+    if (!found.length) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}${over.includes(x) ? " (handed over)" : ""}`).join(", ")}`);
+    return found.map((p) => JSON.stringify({ ...(over.includes(p) ? { handedOver: "its team does this one, and you only read it" } : {}), ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) })).join("\n");
   });
   reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. If its work is a pull request at GitHub, give it in pull_request: in a team with a checker, that is what is checked, merged and sent out. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. decide: in a project where your person is not asked, keep what you decided without them and why, in text, so that they can read it later. stuck: you cannot go on; say why in text. leave: you put it down. With the reason in text, such as \"your person said not now\", it is put aside: it rests, and you are not told to do it, until you take it up again or your person wants it. Without text it stays yours to do next. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there. In a project without an end, say with hand_in whether it helped (helped and learned), or in how many days that can be seen (look_in).",
     {

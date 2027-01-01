@@ -9,7 +9,7 @@ import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
  *  in none gets the answer of any address that is not there. */
-export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** something was done in a project: who may send out what can be different now */ changed?: () => Promise<void>; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
+export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** something was done in a project: who may send out what can be different now */ changed?: () => Promise<void>; /** whether it is the one that looks after the home */ home?(id: number): boolean; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
 
 const MAX_BODY = 256 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -40,6 +40,8 @@ export function projectForCreature(o: ProjectServe) {
         send(res, 200, r)
         return true
       }
+      // also for one that is in none: what it handed over
+      if (me && req.method === 'GET' && path === '/project/handed') { send(res, 200, { projects: o.projects.handedBy(me, o.home?.(id) === true) }); return true }
       const seen = me && o.projects.seenBy(me)
       if (me && !seen && path === '/project/do') throw new No('you are in no project. For what your person asked of you alone use start_project; with others, propose_project', 409)
       if (!me || !seen) throw new No('not found', 404)

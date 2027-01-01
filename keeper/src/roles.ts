@@ -86,6 +86,8 @@ export type RoleHost = {
   copy(of: number): Promise<Living>
   /** ends that life now. It cannot be undone */
   end(id: number): Promise<void>
+  /** told who has which role whenever that is different now, and every minute: see role-names.ts */
+  named?(l: { creature: number; life: number; name: string }[]): void
   /** told who made whom, so that access can speak of "only the ones it made itself" */
   made?(by: number, who: Living): void
   /** restarts this computer, a moment after it answered. Left out: that cannot be done from here */
@@ -236,7 +238,8 @@ export function makeRoles(file: string, h: RoleHost) {
 
   const roles = (): Role[] => all<{ data: string }>('SELECT data FROM roles ORDER BY rowid').map((r) => JSON.parse(r.data) as Role)
   const groups = (): Group[] => all<{ data: string }>('SELECT data FROM groups ORDER BY rowid').map((r) => JSON.parse(r.data) as Group)
-  const saveRole = (r: Role) => { run('INSERT INTO roles VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', r.id, JSON.stringify(r)) }
+  const tellNames = () => { try { h.named?.(roles().map((r) => ({ creature: r.who.creature, life: r.who.life, name: r.name }))) } catch (err) { console.error('the names of the roles could not be kept:', (err as Error).message) } }
+  const saveRole = (r: Role) => { run('INSERT INTO roles VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', r.id, JSON.stringify(r)); tellNames() }
   const saveGroup = (g: Group) => { run('INSERT INTO groups VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', g.id, JSON.stringify(g)) }
   const stopped = () => one("SELECT 1 AS y FROM meta WHERE key = 'stopped'") !== undefined
   const lives = (l: Living) => h.life(l.creature)?.life === l.life
@@ -817,7 +820,7 @@ export function makeRoles(file: string, h: RoleHost) {
           sweep()
           return { id: old.id }
         }
-        case 'role-remove': { const r = known(roles(), c.id, 'role'); run('DELETE FROM roles WHERE id = ?', r.id); sweep(); return { id: r.id } }
+        case 'role-remove': { const r = known(roles(), c.id, 'role'); run('DELETE FROM roles WHERE id = ?', r.id); tellNames(); sweep(); return { id: r.id } }
         case 'group-add': { if (groups().length >= MAX_GROUPS) throw new Refused(409, `there can be ${MAX_GROUPS} groups`); const g = checkGroup(c.set, newId('g')); saveGroup(g); return { id: g.id } }
         case 'group-change': { const old = known(groups(), c.id, 'group'); saveGroup(checkGroup(c.set, old.id, old)); sweep(); return { id: old.id } }
         case 'group-remove': {
@@ -892,6 +895,7 @@ export function makeRoles(file: string, h: RoleHost) {
     touched(creature: number): void { run('DELETE FROM pauses WHERE creature = ?', creature) },
     /** Energy given for a day that is over is taken back. Tried again each time until it works. */
     async settle(): Promise<void> {
+      tellNames()
       for (const g of all<Gift>('SELECT * FROM gifts WHERE until <= ?', h.now())) try { await takeBack(g) } catch (err) { console.error(`the energy given to creature ${g.creature} for a day could not be taken back:`, (err as Error).message) }
       for (const c of all<Chosen>('SELECT * FROM chosen')) try { await inTurn(() => goBack(c)) } catch (err) { console.error(`the model that creature ${c.creature} chose could not be looked after:`, (err as Error).message) }
     },

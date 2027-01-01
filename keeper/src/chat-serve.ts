@@ -12,6 +12,7 @@ import { Chat, MAX_FILE, No, type BrainWord, type FileRef, type Life, type Peopl
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { canvasPath } from './canvas-serve.ts'
+import { roleNameOf } from './role-names.ts'
 import { readLives } from './lives.ts'
 import { readOnTask } from './on-task.ts'
 
@@ -159,7 +160,7 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
 }
 
 /** Who lives on this host, from the keeper's own records and each creature's brain. */
-export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its brain */ place(id: number): { keeper: string; brain: string } | null; clock(): number }): People {
+export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its brain */ place(id: number): { keeper: string; brain: string } | null; clock(): number; /** the folder of the house, where the names of the roles are */ house?: string }): People {
   const last = (id: number) => { const p = o.place(id); return p ? readLives(p.keeper).at(-1) : undefined }
   // asked for each member again and again within one answer
   const names = new Map<number, { at: number; name: string | null }>()
@@ -179,6 +180,10 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
       names.set(id, { at: o.clock(), name })
       return name
     },
+    role(id) {
+      const l = o.house ? last(id) : undefined
+      return l?.diedAt === null ? roleNameOf(o.house!, id, l.lifeId) : null
+    },
     life(id) {
       const l = last(id)
       // no record is no answer: nobody is put out of a room for that
@@ -196,6 +201,6 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
   }
 }
 export const peopleHere = (roots: Roots, creatureData: string, bareHost: boolean, clock: () => number): People => peopleOf({
-  ids: () => [...(bareHost ? [1] : []), ...readRegistry(roots.keeperData).map((c) => c.id)], clock,
+  ids: () => [...(bareHost ? [1] : []), ...readRegistry(roots.keeperData).map((c) => c.id)], clock, house: roots.keeperData,
   place: (id) => id === 1 ? { keeper: roots.keeperData, brain: join(creatureData, 'brain.db') } : { keeper: pathsOf(roots, id).keeper, brain: join(pathsOf(roots, id).data, 'brain.db') },
 })

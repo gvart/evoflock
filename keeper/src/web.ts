@@ -59,6 +59,7 @@ import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
 import { moneySpent, paysNow, paysOf, planSpent, type Pays } from './plan-use.ts'
 import { isHome, readHome } from './home.ts'
+import { roleNameOf } from './role-names.ts'
 import { asksYou } from './asks-you.ts'
 import { addHosts, Gathering, machineOf, newsOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
@@ -1075,7 +1076,7 @@ function makeSite(o: SiteOptions) {
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
-  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, features: null, experimental: [], choices: {} })
+  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, features: null, experimental: [], agentTalks: false, choices: {} })
   /** `read`: readPlain for a file the creature can put something else in the place of. */
   const readJson = (path: string, read = (p: string) => readFileSync(p, 'utf8')): Record<string, unknown> | null => {
     try { const v = JSON.parse(read(path)); return v && typeof v === 'object' ? v : null } catch { return null }
@@ -1140,7 +1141,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
+    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, agentTalks: s.agentTalks, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1506,9 +1507,12 @@ function makeSite(o: SiteOptions) {
       writeSetup(setupData, { ...s, experimental: on })
       // the chat tells every engine with its next call; one that hears nothing goes on as before
       try { o.chat?.tries(on) } catch (err) { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'error', payload: { where: 'experimental', error: (err as Error).message } }) }
+    } else if (step === 'talks') {
+      if (Object.keys(d).length !== 1 || typeof d.agentTalks !== 'boolean') return json(res, 400, { ok: false, error: 'agentTalks must be true or false' })
+      writeSetup(setupData, { ...s, agentTalks: d.agentTalks })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
-    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, mind, limits, day, safety or done' })
+    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, talks, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }
@@ -2577,7 +2581,7 @@ function makeSite(o: SiteOptions) {
     }))
     const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone
     return {
-      name: c?.name ?? null, lifeId: c?.lifeId ?? null, ...(o.purposes ? { /** what it is for */ category: o.purposes.ofAgent(o.siteId ?? 1, c?.lifeId ?? null, c?.name ?? null, b?.self ?? null) } : {}), alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
+      name: c?.name ?? null, /** what one without a name goes by */ ...(() => { const role = setupData && c && !c.name && c.state !== 'dead' ? roleNameOf(setupData, o.siteId ?? 1, c.lifeId) : null; return role ? { role } : {} })(), lifeId: c?.lifeId ?? null, ...(o.purposes ? { /** what it is for */ category: o.purposes.ofAgent(o.siteId ?? 1, c?.lifeId ?? null, c?.name ?? null, b?.self ?? null) } : {}), alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null, /** temporary helpers it started in this wake */ helpers: awake ? helpersSince(last.startedAt as number) : 0,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
@@ -3058,7 +3062,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     places.set(id, p)
     return { keeper: p.keeperData, brain: p.brainPath }
   }
-  const people = peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place })
+  const people = peopleOf({ ids: () => list().map((c) => c.id), clock: o.clock ?? systemNow, place, ...((o.globalData ?? o.keeperData) ? { house: (o.globalData ?? o.keeperData)! } : {}) })
   const afar = fed && o.boardDb && o.keeperData && !o.mtls ? new Afar(dirname(dirname(o.boardDb)), o.clock ?? systemNow, fed.hosts) : undefined
   /** A question to the host of a creature that lives there, answered with JSON. */
   const toHost = async (id: number, method: string, path: string, body?: unknown, ms?: number): Promise<Record<string, unknown>> => {

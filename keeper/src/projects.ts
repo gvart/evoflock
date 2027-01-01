@@ -126,6 +126,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ ['steps', 'pull', 'TEXT'], ['steps', 'commit_sha', 'TEXT'],
   /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   /* it was put aside for now, and why; it rests until somebody takes it up again */ ['steps', 'aside', 'TEXT'],
+  /* the agent that handed it over to its team, which can read it from then on */ ['projects', 'handed_by', 'INTEGER'], ['projects', 'handed_life', 'INTEGER'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
   /* an agent that comes for a task is called for this step: who, and the job of the last call (null: to be called, 0: it could not be) */ ['steps', 'calls', 'INTEGER'], ['steps', 'calls_life', 'INTEGER'], ['steps', 'called', 'INTEGER'], /* which of the project's files the one called for it gets: their ids */ ['steps', 'takes', "TEXT NOT NULL DEFAULT '[]'"],
   /* what its doer was then: see steady.ts */ ['works', 'made', 'TEXT'],
@@ -296,7 +297,7 @@ export class Projects {
   private broke(p: Project): boolean { const u = this.used(p); return (p.most !== null && u.usd >= p.most) || (p.most_week !== null && u.week >= p.most_week) || (p.most_hours !== null && u.hours >= p.most_hours) }
   /** The name it has now, or the one it had in this project. */
   private nameIn(p: Project, l: Life): string | null {
-    if (this.people.life(l.creature)?.id === l.life) return this.people.name(l.creature)
+    if (this.people.life(l.creature)?.id === l.life) return this.people.name(l.creature) ?? this.people.role?.(l.creature) ?? null
     return this.one('SELECT name FROM team WHERE project = ? AND creature = ? AND life = ?', p.id, l.creature, l.life)?.name as string | null ?? null
   }
   private whoIn(p: Project, l: Life): Who | null { return l.creature === PERSON ? null : { id: l.creature, name: this.nameIn(p, l) } }
@@ -788,7 +789,8 @@ export class Projects {
     this.chat().letGo(`project ${id}`)
     this.chat().hold(files, `project ${id}`)
   }
-  create(v: unknown): ProjectView {
+  /** `by`: the agent that hands it over to this team. */
+  create(v: unknown, by: Life | null = null): ProjectView {
     if (!isObj(v)) throw new No('a project must be an object')
     only(v, ['name', 'about', 'files', 'team', 'lead', 'steps', 'most', 'mostWeek', 'mostHours', 'show', 'start', 'namesOk', 'endless', 'rhythm', 'roles', 'handsOff', 'involve', 'page'])
     // one text is enough: its first line is the name
@@ -826,6 +828,7 @@ export class Projects {
         this.putSteps(this.project(made), endless ? steps.map((s) => ({ ...s, after: [] })) : steps, OWNER)
       } catch (err) { if (!single) chat.closeRoom(room); throw err }
       const p = this.project(made)
+      if (by) this.run('UPDATE projects SET handed_by = ?, handed_life = ? WHERE id = ?', by.creature, by.life, made)
       this.note(p, OWNER, 'made')
       this.rolesFrom(p, v.roles)
       this.involveFrom(p, v)
@@ -1254,16 +1257,29 @@ export class Projects {
   seenBy(me: Life): { projects: Row[]; working: boolean } | null {
     const all = this.mine(me)
     if (!all.length) return null
-    const chat = this.chat()
-    return { working: this.workingOn(me) !== undefined, projects: all.map((p) => {
-      const team = this.team(p)
-      const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
-      const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : chat.readableFor(me, t))
-      return { project: p.mine, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, ...(() => { const g = this.pageOf(p); return g ? { page: { ...(g.repo ? { repo: g.repo } : {}), ...(g.how ? { how: read(g.how, g.by?.id ?? PERSON) } : {}), places: g.places.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, k === 'url' ? v : read(v, g.by?.id ?? PERSON)]))), ...(g.errors ? { errors: read(g.errors, g.by?.id ?? PERSON) } : {}) } } : {} })(), ...(p.hands_off ? { handsOff: true, involve: JSON.parse(p.involve) as string[] } : {}), team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
-        steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => chat.readableFor(me, f.name)) }),
-          ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now() }) } : {}), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
-          ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map((f) => ({ id: f.id, name: chat.readableFor(me, f.name), size: f.size })) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
-    }) }
+    return { working: this.workingOn(me) !== undefined, projects: all.map((p) => this.told(p, me, p.mine)) }
+  }
+  /** What one handed over to a team it is not in, by the number the project has here: to read, and nothing more. `home`: it looks
+   *  after the home, and sees all that go on without asking the person, also those that the one before it handed over. */
+  handedBy(me: Life, home: boolean): Row[] {
+    return this.all<Project>(`SELECT p.* FROM projects p WHERE ((p.handed_by = ? AND p.handed_life = ?) OR (? = 1 AND p.hands_off = 1))
+      AND NOT EXISTS (SELECT 1 FROM team t WHERE t.project = p.id AND t.creature = ? AND t.life = ? AND t.left_at IS NULL) ORDER BY p.state IN ('done', 'ended'), p.id DESC LIMIT 30`, me.creature, me.life, home ? 1 : 0, me.creature, me.life).map((p) => this.told(p, me, p.id, true))
+  }
+  /** Those that are not over, in short: what is looked at before another one is opened. */
+  going(): { project: number; name: string; about: string; state: ProjectState; lead: string | null }[] {
+    return this.all<Project>("SELECT * FROM projects WHERE state NOT IN ('done', 'ended') ORDER BY id DESC").map((p) => ({ project: p.id, name: p.name, about: p.about.replace(/\s+/g, ' ').slice(0, 200), state: p.state, lead: p.lead === PERSON ? null : this.nameIn(p, leadOf(p)) ?? `number ${p.lead}` }))
+  }
+  /** A project as one of its team is told of it, or with `over` the one that handed it over: that one chose who is in it, and can't open its files. */
+  private told(p: Project, me: Life, n: number, over = false): Row {
+    const clean = (t: string) => (over ? t : this.chat().readableFor(me, t))
+    const file = (f: FileRef) => ({ ...(over ? {} : { id: f.id }), name: clean(f.name), size: f.size })
+    const team = this.team(p)
+    const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
+    const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : clean(t))
+    return { project: n, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map(file) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, ...(() => { const g = this.pageOf(p); return g ? { page: { ...(g.repo ? { repo: g.repo } : {}), ...(g.how ? { how: read(g.how, g.by?.id ?? PERSON) } : {}), places: g.places.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, k === 'url' ? v : read(v, g.by?.id ?? PERSON)]))), ...(g.errors ? { errors: read(g.errors, g.by?.id ?? PERSON) } : {}) } } : {} })(), ...(p.hands_off ? { handsOff: true, involve: JSON.parse(p.involve) as string[] } : {}), team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
+      steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => clean(f.name)) }),
+        ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now() }) } : {}), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
+        ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map(file) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
   }
   /** What the one in charge has to know of a project without an end. */
   private endlessFor(p: Project, me: Life): Row {

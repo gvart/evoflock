@@ -18,7 +18,7 @@ test('a page looks the same whichever pages were open before it', async ({ page 
   for (const p of pages) {
     await page.evaluate((h) => { location.hash = h }, p.creature ? `#/c/1/${p.name}` : `#/${inside[p.name] ?? p.name}`)
     await expect(page.locator('#page > .body')).toHaveCount(1)
-    // "Needs you" is a part of Talk and looks like it
-    await expect.poll(on, p.name).toEqual([`pages/${p.name === 'needs' ? 'talk' : p.name}.css`])
+    // "Needs you" is a part of Talk and looks like it, and the list of talks is one like that of projects
+    await expect.poll(on, p.name).toEqual([`pages/${p.name === 'needs' ? 'talk' : p.name === 'talks' ? 'projects' : p.name}.css`])
   }
 })

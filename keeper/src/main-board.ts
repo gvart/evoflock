@@ -68,7 +68,9 @@ const role = roleForCreature({ people, chat, board, ask: (c) => helper(c), how, 
 // and the projects it is in with others
 const projects = new Projects(join(keeperData, 'board', 'projects.db'), systemNow, people, () => chat)
 const delivery = tellDelivery(projects, (c) => helper(c))
-const project = projectForCreature({ projects, chat, how, ask: (c) => helper(c), changed: delivery })
+/** Whether it is the one that looks after the home. */
+const home = (id: number): boolean => { try { return isHome(readHome(keeperData), id, people.life(id)?.id) } catch { return false } }
+const project = projectForCreature({ projects, chat, how, home, ask: (c) => helper(c), changed: delivery })
 // what the person changed in a team is seen here, and a relay that started anew hears it again
 setInterval(() => { void delivery() }, 30_000).unref()
 void delivery()
@@ -87,7 +89,7 @@ const canDo = (id: number): string[] => {
 }
 // agents ask evoflock.com only for a list by a few words; no account is used for that
 const site = new Evoflock({ dir: keeperData, clock: systemNow, log: () => {} })
-const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c), can: canDo, home: (id) => { try { return isHome(readHome(keeperData), id, people.life(id)?.id) } catch { return false } }, publications: makePublications(join(keeperData, 'board', 'publications.json'), systemNow),
+const rights = rightsForCreature({ people, chat, projects, ask: (c) => helper(c), can: canDo, home, publications: makePublications(join(keeperData, 'board', 'publications.json'), systemNow),
   find: async (words) => (await site.find({ q: words, tag: null, sort: 'downloads', page: null, official: null })).agents.map((a) => ({ ref: `@${a.maker}/${a.agent}`, name: a.name, about: a.tagline, official: a.official, tags: a.tags })) })
 // and the whiteboards it works on
 const whiteboards = new Whiteboards(join(keeperData, 'board', 'whiteboards.db'), systemNow, people, (to, d) => chat.tellBoard(to, d))

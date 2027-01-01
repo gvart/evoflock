@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
 import { api, enter, open, sound } from './fixtures/team-pages.ts'
+import { voices } from './fixtures/voices.ts'
 import { workIn } from './fixtures/work.ts'
 
 let house: Demo, project = 0, room = 0
@@ -103,7 +104,7 @@ test('an agent has the same three, a job there is for it alone, and what is abou
   await expect(page).toHaveURL(/#\/work$/)
   await open(page, '#/projects')
   await expect(page.locator('.pjr').getByRole('link', { name: /Birds on the balcony/ })).toBeVisible()
-  await expect(page.locator('.pjr').getByRole('link', { name: /Tide clock/ })).toBeVisible()
+  await expect(page.locator('.pjr').getByRole('link', { name: /Tide clock/ })).toHaveCount(0)
   await open(page, '#/work/in/987654')
   await expect(page.getByRole('heading', { name: 'No work of its own' })).toBeVisible()
   expect(wrong).toEqual([])
@@ -152,9 +153,53 @@ test('on a phone there are lists of projects and agents, and each opens with its
   expect(wrong).toEqual([])
 })
 
+test('a room that is for no project stands under Talks, and a talk between agents only when one wants to see those', async ({ page }) => {
+  const v = voices(house)
+  v.open('Low water', [1, 2]); v.remind(2, 3, 'The seeds are still in the shed.')
+  const wrong = await enter(house, page, '#/projects'), rows = page.locator('.pjr').getByRole('link')
+  await expect(rows.filter({ hasText: 'Birds on the balcony' })).toBeVisible()
+  await expect(rows.filter({ hasText: /Low water|Moss and Pip/ })).toHaveCount(0)
+  await expect(menu(page).getByRole('link', { name: /^Projects/ })).toHaveText(`Projects${(await api(page, '/team-projects')).projects.filter((p: any) => !p.alone && !['done', 'ended'].includes(p.state)).length} in all`)
+  await expect(menu(page).getByRole('link', { name: /^Talks/ })).toHaveText('Talks2 in all')
+  await menu(page).getByRole('link', { name: /^Talks/ }).click()
+  await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  await expect(rows).toHaveText([/^Low water/, /^Tide clock/])
+  // a link to one that is hidden opens it
+  const id = (await api(page, '/chat')).rooms.find((r: any) => r.name === 'Moss and Pip').id
+  await open(page, `#/talk/${id}`)
+  await expect(page.locator('.body:not([inert])').getByText('The seeds are still in the shed.', { exact: true })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: /^Moss and Pip/ })).toHaveCount(0)
+  // the switch in the settings
+  await open(page, '#/app')
+  const on = page.getByRole('switch', { name: 'Show talks between agents' })
+  await expect(on).toHaveAttribute('aria-checked', 'false')
+  await on.click()
+  await expect(menu(page).getByRole('link', { name: /^Moss and Pip/ })).toBeVisible()
+  expect((await api(page, '/setup')).agentTalks).toBe(true)
+  await on.click()
+  await expect(menu(page).getByRole('link', { name: /^Moss and Pip/ })).toHaveCount(0)
+  // and the line on the page itself
+  await open(page, '#/talks')
+  await expect(page.getByText('One talk between agents is hidden.')).toBeVisible()
+  await page.getByRole('button', { name: 'Show it' }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.filter({ hasText: 'Moss and Pip' })).toContainText('A talk between agents')
+  expect(wrong).toEqual([])
+})
+
+test('on a phone Talks is a view of Everything', async ({ page }) => {
+  const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
+  await views(page, 'everything').filter({ hasText: 'Talks' }).click()
+  await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  await page.locator('.pjr').getByRole('link', { name: /Tide clock/ }).click()
+  await page.getByRole('link', { name: 'All talks' }).click()
+  await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`the places fit every width, ${theme}`, async ({ page }) => {
   test.setTimeout(90_000)
   await enter(house, page, '#/work', { theme })
   const own = (await api(page, '/chat')).rooms.find((r: any) => r.creature === 1).id
-  for (const h of ['#/work', '#/projects', `#/projects/${project}`, `#/work/in/${own}`, `#/whiteboards/in/${room}`]) { await open(page, h); await page.waitForTimeout(500); await sound(page) }
+  for (const h of ['#/work', '#/projects', '#/talks', '#/app', `#/projects/${project}`, `#/work/in/${own}`, `#/whiteboards/in/${room}`]) { await open(page, h); await page.waitForTimeout(500); await sound(page) }
 })

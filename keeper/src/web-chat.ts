@@ -209,7 +209,7 @@ export function chatRoutes(c: ChatContext) {
         ch.roomWith(id)
         const at = c.afar && isAfar(id) ? c.afar.of.at(id) : null
         if (!at) sync(ch, id)
-        return [{ id: id_(id), ...(at ? { host: at.host, away: !c.afar!.here(at.host) } : {}), name: c.people.name(id), alone: l.alone, hears: ch.hears(id) }]
+        return [{ id: id_(id), ...(at ? { host: at.host, away: !c.afar!.here(at.host) } : {}), name: c.people.name(id) ?? c.people.role?.(id) ?? null, alone: l.alone, hears: ch.hears(id) }]
       })
       return { rooms: ch.rooms().map(unread), creatures, known: ch.known().map((k) => ({ ...k, a: id_(k.a), b: id_(k.b) })) }
     }
