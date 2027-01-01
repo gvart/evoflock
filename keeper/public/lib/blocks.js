@@ -26,7 +26,7 @@ const short = (n) => { const x = Number(n); return !Number.isFinite(x) ? String(
 const span = (a, b) => { const s = Math.max(0, Math.round((b - a) / 1000)), m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}` }
 const STATE = { passed: 'ok', success: 'ok', ok: 'ok', done: 'ok', failed: 'no', failure: 'no', bad: 'no', error: 'no', running: 'go', now: 'go' }
 const stateOf = (v) => STATE[String(v ?? '').toLowerCase()] ?? ''
-const TONE = { ok: 'ok', warn: 'need', bad: 'need', calm: '' }
+const TONE = { ok: 'ok', warn: 'need', bad: 'bad', calm: '' }
 const hm = (t, zone) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(t)
 const hourOf = (t, zone) => { const [h, m] = hm(t, zone).split(':').map(Number); return h + m / 60 }
 /** How one number stands to another, in words: never a bare percent without what it is compared with. */
@@ -40,9 +40,10 @@ export function than(now, before, name = 'before') {
 /** What each block draws. It gets its value, the block, the item and the surroundings, and gives nothing when there is nothing. */
 const DRAW = {
   title: (v) => html`<h3>${String(v)}</h3>`,
-  text: (v) => { const t = bare(String(v)); return t ? html`<p class="k-tx">${t}</p>` : '' },
+  // its paragraphs stay apart; a line that only wraps in the source does not break here
+  text: (v) => { const t = bare(String(v).replace(/\r/g, '').replace(/^(#{1,6} +.*)$/gm, '$1\n')).replace(/([^\n])\n(?!\n|\s*(?:[-*+•]|\d+[.)])\s)/g, '$1 '); return t ? html`<p class="k-tx k-pa">${t}</p>` : '' },
   page: (v) => html`<p class="k-tx k-vo">${String(v).replace(/<\/?(page|content|properties)[^>]*>/g, '').replace(/^\s*[-*] \[[ xX]\] .*$/gm, '').replace(/^\s*[#>*-]+\s*/gm, '').replace(/\n{2,}/g, '\n').trim().slice(0, 280)}${String(v).length > 280 ? '…' : ''}</p>`,
-  chip: (v, b, item, o) => { const f = /^\{([^{}]*)\}$/.exec(b.chip)?.[1], kind = TONE[o.tones?.[f]] ?? ''; return html`<span class=${`k-chip ${kind}`}>${String(v)}</span>` },
+  chip: (v, b, item, o) => { const f = /^\{([^{}]*)\}$/.exec(b.chip)?.[1], w = f && o.words?.[f] && Object.hasOwn(o.words[f], String(v)) ? o.words[f][String(v)] : null, kind = TONE[Array.isArray(w) ? w[1] : o.tones?.[f]] ?? ''; return html`<span class=${`k-chip ${kind}`}>${String(Array.isArray(w) ? w[0] : w ?? v)}</span>` },
   person: (v, b) => html`<p class="k-pe">${av(String(v), 'var(--tone-hi)', 22)}<span>${b.name ? `${b.name}: ` : ''}<b>${String(v)}</b></span></p>`,
   number: (v, b, item) => num(b.name ?? '', short(v), ...than(v, put(b.before, item), 'the one before')),
   progress: (v, b, item, o) => { const x = Number(v); return Number.isFinite(x) ? html`<div class="k-pr"><span class="tr" role="img" aria-label=${`${Math.round(Math.min(1, x > 1 ? x / 100 : x) * 100)} percent${b.name ? ` of ${b.name}` : ''}`}><span style=${`width:${Math.round(Math.max(0, Math.min(1, x > 1 ? x / 100 : x)) * 100)}%`}></span></span>${b.name ? html`<small>${b.name}</small>` : ''}</div>` : o.since ? html`<div class="k-pr">${live(`${String(v)}, ${span(o.since, o.now ?? Date.now())} so far`)}</div>` : html`<div class="k-pr">${live(String(v))}</div>` },
@@ -85,7 +86,7 @@ const kindOf = (b) => Object.keys(b).find((k) => !['name', 'mark', 'end', 'if', 
 const shown = (b, item) => b.if === undefined || (has(item[b.if]) && item[b.if] !== false && item[b.if] !== 'false')
 
 /** One card. `card`: the extension's (show, buttons). `item`: what its reads picked, with `link`. `o`: `sign` (drawn), `name` and
- *  `from` for its first line, `running` (a word, when something goes on), `tones` (field to ok, warn, bad or calm), `src`
+ *  `from` for its first line, `running` (a word, when something goes on), `words` (field, then value, to a word or a word with ok, warn, bad or calm), `tones` (field to ok, warn, bad or calm), `src`
  *  (an address of a picture as the home serves it, or nothing), `working` (who works on a link), `press(button, input)`,
  *  `zone`, `now`, `since`, and `old` when the service did not answer and this is what it said before. */
 export function card(c, item, o = {}) {

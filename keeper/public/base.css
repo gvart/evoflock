@@ -211,3 +211,5 @@ input[type=search]{appearance:none;-webkit-appearance:none}input::-webkit-search
 .k-cols>.btn.xs{white-space:normal;text-align:left;height:auto;min-height:36px}
 /* the sign of a service, sign() in pages/connections-brands.js: it stands on many pages, so its rule is here */
 .sgn{display:grid;place-items:center;flex:none}
+/* a text of a card keeps its paragraphs; a chip for what is broken */
+.k-tx.k-pa{white-space:pre-line}.k-chip.bad{background:var(--danger-bg);color:var(--danger-t)}

@@ -91,7 +91,13 @@ export type StripView = { extension: string; name: string; connection: { id: str
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
 export type ExtensionView = { id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
-export type CardView = { /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
+/** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
+export function wordsOf(e: Extension, card: number): { words?: Record<string, Record<string, string | [string, string]>> } {
+  const c = e.cards?.[card], words: Record<string, Record<string, string | [string, string]>> = {}
+  for (const name of c ? (Array.isArray(c.read) ? c.read : [c.read]) : []) for (const r of [e.reads?.[name] ?? []].flat()) for (const [f, m] of Object.entries(r.words ?? {})) words[f] = { ...words[f], ...(m as Record<string, string | [string, string]>) }
+  return Object.keys(words).length ? { words } : {}
+}
+export type CardView = { /** what a value of a field is called on the card, and its colour */ words?: Record<string, Record<string, string | [string, string]>>; /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
 export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; extensions?: ExtensionView[]; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
@@ -546,7 +552,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (!found) continue
           const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true })
           const drawn = found.extension.cards![found.card]!
-          return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: iconOf(x) }, item: got.item, old: got.old, at: got.at } })
+          return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: iconOf(x) }, item: got.item, old: got.old, at: got.at, ...wordsOf(found.extension, found.card) } })
         }
         return yes({ card: null })
       }
