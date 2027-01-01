@@ -1,13 +1,15 @@
 // A screen an extension adds to the menu (keeper/src/screen-rules.ts): its parts are the app's own lists and boards, and they
 // read only what the home holds itself: the agents, the work, what waits for the person, the projects. Nothing of the
 // extension runs here. A screen that fails to draw twice is taken out of the menu on this device, and says so here.
-import { get } from '../lib/api.js'
+import { get, post } from '../lib/api.js'
 import { partOf } from '../lib/extension-strip.js'
+import { colours } from '../lib/panel.js'
 import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
 import { failed, fails, FAILS, mended, onOwnLook, screens, setPlain, showOriginal } from '../lib/own-look.js'
 import { chip, head, whose } from '../lib/parts.js'
 import { shared } from '../lib/places.js'
 import { html } from '../lib/view.js'
+import { closes, load } from './canvas-live.js'
 
 const NAMES = { front: 'Home', work: 'Everything', agents: 'Agents', guide: 'How it works' }
 const GROUPS = { needs: 'Asks you', working: 'Runs', done: 'Done', repeating: 'Repeats' }
@@ -33,6 +35,24 @@ export function inPage(cx, s, data, of) {
   }
 }
 export const markOf = (cx, s) => html`<a class="xsm" href=${cx.href('changes')}>${chip(`Screen by ${s.by}`)}</a>`
+/** A page the extension wrote itself: in the frame it cannot leave, with no internet, told nothing of this home and heard by nobody.
+ *  `cx.state.fr` holds its address for this opening. */
+function ownPage(cx, s) {
+  const key = `${s.ext}:${s.id}`
+  if (cx.state.fr?.key !== key) {
+    const run = cx.state.fr = { key, url: '', none: '' }
+    void (async () => {
+      await closes.ask()
+      if (!closes.in) run.none = 'This browser can’t close a web page in. The Evoflock app can, and so can Chrome and Edge 152 or newer.'
+      else try { run.url = `${(await post(`/looks/${s.ext}/live?page=${encodeURIComponent(s.frame)}`, {})).url}?${colours()}` } catch { run.none = 'The page can’t be shown right now.' }
+      if (cx.state.fr === run) cx.draw()
+    })()
+  }
+  const run = cx.state.fr
+  if (run.none) return html`<section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}` })}<p>${run.none}</p></section>`
+  if (run.url) queueMicrotask(() => { const box = document.querySelector(`.xsf[data-run="${CSS.escape(key)}"]`); if (box && !box.firstChild) load(box, run.url, `${s.name}, a page by ${s.by}`, () => box.isConnected) })
+  return html`<section class="xsw" aria-label=${s.name}><div class="xsf" data-run=${key}></div><p class="xsl">${s.by} wrote this page itself. It runs closed in: without the internet, and it sees nothing of this home.</p></section>`
+}
 const NONE = { agents: 'Nobody lives here yet.', projects: 'No project yet. They stand here once an agent makes a plan of a big request.', waits: 'Nothing waits for you.', work: 'No work yet. A job you give an agent stands here.' }
 const find = (id) => screens().find((x) => x.id === id && (x.place ?? 'menu') === 'menu') ?? null
 /** The screens of the extension that is seen now for one place: 'agent' or 'project'. */
@@ -67,6 +87,7 @@ export default {
     const again = () => { mended(s.ext, s.id); cx.state.tried = false; cx.reload() }
     const broken = (why) => html`${head({ title: s.name, right: mark })}<div class="mainx xspg"><section class="xsn" role="status">${whose({ name: s.name, from: `by ${s.by}`, right: chip('Switched off', 'need') })}<h2>This screen did not draw ${FAILS === 2 ? 'twice' : `${FAILS} times`}</h2><p>The app took it out of the menu on this device. Nothing else of the extension changed.${why ? ` ${why}` : ''}</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${again}>Try it again</button><button type="button" class="btn xs" onclick=${() => setPlain(true)}>Open without extensions</button><span></span><a class="k-out" href=${cx.href('changes')}>The extension<span aria-hidden="true"> →</span></a></div></section></div>`
     if (s.off) return broken('')
+    if (s.frame) return html`${head({ title: s.name, right: mark })}<div class="mainx xspg">${ownPage(cx, s)}</div>`
     let parts
     try { parts = s.parts.map((p) => card(s, p, cx.data ?? {})) } catch (err) {
       // counted once for each time the screen is opened, not for each drawing

@@ -1,13 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { arrangeProblems, says, tidyArrange } from '../src/arrange-rules.ts'
 import { readsOf, screenProblems, tidyScreens } from '../src/screen-rules.ts'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
-import { lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
+import { framed, pageFile, lookPages, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
 const CSS = readFileSync(join(import.meta.dirname, '../public/tokens.css'), 'utf8'), base = baseOf(CSS)
 const PAPER = { light: { bg: '#F4EFE4', surface: '#FBF7EE', raised: '#E9E1D0', t1: '#2B2A26', t2: '#45423B', t3: '#5C574D', acc: '#1F5F78', key: '#2B2A26', 'r-3': '12px' } }
@@ -149,7 +150,8 @@ test('screens an extension adds: in the menu, of lists and boards, reading only 
   const one = (s: object, r: unknown = reads) => screenProblems([{ ...screens[0], ...s }], r).join(' ')
   assert.match(one({ place: 'footer' }), /needs a "place": menu, agent, project/)
   assert.deepEqual([one({ place: 'agent' }), tidyScreens([{ ...screens[0], place: 'project' }], reads)[0]!.place], ['', 'project'])
-  assert.match(one({ frame: 'page.html' }), /pages an extension wrote itself/)
+  assert.match(one({ frame: 'page.html' }), /either "parts" or a "frame"/)
+  assert.match(one({ frame: 'page.html', parts: undefined }), /one of the files of "frame"/)
   assert.match(one({ replaces: 'access' }), /can stand in for one of these pages: front, work, agents, guide/)
   assert.match(one({ replaces: 'work', place: 'agent' }), /only a screen of the menu/)
   assert.match(screenProblems([{ ...screens[0], replaces: 'work' }, { ...screens[0], id: 'other', replaces: 'work' }], reads).join(' '), /"work" has one/)
@@ -168,8 +170,36 @@ test('screens an extension adds: in the menu, of lists and boards, reading only 
     const put = await h.ask('POST', '', { name: 'Morning', reads, screens })
     assert.deepEqual([put.status, put.body.list[0].screens[0].parts[1].own, put.body.list[0].reads, put.body.list[0].look], [200, 'waits', ['your agents', 'what waits for you'], {}])
     const bad = await h.ask('POST', '', { name: 'Own page', reads, screens: [{ ...screens[0], frame: 'page.html' }] })
-    assert.equal(bad.status, 400); assert.match(bad.body.error, /wrote itself/)
+    assert.equal(bad.status, 400); assert.match(bad.body.error, /either "parts" or a "frame"/)
     const none = await h.ask('POST', '', { name: 'Nothing' })
     assert.equal(none.status, 400); assert.match(none.body.error, /adds no screen/)
+  } finally { await h.close() }
+})
+
+test('a page an extension wrote itself: its files come along, are checked by their sha256, kept as data and gone with the extension', async () => {
+  const page = Buffer.from('<!doctype html><h1>Tide table</h1><script src="tide.js"></script>'), js = Buffer.from('document.title = "tide"')
+  const sum = (b: Buffer) => createHash('sha256').update(b).digest('hex'), b64 = (b: Buffer) => b.toString('base64')
+  const frame = { files: { 'tide.html': sum(page), 'tide.js': sum(js) } }, pages = { 'tide.html': b64(page), 'tide.js': b64(js) }
+  const screens = [{ id: 'tide', name: 'Tide table', place: 'menu', frame: 'tide.html' }]
+  assert.deepEqual([framed(frame, pages).problems, framed(frame, pages).files.size], [[], 2])
+  assert.match(framed(frame, { 'tide.html': b64(page) }).problems[0]!, /tide\.js did not come along/)
+  assert.match(framed(frame, { ...pages, 'tide.js': b64(Buffer.from('fetch("/api/needs")')) }).problems[0]!, /sha256 differs/)
+  assert.match(framed({ ...frame, rights: ['agents'] }, pages).problems[0]!, /sees nothing of this home yet/)
+  assert.match(framed({ files: { '../x.html': sum(page) } }, { '../x.html': b64(page) }).problems[0]!, /no file a page can have/)
+  assert.match(framed({ files: { 'run.sh': sum(page) } }, { 'run.sh': b64(page) }).problems[0]!, /no file a page can have/)
+  assert.match(framed({ files: { 'big.html': sum(Buffer.alloc(1_000_001)) } }, { 'big.html': b64(Buffer.alloc(1_000_001)) }).problems[0]!, /at most 1 MB/)
+  const h = await home()
+  try {
+    const put = await h.ask('POST', '', { name: 'Tide', frame, pages, screens })
+    assert.deepEqual([put.status, put.body.list[0].pages, put.body.list[0].screens[0].frame, put.body.list[0].screens[0].parts], [200, ['tide.html', 'tide.js'], 'tide.html', []])
+    const id = put.body.added as string
+    assert.equal(pageFile(h.dir, id, 'tide.js')?.toString(), 'document.title = "tide"')
+    assert.deepEqual([pageFile(h.dir, id, '../app-looks.json'), pageFile(h.dir, id, 'other.html'), pageFile(h.dir, '0'.repeat(16), 'tide.html')], [null, null, null])
+    // in the menu only, in place of nothing, and not a tab of an agent
+    for (const more of [{ place: 'agent' }, { replaces: 'front' }]) { const r = await h.ask('POST', '', { name: 'Tide', frame, pages, screens: [{ ...screens[0], ...more }] }); assert.equal(r.status, 400); assert.match(r.body.error, /stands in the menu only/) }
+    const lost = await h.ask('POST', '', { name: 'Tide', frame, pages, screens: [{ ...screens[0], frame: 'gone.html' }] })
+    assert.equal(lost.status, 400); assert.match(lost.body.error, /one of the files of "frame"/)
+    await h.ask('DELETE', `/${id}`)
+    assert.equal(pageFile(h.dir, id, 'tide.html'), null); assert.equal(existsSync(join(h.dir, 'app-look-pages', id)), false)
   } finally { await h.close() }
 })

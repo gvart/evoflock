@@ -14,11 +14,21 @@ const FROM = { file: 'From a file', agent: 'Made by an agent', repository: 'From
 const MOST = 200_000
 
 async function pickFile(cx, input) {
-  const f = input.files?.[0]
+  // the extension's file, and with it the files of its own pages, if it has any
+  const all = [...(input.files ?? [])], f = all.find((x) => /\.json$/i.test(x.name) && x.name !== 'package.json') ?? all[0]
   input.value = ''
   if (!f) return
   let file = null
-  try { if (f.size > MOST) throw new Error('big'); file = JSON.parse(await f.text()) } catch { /* said below */ }
+  try {
+    if (f.size > MOST) throw new Error('big')
+    file = JSON.parse(await f.text())
+    const more = all.filter((x) => x !== f)
+    if (file && typeof file === 'object' && more.length) {
+      if (more.length > 20 || more.reduce((n, x) => n + x.size, 0) > 1_000_000) { cx.set({ wrong: ['The pages of an extension are at most 20 files and 1 MB together.'] }); return }
+      const b64 = async (x) => { const b = new Uint8Array(await x.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(t) }
+      file = { ...file, pages: Object.fromEntries(await Promise.all(more.map(async (x) => [x.name, await b64(x)]))) }
+    }
+  } catch { /* said below */ }
   if (!file || typeof file !== 'object') { cx.set({ wrong: ['This is not the file of an extension. It is called evoflock-extension.json.'] }); return }
   try {
     const r = await addLook(file), it = r.list.find((x) => x.id === r.added)
@@ -39,7 +49,7 @@ function card(it) {
 <div class="xcw"><span class="xcm" aria-hidden="true">${icon('M6 3h8l4 4v14H6zM14 3v4h4', 14)}</span><b>${FROM[it.by?.kind] ?? FROM.file}</b><span class="sm el">${it.by?.name ? `${it.by.name}, ` : ''}added ${ago(it.added)}</span>${now ? chip('You are trying it', 'on', 'dot') : on ? chip('On', 'ok', 'dot') : ''}</div>
 <h2 class="h2 cpy">${it.name}</h2>
 ${f.changes ? html`<div class="xcs" role="img" aria-label="Some of its colours">${(f.shows[document.documentElement.dataset.theme] ?? f.shows.dark).map((c, i) => html`<i key=${i} style=${`background:${c}`}></i>`)}</div>
-<dl class="xcn"><div><dt class="k-lb">Text on its ground</dt><dd class="k-num">${f.contrast} to 1</dd><dd class="xco">the app asks for 4.5 or more</dd></div><div><dt class="k-lb">Changes</dt><dd class="k-num">${f.changes} value${f.changes === 1 ? '' : 's'}</dd><dd class="sm">of ${CAN_SET} that a look can set</dd></div></dl>` : ''}${it.moves?.length ? html`<p class="xcm2"><span class="k-lb">Arranges</span> ${it.moves.join(', ')}</p>` : ''}${it.screens?.length ? html`<p class="xcm2 xcs"><span class="k-lb">Adds to the menu</span> ${it.screens.map((x) => (x.replaces ? `${x.name} in place of ${{ front: 'Home', work: 'Everything', agents: 'Agents', guide: 'How it works' }[x.replaces]}` : x.name)).join(', ')}. ${it.screens.length === 1 ? 'It reads' : 'They read'} ${it.reads.join(', ')}, and nothing outside this home.</p>` : ''}
+<dl class="xcn"><div><dt class="k-lb">Text on its ground</dt><dd class="k-num">${f.contrast} to 1</dd><dd class="xco">the app asks for 4.5 or more</dd></div><div><dt class="k-lb">Changes</dt><dd class="k-num">${f.changes} value${f.changes === 1 ? '' : 's'}</dd><dd class="sm">of ${CAN_SET} that a look can set</dd></div></dl>` : ''}${it.moves?.length ? html`<p class="xcm2"><span class="k-lb">Arranges</span> ${it.moves.join(', ')}</p>` : ''}${it.screens?.length ? html`<p class="xcm2 xcs"><span class="k-lb">Adds to the menu</span> ${it.screens.map((x) => (x.replaces ? `${x.name} in place of ${{ front: 'Home', work: 'Everything', agents: 'Agents', guide: 'How it works' }[x.replaces]}` : x.name)).join(', ')}. ${it.reads.length ? `${it.screens.length === 1 ? 'It reads' : 'They read'} ${it.reads.join(', ')}, and nothing outside this home.` : ''}${it.screens.some((x) => x.frame) ? ` ${it.screens.filter((x) => x.frame).map((x) => x.name).join(', ')}: a page the extension wrote itself. It runs closed in, without the internet, and sees nothing of this home.` : ''}</p>` : ''}
 <div class="xca">${now ? html`<button type="button" class="btn pri" onclick=${() => void did(() => keepLook(), `${it.name} is on, on every device.`)}>Keep it</button><button type="button" class="btn" onclick=${goBack}>Go back</button>` : on ? html`<button type="button" class="btn pri" onclick=${() => void off()}>Switch off</button>` : html`<button type="button" class="btn pri" onclick=${() => tryLook(it)}>Try it</button>`}${now ? '' : html`<button type="button" class="btn" onclick=${() => void remove(it)}>Remove</button>`}</div></li>`
 }
 
@@ -49,7 +59,7 @@ export default {
   leave(cx) { cx.state.off?.(); cx.state.off = null },
   view(cx) {
     const { list } = looks(), wrong = cx.state.wrong, bare = plain()
-    const add = html`<label class="btn${list.length ? '' : ' pri'} xcf">Add a look from a file<input type="file" class="vh" accept=".json,application/json" onchange=${(e, el) => void pickFile(cx, el)}></label>`
+    const add = html`<label class="btn${list.length ? '' : ' pri'} xcf">Add a look from a file<input type="file" class="vh" multiple accept=".json,application/json,.html,.css,.js,.mjs,.svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf,.txt" onchange=${(e, el) => void pickFile(cx, el)}></label>`
     return frame(cx, { title: 'Extensions', tabs: extensionTabs(cx, 'app'), line: list.length ? 'What changes how Evoflock looks. A change is tried first and goes back by itself unless you keep it.' : 'Extensions can change how Evoflock itself looks.', body: html`<div class="xcg">
 <section key="list">${wrong ? html`<div class="xcx" role="alert" key="wrong">${icon('warn', 18)}<div><b>It was not added.</b><ul>${wrong.map((w) => html`<li key=${w}>${w}</li>`)}</ul></div><button type="button" class="btn" onclick=${() => cx.set({ wrong: null })}>Close</button></div>` : ''}
 ${list.length ? html`<ul class="xcl" key="cards">${list.map(card)}</ul><div class="xct" key="add">${add}</div>` : html`<div class="xce" key="none"><p class="lead">None yet. A look gives the app other colours and corners. You try it for half a minute, and it stays only when you keep it.</p>${add}</div>`}</section>

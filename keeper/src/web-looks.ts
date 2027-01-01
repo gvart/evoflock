@@ -1,16 +1,19 @@
-import { randomBytes } from 'node:crypto'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { arrangeProblems, says, tidyArrange, type Arrange } from './arrange-rules.ts'
-import { readsOf, screenProblems, tidyScreens, type Screen } from './screen-rules.ts'
+import { FRAME, readsOf, screenProblems, tidyScreens, type Screen } from './screen-rules.ts'
 import { baseOf, factsOf, problems, tidy, type Facts, type Look } from './look-rules.ts'
 
 /** A look that an extension gave the app, as the home keeps it. `by`: where it came from: a file the person added, an agent of
  *  this home, or a repository. The home writes this down itself; a file can't say it of itself. */
-export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; /** how it arranges the menu, Home and the first page (arrange-rules.ts); a file may bring this without a look */ arrange?: Arrange; /** pages it adds to the menu, of the app's own blocks (screen-rules.ts) */ screens?: Screen[]; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
+export type Kept = { id: string; name: string; by: { kind: 'file' | 'agent' | 'repository'; name?: string }; look: Look; /** how it arranges the menu, Home and the first page (arrange-rules.ts); a file may bring this without a look */ arrange?: Arrange; /** pages it adds to the menu, of the app's own blocks (screen-rules.ts) */ screens?: Screen[]; /** the files of its own pages, kept beside this list and shown only in the closed frame */ pages?: string[]; added: number; /** the extension it came with, so that removing that extension takes it along */ extension?: string }
 type State = { list: Kept[]; /** the one that is on, on every device; none: the app's own look */ on: string | null }
 const FILE = 'app-looks.json', MOST = 30, NAME = 60
+/** The files of the pages an extension wrote itself, one folder for each kept extension. They are data: only the closed frame ever runs them. */
+const PAGES = 'app-look-pages'
+const pagesOf = (dir: string, id: string) => join(dir, PAGES, id)
 
 export function readLooks(dir: string): State {
   try {
@@ -62,7 +65,7 @@ type Needs = {
   tokens(): string
   now(): number
   json(res: ServerResponse, status: number, v: unknown): void
-  readBody(req: IncomingMessage): Promise<unknown>
+  readBody(req: IncomingMessage, max?: number): Promise<unknown>
   log(payload: Record<string, unknown>): void
 }
 const AT = '/api/looks'
@@ -70,6 +73,35 @@ const AT = '/api/looks'
 /** Looks of extensions. GET /api/looks: all of them and which is on. POST /api/looks {name, look}: checks one and keeps it,
  *  switched off: the page lets the person try it first. PUT /api/looks/on {id}: which is on (null: the app's own).
  *  DELETE /api/looks/<id>. Only values are kept, never code; look-rules.ts says which. */
+/** What is wrong with the files an extension brings for its own pages, and the files themselves when nothing is. `frame`: the
+ *  file's part with the sha256 of each; `given`: path to base64, as the page sent them. Its rights are for later: such a page is told nothing of the home. */
+export function framed(frame: unknown, given: unknown): { problems: string[]; files: Map<string, Buffer> } {
+  const files = new Map<string, Buffer>(), bad = (t: string) => ({ problems: [t], files })
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+  if (!isObj(frame) || !isObj(frame.files)) return bad('"frame" needs "files": each file of its pages with its sha256.')
+  if (Array.isArray(frame.rights) ? frame.rights.length : frame.rights !== undefined) return bad('A page an extension wrote itself sees nothing of this home yet. Take "rights" out of "frame".')
+  const names = Object.keys(frame.files)
+  if (!names.length || names.length > FRAME.files) return bad(`"frame" has one to ${FRAME.files} files.`)
+  let all = 0
+  for (const path of names) {
+    const sum = frame.files[path], raw = isObj(given) ? given[path] : undefined
+    if (!FRAME.path.test(path) || path.split('/').some((x) => x.startsWith('.')) || !FRAME.kinds.test(path)) return bad(`"${path}" is no file a page can have: web pages, styles, scripts, pictures and fonts are.`)
+    if (typeof sum !== 'string' || !/^[0-9a-f]{64}$/.test(sum)) return bad(`"${path}" needs its sha256, in small letters.`)
+    if (typeof raw !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(raw)) return bad(`The file ${path} did not come along. Add it together with the extension's file.`)
+    const data = Buffer.from(raw, 'base64')
+    if ((all += data.length) > FRAME.bytes) return bad(`The pages of an extension are at most ${FRAME.bytes / 1_000_000} MB together.`)
+    if (createHash('sha256').update(data).digest('hex') !== sum) return bad(`The file ${path} is not the one the extension names: its sha256 differs.`)
+    files.set(path, data)
+  }
+  return { problems: [], files }
+}
+/** One file of a kept extension's own pages, or null. */
+export function pageFile(dir: string, id: string, rel: string): Buffer | null {
+  if (!/^[0-9a-f]{16}$/.test(id) || !FRAME.path.test(rel) || rel.split('/').some((x) => x.startsWith('.'))) return null
+  const kept = readLooks(dir).list.find((x) => x.id === id)
+  if (!kept?.pages?.includes(rel)) return null
+  try { return readFileSync(join(pagesOf(dir, id), rel)) } catch { return null }
+}
 export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
   let base: ReturnType<typeof baseOf> | null = null
   const own = () => (base ??= baseOf(tokens()))
@@ -81,12 +113,14 @@ export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
     if (req.method === 'GET' && !id) json(res, 200, shown(s))
     else if (req.method === 'POST' && !id) {
       let d: Record<string, unknown>
-      try { const v = await readBody(req); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); d = v as Record<string, unknown> } catch { json(res, 400, { ok: false, error: 'This is not a file of an extension.' }); return true }
+      try { const v = await readBody(req, 2_000_000); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); d = v as Record<string, unknown> } catch { json(res, 400, { ok: false, error: 'This is not a file of an extension.' }); return true }
       const name = typeof d.name === 'string' ? d.name.replace(/\s+/g, ' ').trim().slice(0, NAME) : ''
-      const wrong = [...(name ? [] : ['It has no name.']), ...(d.look === undefined && d.arrange === undefined && d.screens === undefined ? ['Nothing in it changes the app: it has no look, arranges nothing and adds no screen.'] : []), ...(d.look === undefined ? [] : problems(d.look, own())), ...(d.arrange === undefined ? [] : arrangeProblems(d.arrange)), ...(d.screens === undefined ? [] : screenProblems(d.screens, d.reads))]
+      const mine = d.frame === undefined ? null : framed(d.frame, d.pages)
+      const wrong = [...(name ? [] : ['It has no name.']), ...(mine?.problems ?? []), ...(d.look === undefined && d.arrange === undefined && d.screens === undefined && d.frame === undefined ? ['Nothing in it changes the app: it has no look, arranges nothing and adds no screen.'] : []), ...(d.look === undefined ? [] : problems(d.look, own())), ...(d.arrange === undefined ? [] : arrangeProblems(d.arrange)), ...(d.screens === undefined ? [] : screenProblems(d.screens, d.reads, mine ? [...mine.files.keys()] : []))]
       if (wrong.length) { json(res, 400, { ok: false, error: wrong[0], problems: wrong }); return true }
       if (s.list.length >= MOST) { json(res, 409, { ok: false, error: `A home keeps ${MOST} looks at most. Remove one first.` }); return true }
-      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: d.look === undefined ? {} : tidy(d.look as Look), ...(d.arrange === undefined ? {} : { arrange: tidyArrange(d.arrange as Arrange) }), ...(d.screens === undefined ? {} : { screens: tidyScreens(d.screens, d.reads) }), added: now() }
+      const kept: Kept = { id: randomBytes(8).toString('hex'), name, by: { kind: 'file' }, look: d.look === undefined ? {} : tidy(d.look as Look), ...(d.arrange === undefined ? {} : { arrange: tidyArrange(d.arrange as Arrange) }), ...(d.screens === undefined ? {} : { screens: tidyScreens(d.screens, d.reads) }), ...(mine?.files.size ? { pages: [...mine.files.keys()] } : {}), added: now() }
+      if (mine) for (const [path, data] of mine.files) { const at = join(pagesOf(dir, kept.id), path); mkdirSync(dirname(at), { recursive: true, mode: 0o700 }); writeFileSync(at, data, { mode: 0o600 }) }
       write(dir, { ...s, list: [...s.list, kept] })
       note({ do: 'look-add', id: kept.id, name })
       json(res, 200, { ...shown(readLooks(dir)), added: kept.id })
@@ -99,6 +133,7 @@ export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
       json(res, 200, shown(readLooks(dir)))
     } else if (req.method === 'DELETE' && /^[0-9a-f]{16}$/.test(id)) {
       write(dir, { list: s.list.filter((x) => x.id !== id), on: s.on === id ? null : s.on })
+      rmSync(pagesOf(dir, id), { recursive: true, force: true })
       note({ do: 'look-remove', id })
       json(res, 200, shown(readLooks(dir)))
     } else json(res, 404, { ok: false, error: 'not found' })

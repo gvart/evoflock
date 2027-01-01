@@ -2320,8 +2320,15 @@ extension's file (`evoflock-extension.json`) that has a `look`:
   `work`, `agents` or `guide`: then it stands in place of Home, Everything, Agents or How it works, at that page's own
   address and menu entry, and has no entry of its own. "Show the original" on it brings the app's own page back in that
   window, and the foot of the menu then offers the extension's screen again. When such a screen fails to draw twice, the
-  original is back by itself. One screen stands in for a page, and no other page can be stood in for. Not yet: pages an
-  extension wrote itself.
+  original is back by itself. One screen stands in for a page, and no other page can be stood in for. 
+- **It can bring a page it wrote itself.** The file names the page's files under `frame.files`, each with its sha256, and
+  a screen of the menu says `"frame": "tide.html"` in place of `parts`. Under Your app, choose the extension's file and
+  those files together: up to 20 files and 1 MB, web pages, styles, scripts, pictures and fonts. The home checks each
+  file against its sha256 and keeps them as data. Such a page is shown only in a closed frame: it can't reach the
+  internet or this home, it is told nothing of your agents and work, and nothing it says is taken as your word. Its
+  address carries the app's colours (`look`, `bg`, `text`, `quiet`, `line`, `acc`) so that it can match. It stands in
+  the menu only, and in place of no page of the app. Not yet: `rights`, with which such a page could ask the home for
+  your agents or work.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
   "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The
