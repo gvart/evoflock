@@ -20,7 +20,7 @@ export default {
   leave(cx) { cx.state.off?.(); cx.state.off = null },
   view(cx) {
     const s = find(cx), me = cx.creature
-    if (!s) return html`${head({ title: 'This screen is not here' })}<div class="mainx its"><section class="xsn"><p>The extension that added it is switched off, or the app is open without extensions.</p><div class="k-acts"><a class="btn xs" href=${cx.href('changes')}>Look at your extensions</a></div></section></div>`
-    return html`${head({ title: s.name, line: `Of ${nameOf(me)}`, right: markOf(cx, s) })}<div class="mainx its">${inPage(cx, s, cx.data, { agents: [Number(me.id)] })}</div>`
+    if (!s) return html`${head({ title: 'This screen is not here' })}<div class="mainx itspg"><section class="xsn"><p>The extension that added it is switched off, or the app is open without extensions.</p><div class="k-acts"><a class="btn xs" href=${cx.href('changes')}>Look at your extensions</a></div></section></div>`
+    return html`${head({ title: s.name, line: `Of ${nameOf(me)}`, right: markOf(cx, s) })}<div class="mainx itspg">${inPage(cx, s, cx.data, { agents: [Number(me.id)] })}</div>`
   },
 }
