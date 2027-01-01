@@ -1,4 +1,5 @@
 // Looks that extensions give the app: adding one from a file, trying it for half a minute, keeping it, and the app without extensions.
+import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
@@ -327,4 +328,32 @@ test('a screen in place of one of the app\'s pages: Home shows it with the way t
   await home.click()
   await expect(page.getByRole('list', { name: 'Your home now' })).toBeVisible()
   await expect(menu.getByText('This is the original.')).toHaveCount(0)
+})
+
+test('a page an extension wrote itself: added with its files, shown in the closed frame without the internet, and refused when a file is not the named one', async ({ page }) => {
+  await enter(page, '#/changes')
+  const body = '<!doctype html><meta charset="utf-8"><h1 id="t">Tide table</h1><p id="net">asking</p><script>fetch("/api/needs").then(() => "reached", () => "no way out").then((t) => { document.getElementById("net").textContent = t })</script>'
+  const sum = (t: string) => createHash('sha256').update(t).digest('hex')
+  const ext = (of: string) => ({ extension: 1, name: 'Tide table', frame: { files: { 'tide.html': sum(of) } }, screens: [{ id: 'tide', name: 'Tides', place: 'menu', frame: 'tide.html' }] })
+  const input = page.locator('#page input[type=file]'), html = { name: 'tide.html', mimeType: 'text/html', buffer: Buffer.from(body) }
+  // a file that is not the one the extension names
+  await input.setInputFiles([file(ext('<h1>another page</h1>')), html])
+  await expect(page.locator('#page')).toContainText('its sha256 differs')
+  // the page did not come along
+  await input.setInputFiles([file(ext(body))])
+  await expect(page.locator('#page')).toContainText('tide.html did not come along')
+  await input.setInputFiles([file(ext(body)), html])
+  await expect(page.locator('#olb')).toContainText('You are trying Tide table')
+  await expect(page.locator('.xcc').filter({ hasText: 'Tide table' }).locator('.xcs')).toContainText('Tides: a page the extension wrote itself. It runs closed in, without the internet, and sees nothing of this home.')
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Tides ?, a screen by Tide table/ }).click()
+  const region = page.getByRole('region', { name: 'Tides' })
+  await expect(region).toContainText('Tide table wrote this page itself')
+  const closes = await page.evaluate(() => import('/pages/canvas-live.js' as string).then(async (m) => { await m.closes.ask(); return m.closes.in as boolean }))
+  if (!closes) { await expect(page.locator('#page')).toContainText('can’t close a web page in'); return }
+  const frame = region.frameLocator('iframe')
+  await expect(frame.locator('#t')).toHaveText('Tide table')
+  await expect(frame.locator('#net')).toHaveText('no way out')
+  expect(await region.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts')
+  await looks(page, 'screen-own-page')
 })

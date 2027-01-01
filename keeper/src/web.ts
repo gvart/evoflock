@@ -72,7 +72,7 @@ import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
 import { nightlyPages } from './web-nightly.ts'
 import { packagePages } from './web-packages.ts'
-import { lookPages, proposed } from './web-looks.ts'
+import { lookPages, proposed, pageFile } from './web-looks.ts'
 import { keepFor } from './s3-serve.ts'
 import { readMachine } from './machine.ts'
 import { Environments, HERE, nameHere, placeHere, type Environment } from './environments.ts'
@@ -3347,6 +3347,16 @@ export function startWeb(o: WebOptions): Promise<Web> {
     }
     const oops = (err: unknown) => { console.error('web: canvas', err); if (!res.headersSent) res.writeHead(500); res.end() }
     if (!mtls && /^\/canvas(\/|$)/.test(req.url ?? '')) return void live.answer(req, res).catch(oops)
+    // a page an extension wrote itself: an address in the closed frame, for this login and a short time
+    const xm = !mtls && req.method === 'POST' ? /^\/api\/looks\/([0-9a-f]{16})\/live$/.exec((req.url ?? '').split('?')[0]!) : null
+    if (xm) {
+      const say = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+      const origin = fromHere(req), dir = o.globalData ?? o.keeperData, page = new URL(req.url!, 'http://keeper').searchParams.get('page') ?? ''
+      if (origin === null) return say(403, { ok: false, error: 'cross-origin request refused' })
+      if (!root.authed(req)) return say(401, { error: 'login required' })
+      if (!dir || !/\.html$/.test(page) || !pageFile(dir, xm[1]!, page)) return say(404, { ok: false, error: 'There is no such page.' })
+      return say(200, { ok: true, url: live.give(origin, '1', async (rel) => pageFile(dir, xm[1]!, rel), page) })
+    }
     const lm = !mtls && req.method === 'POST' ? LIVE.exec((req.url ?? '').split('?')[0]!) : null
     if (lm) return void runLive(req, res, lm[1], Number(lm[2] ?? 1), lm[3]!).catch(oops)
     const rm = fed ? REMOTE.exec(req.url ?? '') : null
