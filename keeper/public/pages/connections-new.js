@@ -29,7 +29,7 @@ export const forget = () => { form = null }
 function begin(cx, kind) {
   let name = kind.name
   for (let i = 2; cx.data.connections.some((x) => x.name.toLowerCase() === name.toLowerCase()); i++) name = `${kind.name} ${i}`
-  form = { kind: kind.id, name, values: startOf(kind), guide: kind.guide, may: kind.always ? 'ask' : 'look', who: new Set(), wrong: {}, fail: '', tried: false, busy: false, done: null }
+  form = { kind: kind.id, name, values: startOf(kind), guide: kind.guide, may: kind.always ? 'ask' : 'look', who: new Set(cx.data.creatures.filter((c) => String(c.id) === String(cx.sub[2])).map((c) => c.id)), wrong: {}, fail: '', tried: false, busy: false, done: null }
   form.named = form.name
 }
 /** So that several accounts of one service can be told apart: a mailbox is called by its address, a second account by its user name, until somebody writes another name. */
@@ -69,8 +69,8 @@ async function save(cx, kind, anyway) {
 const simple = (kind) => kind.usable && !kind.own && !kind.signs
 function checked(cx, kind, d) {
   const again = async () => { if (!await did(() => del(`/connections/${d.id}`), 'It is taken away again. Put in the other one.')) return; forget(); void cx.reload() }
-  return html`<div class="cnp cnkn" key="checked">${head(cx, kind)}<section class="bx cnkf"><p class="cnok" role="status">${icon('check', 20, 2.2)}<span><b tabindex="-1">${d.name} is connected</b><span class="sm">${d.found ? d.found.say : 'It was not tried, so whether it works shows when it is used.'}</span></span></p>${d.found?.warn ? html`<p class="cnn">${icon('warn', 18)}<span>${d.found.warn}</span></p>` : ''}
-<div class="tg"><a class="btn pri" href=${cx.href('connections', { sub: d.id })}>Choose who may use it</a><button type="button" class="btn" onclick=${again}>${d.found?.warn ? 'Use another key' : 'Undo'}</button></div></section></div>`
+  return html`<div class="cnp cnkn" key="checked">${head(cx, kind)}<section class="bx cnkf"><p class="cnok" role="status">${icon('check', 20, 2.2)}<span><b tabindex="-1">${d.name} is connected</b><span class="sm">${d.found ? d.found.say : 'It was not tried, so whether it works shows when it is used.'}${d.given.length ? ` ${names(d.given)} can use it from the next wake.` : ''}</span></span></p>${d.found?.warn ? html`<p class="cnn">${icon('warn', 18)}<span>${d.found.warn}</span></p>` : ''}${d.bad.map((b) => html`<p class="aiw" role="alert">${sentence(b)}</p>`)}
+<div class="tg">${d.given.length ? html`<a class="btn pri" href=${cx.href('home', { c: cx.sub[2] })}>Go to ${names(d.given)}</a>` : ''}<a class=${d.given.length ? 'btn' : 'btn pri'} href=${cx.href('connections', { sub: d.id })}>Choose who may use it</a><button type="button" class="btn" onclick=${again}>${d.found?.warn ? 'Use another key' : 'Undo'}</button></div></section></div>`
 }
 const head = (cx, kind) => html`<div class="cnh">${back(cx.href('connections', { sub: 'new' }), 'Choose another kind')}${sign(kind.icon, 52)}<div><h1>${kind.name}</h1><p class="sm">${kind.about}</p></div></div>`
 function keyForm(cx, kind) {
