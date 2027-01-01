@@ -38,6 +38,8 @@ export class HouseFile {
   }
 }
 
+/** How long the last words of a program that ended are waited for. */
+const REST_MS = 2000
 export const run: Run = (cmd, args, o = {}) => new Promise((resolve) => {
   let out = '', err = '', done = false
   const p = spawn(cmd, args, { env: o.env ?? process.env, stdio: [o.send === undefined && !o.later ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true, ...(o.signal ? { signal: o.signal } : {}), ...(o.timeout ? { timeout: o.timeout } : {}) })
@@ -52,7 +54,11 @@ export const run: Run = (cmd, args, o = {}) => new Promise((resolve) => {
   p.stdout!.on('data', hear((t) => { out = (out + t).slice(-1_000_000) }))
   p.stderr!.on('data', hear((t) => { err = (err + t).slice(-200_000) }))
   p.on('error', (e) => { err += e.message; end(null) })
+  // what it started may live on and keep its output open, as Lima's own helpers do: then that never closes
+  p.on('exit', (code) => { clearTimeout(hard); setTimeout(() => end(code), REST_MS).unref() })
   p.on('close', end)
+  // one that does not listen to a friendly end is ended
+  const hard = o.timeout ? setTimeout(() => p.kill('SIGKILL'), o.timeout + REST_MS * 5) : undefined
 })
 
 /** The address of this computer that others in its network can use: that by which it reached one of them, or its first. */
