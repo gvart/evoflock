@@ -35,6 +35,8 @@ const HOUR = 3_600_000
 /** How often agents may ask each other or hand on because of one message of the person: then it ends, whatever they do. */
 export const MAX_CALLS = 12
 /** So long one waits for those it asked before it answers with what it has. */
+/** The same words of an agent again within this time were sent twice. */
+const SAID_TWICE = 60_000
 export const CALL_WAITS = 15 * 60_000
 const DAY = 24 * HOUR
 export const PERSON = 0
@@ -116,7 +118,8 @@ function choicesOf(v: unknown): Choice[] | null {
 export type Draft = { text?: unknown; files?: unknown; about?: unknown; answers?: unknown; aside?: unknown; ask?: unknown
   /** in a room: the one creature that hears it. Left out, an answer to words for one alone is for that one too; null: for all */ only?: unknown
   /** the owner was asked about the names in it, and said yes */
-  namesOk?: unknown }
+  namesOk?: unknown
+  /** made by the page for these words: sent again with it, as the answer was lost, they are said once */ key?: unknown }
 
 /** Something that cannot be done, in words for whoever asked. */
 export class No extends Error {
@@ -230,7 +233,7 @@ export class Chat {
         // those from before this are known by the name that such a room got from the two in it
         for (const r of this.all("SELECT id, name FROM rooms WHERE kind = 'room'")) { const two = this.firstTwo(r.id as number); if (two && suffixOf(r.name as string, two) !== null) this.run('UPDATE rooms SET made_by = ? WHERE id = ?', two[0].creature, r.id as number) }
       }
-      for (const c of ['only_to INTEGER', 'only_life INTEGER', 'did TEXT', 'brief TEXT', 'for_ids TEXT']) if (!has.includes(c.split(' ')[0]!)) this.db.exec(`ALTER TABLE words ADD COLUMN ${c}`)
+      for (const c of ['only_to INTEGER', 'only_life INTEGER', 'did TEXT', 'brief TEXT', 'for_ids TEXT', 'sent_key TEXT']) if (!has.includes(c.split(' ')[0]!)) this.db.exec(`ALTER TABLE words ADD COLUMN ${c}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('rooms') WHERE name = 'lead'")) this.db.exec('ALTER TABLE rooms ADD COLUMN lead INTEGER')
     })
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
@@ -466,6 +469,7 @@ export class Chat {
     return [...new Set(v.map((n) => {
       const key = line(n)?.replace(/^@/, '').toLowerCase(), found = others.filter((l) => this.nameFor(l.creature).toLowerCase() === key)
       if (found.length !== 1) throw new No(found.length ? 'several there have no name yet, so none of them can be asked' : `not said: ${JSON.stringify(line(n) ?? '')} is not in this room. There are: ${list}`, 409)
+      if (this.people.off?.(found[0]!.creature)) throw new No(`not said: ${this.nameFor(found[0]!.creature)} is on pause or does not run now, so no answer would come. Ask somebody else, or answer with what you have`, 409)
       if (!this.mayKnow(found[0]!.creature, 'calls')) throw new No(`not said: the engine of ${this.nameFor(found[0]!.creature)} is too old to be asked by others`, 409)
       return found[0]!
     }))]
@@ -597,6 +601,13 @@ export class Chat {
     this.run("INSERT INTO words (room_id, kind, creature, life, name, text, at) VALUES (?, 'went', ?, ?, ?, '', ?)", roomId, l.creature, l.life, name, this.now())
     this.tell([l], 'out', roomId, null)
     this.tell(this.inRoom(roomId), 'went', roomId, null, { who: name })
+    // whoever waits for its answer hears at once that none will come, unless others are still to answer
+    const open = this.all('SELECT * FROM calls WHERE room_id = ? AND creature = ? AND life = ? AND answered_at IS NULL AND at > ?', roomId, l.creature, l.life, this.now() - DAY)
+    for (const c of open) this.run('UPDATE calls SET answered_at = ?, told = 1 WHERE id = ?', this.now(), c.id as number)
+    for (const by of this.inRoom(roomId)) {
+      const mine = open.filter((c) => c.by === by.creature && c.by_life === by.life && !c.told)
+      if (mine.some((c) => c.hands || !this.one('SELECT 1 AS y FROM calls WHERE word_id = ? AND answered_at IS NULL LIMIT 1', c.word_id as number))) this.tell([by], 'answer', roomId, null, { text: `In ${JSON.stringify(this.roomNow(this.room(roomId)))}: ${JSON.stringify(name)} left before it answered. Answer your person there now with what you have, and say what is missing.`, wakes: true })
+    }
   }
   closeRoom(id: unknown): void {
     this.tx(() => {
@@ -672,9 +683,11 @@ export class Chat {
   }
 
   /** The owner says something in a room. */
-  say(roomId: unknown, d: Draft): { id: number; /** what it was about was left out, as it named somebody unknown there */ aboutLeft?: true } {
+  say(roomId: unknown, d: Draft): { id: number; /** it was said already, with this key */ before?: true; /** what it was about was left out, as it named somebody unknown there */ aboutLeft?: true } {
     return this.tx(() => {
-      const room = this.open(roomId), all = this.readers(room)
+      const room = this.open(roomId), all = this.readers(room), key = typeof d.key === 'string' && /^[\w-]{8,64}$/.test(d.key) ? d.key : null
+      const same = key && this.one('SELECT id FROM words WHERE room_id = ? AND creature = 0 AND sent_key = ? ORDER BY id DESC LIMIT 1', room.id as number, key)
+      if (same) return { id: same.id as number, before: true as const }
       if (all.length === 0) throw new No('nobody is in this room', 409)
       if (room.kind === 'one') this.living(room.creature)
       const files = this.filesOf(d.files, null)
@@ -700,6 +713,7 @@ export class Chat {
       if (names.length && d.namesOk !== true) throw new No(`somebody there does not know ${names.join(' or ')}. Send it anyway?`, 409, { needs: 'names', names })
       const left = about !== null && this.unknownNames([about], to, null).length > 0
       const id = this.put(room, null, { text, files, answers, aside: d.aside === true, about: left ? null : about, ask, only, to: only ? null : this.answering(room, text, old, ask !== null) })
+      if (key) this.run('UPDATE words SET sent_key = ? WHERE id = ?', key, id)
       this.tell(to, 'said', room.id as number, id)
       return { id, ...(left ? { aboutLeft: true as const } : {}) }
     })
@@ -1187,6 +1201,9 @@ export class Chat {
       if (!m) throw new No('no such room', 404)
       const room = this.open(m.room_id), all = this.inRoom(room.id as number)
       const files = this.filesOf(d.files, me), text = this.textOf(d.text, false)
+      // the same once more, before anybody said something else: the answer to the first was lost on its way
+      const last = this.one("SELECT id, creature, life, text, at, answers FROM words WHERE room_id = ? AND kind = 'said' ORDER BY id DESC LIMIT 1", room.id as number)
+      if (last && last.creature === me.creature && last.life === me.life && last.text === text && last.answers === (d.answers === undefined ? null : this.given(me, d.answers).w.id) && (last.at as number) > this.now() - SAID_TWICE && this.filesIn(last.id as number).map((f) => `${f.name} ${f.size}`).join('/') === files.map((f) => `${f.name} ${f.size}`).join('/')) return { n: this.numberOf(me, last.id as number)! }
       const { n } = this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND creature = ? AND life = ? AND kind = 'said' AND at > ?", room.id as number, me.creature, me.life, this.now() - HOUR) as { n: number }
       if (n >= HOUR_WORDS) throw new No(`you said ${HOUR_WORDS} things here within an hour; say more later`, 429)
       let answers: number | null = null, only = false

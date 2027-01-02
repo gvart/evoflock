@@ -85,8 +85,14 @@ export async function newFrom(m) {
 }
 /** draft: {text, files: [file ids], about, answers, aside, ask, only}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
-  let said
+  let said; const last = (chat.words.get(id) ?? []).at(-1)?.id ?? Infinity
   try { said = await post(`/chat/rooms/${id}/messages`, draft) } catch (err) {
+    // no answer is not the same as not said: it may have arrived before the line broke
+    if (!err.status || [502, 503, 504].includes(err.status)) {
+      await again(id)
+      const mine = (chat.words.get(id) ?? []).find((m) => m.id > last && m.creature === null && m.kind === 'said' && m.text === draft.text && m.files.length === (draft.files?.length ?? 0))
+      if (mine) { void loadChat(); return { ok: true, id: mine.id } }
+    }
     if (needsNames(err)) return (await mayName(err)) ? send(id, { ...draft, namesOk: true }) : null
     if (err.status !== 401) tell(err.message, { bad: true })
     return null
@@ -146,6 +152,30 @@ export function keepDrafts() {
   for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room]; const l = [...d.before?.files ?? [], ...d.files].filter((f) => f.at); if (l.length) files[room] = l; else delete files[room] }
   try { localStorage.setItem(KEPT, JSON.stringify(all)); localStorage.setItem(KEPT_FILES, JSON.stringify(files)) } catch { /* private window */ }
 }
+// another window of the same app: what is written or sent there is so here too, unless one wrote something else here meanwhile
+addEventListener('storage', (e) => {
+  if (e.key !== KEPT && e.key !== KEPT_FILES) return
+  const read = (v) => { try { return JSON.parse(v ?? '{}') ?? {} } catch { return {} } }, was = read(e.oldValue), now = read(e.newValue), ids = (l) => (Array.isArray(l) ? l : []).map((f) => f.id).join()
+  let some = false
+  for (const [room, d] of drafts) {
+    const by = d.edit ? d.before : d; if (!by || d.sending) continue
+    if (e.key === KEPT) { if ((was[room] ?? '') !== (now[room] ?? '') && by.text === (was[room] ?? '')) { by.text = now[room] ?? ''; some = true } } else if (ids(was[room]) !== ids(now[room]) && ids(by.files) === ids(was[room])) { by.files = now[room] ?? []; some = true }
+  }
+  if (some) changed()
+})
+/** What went out last in a room without a word that it arrived. Sent again, the same words carry the same key, and the home says them once. */
+const KEPT_KEYS = 'draft-keys', AN_HOUR = 3600_000
+const keysNow = () => { try { return JSON.parse(localStorage.getItem(KEPT_KEYS) ?? '{}') } catch { return {} } }
+const keepKeys = (v) => { try { localStorage.setItem(KEPT_KEYS, JSON.stringify(v)) } catch { /* private window */ } }
+const sentKeys = new Map()
+function keyFor(room, text, files) {
+  const what = JSON.stringify([text, files.map((f) => f.id)]), had = sentKeys.get(String(room)) ?? keysNow()[room]
+  if (had?.what === what && had.at > Date.now() - AN_HOUR) return had.key
+  const k = { what, key: Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''), at: Date.now() }
+  sentKeys.set(String(room), k); keepKeys({ ...keysNow(), [room]: k })
+  return k.key
+}
+function keyDone(room) { sentKeys.delete(String(room)); const { [room]: _, ...others } = keysNow(); keepKeys(others) }
 let keeping = 0
 /** Not by itself any more: it is written on, or a file did not come. */
 const unsoon = (d) => { const s = d.soon; d.soon = null; s?.done(false) }
@@ -246,8 +276,9 @@ async function goesOut(room, d, text, edit) {
     Object.assign(d, { text: '', files: [], about: '', answers: null, only: null })
     const slow = setTimeout(() => { d.out = { text, files }; changed() }, MOMENT)
     changed()
-    done = await send(room, { text, ...(files.length ? { files: files.map((f) => f.id) } : {}), ...(about ? { about } : {}), ...(answers ? { answers } : {}), ...(roomOf(room)?.kind === 'room' && (answers || only !== null) ? { only } : {}) })
+    done = await send(room, { text, key: keyFor(room, text, files), ...(files.length ? { files: files.map((f) => f.id) } : {}), ...(about ? { about } : {}), ...(answers ? { answers } : {}), ...(roomOf(room)?.kind === 'room' && (answers || only !== null) ? { only } : {}) })
     clearTimeout(slow)
+    if (done) keyDone(room)
     // it did not go out: it is in the box again, before what was written since
     if (!done) { const was = d.edit ? d.before : d; Object.assign(was, { text: [text, was.text].filter((t) => t.trim()).join('\n'), files: [...files, ...was.files], about: was.about || about, answers: was.answers ?? answers, only: was.only ?? only }) }
     return !!done

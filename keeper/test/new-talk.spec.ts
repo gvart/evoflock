@@ -1082,6 +1082,28 @@ test('what was sent counts as sent, also when the chat can’t be read right aft
   expect(messages.filter((m) => m.text === 'Only once, please')).toHaveLength(1)
 })
 
+test('words whose answer got lost are there once, and two windows have one draft', async ({ page, context }) => {
+  await enter(page); const r = await room(page, ['Hello']), post = `**/api/chat/rooms/${r.id}/messages`, get = `**/api/chat/rooms/${r.id}/messages?*`
+  const said = async () => (await api<{ messages: { kind: string; text: string }[] }>(page, 'GET', `/chat/rooms/${r.id}/messages?limit=20`)).messages.filter((m) => m.kind === 'said').map((m) => m.text)
+  let lost = 1
+  await page.route(post, async (x) => { if (x.request().method() === 'POST' && lost-- > 0) { await x.fetch(); return x.abort() } return x.continue() })
+  // the home can be read: the page sees that it arrived
+  await words(page).fill('Did you get this'); await words(page).press('Enter')
+  await expect(front(page)).toContainText('Did you get this'); await expect(words(page)).toHaveValue('')
+  // it can't be read either: the words are in the box, and sent again they are said once
+  lost = 1; await page.route(get, (x) => x.abort())
+  await words(page).fill('And this'); await words(page).press('Enter')
+  await expect(page.getByRole('alert').first()).toBeVisible(); await expect(words(page)).toHaveValue('And this')
+  await page.unroute(get)
+  await words(page).press('Enter'); await expect(words(page)).toHaveValue('')
+  await expect.poll(said).toEqual(['Hello', 'Did you get this', 'And this'])
+  // what was sent in one window does not stand in the box of the other
+  const two = await context.newPage(); await two.goto(page.url()); await words(two).waitFor()
+  await words(page).fill('From the first'); await expect(words(two)).toHaveValue('From the first')
+  await words(page).press('Enter'); await expect(words(page)).toHaveValue(''); await expect(words(two)).toHaveValue('')
+  await two.close()
+})
+
 test('the chat stays where it is while the home does not answer for a moment', async ({ page }) => {
   await enter(page); await room(page, Array.from({ length: 40 }, (_, i) => `Word number ${i}`))
   const list = page.locator('.tks'), top = () => list.evaluate((e) => e.scrollTop)

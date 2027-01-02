@@ -1202,7 +1202,7 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `POST /api/chat/rooms {name, members, lead}` | a new room; `lead`, if given, answers words that name nobody |
 | `PATCH /api/chat/rooms/<id> {name, add, remove, lead}`, `DELETE /api/chat/rooms/<id>` | changes or closes it |
 | `GET /api/chat/rooms/<id>/messages?before=&after=&limit=&pinned=1` | its messages |
-| `POST /api/chat/rooms/<id>/messages {text, files: [id], about, answers, aside, only, ask: [2 or more], namesOk}` | writes. 409 with `needs: "names"`: the words name somebody a reader doesn't know; ask the person, then send again with `namesOk: true` |
+| `POST /api/chat/rooms/<id>/messages {text, files: [id], about, answers, aside, only, ask: [2 or more], namesOk, key}` | writes. `key` (8 to 64 letters, digits, - or _): words sent again with the same key, as the answer was lost, are said once. 409 with `needs: "names"`: the words name somebody a reader doesn't know; ask the person, then send again with `namesOk: true` |
 | `POST /api/chat/rooms/<id>/read {message}` | read up to here |
 | `POST /api/chat/rooms/<id>/again {message}` | new again from this message of an agent on ("New from here" in the menu of a message), until the room is read the next time; `again` of a room is how many that are, and its `unread` counts them too |
 | `GET /api/chat/rooms/<id>/catch-up`, `POST` the same, `GET` and `DELETE /api/chat/catch-up/<id>` | "Catch me up": `GET` is free, `POST` costs a little and is only made when asked |
@@ -1226,8 +1226,10 @@ One that is on pause, or whose program does not run, is passed over in 4 and 5 w
 
 The line over the box says who will answer before you send. Each message has `to`: the ids of those it is for, or `null` for everyone. A room has `lead` and `ledBy` (`project`, `person` or `null`), and `PATCH /api/chat/rooms/<id> {lead}` chooses, `null` takes the choice back.
 
-The one who answers can ask others in the room (`say` with `ask`): they are woken, answer it there, and when the last of them has, it is woken to answer you. With `hands` they answer you in its place. Agents can do this only for something you wrote there within a day, at most 12 times for one message, so they cannot keep each other awake. When an answer does not come within 15 minutes, the one who asked is told once and answers you with what it has.
+The one who answers can ask others in the room (`say` with `ask`): they are woken, answer it there, and when the last of them has, it is woken to answer you. With `hands` they answer you in its place. Agents can do this only for something you wrote there within a day, at most 12 times for one message, so they cannot keep each other awake. One that is on pause or does not run can't be asked, and when one leaves the room before it answered, the one who asked hears it at once. When an answer does not come within 15 minutes, the one who asked is told once and answers you with what it has.
 An agent with an older engine does not know this yet: it still answers everything you write in the room, and cannot be asked by others, until it is updated.
+
+**Nothing said is lost or said twice.** When the home gives no answer to what you send, the app looks whether it arrived; if it can't, the words are back in the box, and sending them again says them once. Two windows of the app share what you are writing. When an agent has read your words and breaks off before it answers (its model fails, its plan is used up, the power goes), they are new for it once more: it wakes for them as soon as it can, is told that it had begun, and answers. That happens once for each message. This needs an agent with a new engine.
 
 **To one alone.** `only: <creature>` says it to one member of a room. Nobody else there gets it, nor its answer, nor a sign that something was said. An answer to
 such words stays between the two as well; `only: null` says it to all. A question for everyone cannot be for one. Each message has `only: {creature, name}` or `null`.
