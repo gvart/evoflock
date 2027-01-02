@@ -255,7 +255,7 @@ test('the columns of a board are renamed, added and taken away, and the home say
   await page.getByRole('button', { name: 'Column 5: earlier' }).click()
   await page.getByRole('button', { name: 'Column 4: earlier' }).click()
   await page.getByRole('button', { name: 'Keep them' }).click()
-  await expect(page.getByText(/columns go from what is to do/)).toBeVisible()
+  await expect(page.getByText(/^Columns go from what is to do/)).toBeVisible()
   await page.getByRole('button', { name: 'Column 3: later' }).click()
   await page.getByRole('button', { name: 'Column 4: later' }).click()
   await page.getByRole('button', { name: 'Keep them' }).click()

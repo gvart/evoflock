@@ -198,7 +198,7 @@ test('a child that was bred towards a goal is woken here too', async ({ page }) 
   await page.getByRole('button', { name: 'Wake it' }).click()
   expect((await asked).postDataJSON().from).toEqual({ trial: '0123456789ab', child: 3 })
   // what went wrong is said, and nothing that was filled in is lost
-  await expect(page.getByRole('alert')).toContainText('not in this test')
+  await expect(page.getByRole('alert')).toContainText('Not in this test.')
   await expect(page.getByRole('button', { name: 'Wake it' })).toBeEnabled()
 })
 
