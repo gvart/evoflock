@@ -77,6 +77,19 @@ test('saving, naming, a star and deleting with undo', async ({ page }) => {
   expect(wrong).toEqual([])
 })
 
+test('on a slow home, pressing "Save this moment" twice saves it once', async ({ page }) => {
+  const count = async () => (await versions()).versions.length, before = await count()
+  await enter(page, '#/c/2/versions')
+  await page.route('**/api/c/2/command', async (r) => { await new Promise((go) => { setTimeout(go, 700) }); await r.continue() })
+  await page.getByRole('button', { name: 'Save this moment' }).click()
+  await page.getByRole('button', { name: 'Saving…' }).click()
+  await expect(page.getByText('Saved. You can give it a name.')).toBeVisible()
+  await page.waitForTimeout(900)
+  expect(await count()).toBe(before + 1)
+  const now = (await versions()).versions, last = [...now].sort((a: { id: number }, b: { id: number }) => b.id - a.id)[0]
+  await api('POST', '/c/2/command', { do: 'version-set', id: last.id, gone: true })
+})
+
 test('two versions beside each other', async ({ page }) => {
   const wrong = await enter(page, `#/c/2/compare/${v.first}/${v.star}`)
   await expect(page.getByRole('listitem').filter({ hasText: 'Two notes that disagree are both useful.' })).toContainText('Not there yet')
