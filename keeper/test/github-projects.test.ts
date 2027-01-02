@@ -330,6 +330,22 @@ test('only what somebody else checked is merged, at the commit that was checked,
   assert.deepEqual((await x.uses()).filter((u) => u[0] === 'changes').map((u) => u[2]), [200, 200], 'what was refused changed nothing')
 })
 
+test('in a public project that was handed over, only the pull request waits for a yes', async (t) => {
+  const x = await agent(t), repo = 'gvart/evoflock', pr = { project: repo, number: 20 }, handed = [{ repo, ...me }], waits = async (tool: string, a: object) => { const r = await x.use(tool, a); return r.waits !== undefined }
+  const d = { passes: [{ repo, number: 20, commit: SHA, ...me }], undo: [{ repo, number: 20, ...me }], operators: [me], handed }
+  await tells(x, d)
+  assert.match(JSON.stringify(await x.use('my_projects', {})), /gvart\/evoflock[^}]*waits for a yes from your person\. It was handed to your team/)
+  // one that no agent here made was never shown to its person
+  x.hub.g.pulls[20] = { sha: SHA }
+  assert.equal(await waits('merge_pull_request', pr), true)
+  assert.equal(await waits('start_workflow', { project: repo, workflow: 'deploy.yml', branch: 'mine' }), true, 'another branch was checked by nobody')
+  assert.equal(await waits('start_workflow', { project: repo, workflow: 'deploy.yml' }), false)
+  assert.equal(await waits('open_issue', { project: repo, title: 'A', text: 'B' }), true)
+  // for the others, and where nobody handed it over, it stays as it was
+  await tells(x, { ...d, handed: [{ repo, creature: 3, life: 1 }, { repo: 'gvart/other', ...me }] })
+  assert.equal(await waits('start_workflow', { project: repo, workflow: 'deploy.yml' }), true)
+})
+
 test('a public project asks its person before a merge, and a workflow is started only by whoever sends things out', async (t) => {
   const x = await agent(t), pr = { project: 'gvart/evoflock', number: 20 }
   x.hub.g.pulls[20] = { sha: SHA }
