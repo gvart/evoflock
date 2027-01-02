@@ -71,6 +71,23 @@ test('a job for one whose program has stopped says so before it is given', async
   await expect(page.getByText('has to wake up for this')).toHaveCount(0)
 })
 
+test('words that say it comes back offer to do it again and again', async ({ page }) => {
+  const wrong = await enter(page, '#/work')
+  const offer = page.getByRole('button', { name: /^Do it / })
+  await what(page).fill('Read the daily news')
+  await expect(page.getByRole('button', { name: 'Give it' })).toBeEnabled()
+  await expect(offer).toHaveCount(0)
+  await what(page).fill('Every evening at 8 tell me what is new')
+  await choose(page, 'Who does it', 'Moss')
+  await offer.click()
+  await expect(offer).toHaveCount(0)
+  await expect(page.getByText('Moss does it every day at 20:00.')).toBeVisible()
+  await page.getByRole('button', { name: 'Give it' }).click()
+  await expect(what(page)).toHaveValue('')
+  expect(work.jobs.list().at(-1)).toMatchObject({ text: 'Every evening at 8 tell me what is new', repeat: { time: '20:00' } })
+  expect(wrong).toEqual([])
+})
+
 test('writing in the box at the foot leaves the page where it is', async ({ page }) => {
   busy()
   await enter(page, '#/work')
