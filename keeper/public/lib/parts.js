@@ -63,7 +63,8 @@ export function deeds(w) {
 export function hereNow(c, s) {
   if (c.onTask) return s.word
   if (s.is === 'awake') return c.lastWakeAt ? `awake since ${clock(c.lastWakeAt)}` : 'awake'
-  if (s.is !== 'asleep') return s.word
+  // one whose program has stopped doesn't rest: nothing wakes it at that time
+  if (s.is !== 'asleep' || (c.reach?.why === 'stopped' && !c.onCall)) return s.word
   const till = c.nextWakeAt && c.nextWakeAt > Date.now() + MIN / 2 ? ` until ${clock(c.nextWakeAt)}` : ''
   return c.onCall ? 'on call' : `${c.longSleep ? 'long sleep' : 'rests'}${till}`
 }
