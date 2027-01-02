@@ -30,7 +30,7 @@ export type StartView = {
   /** mail: whose mails count, as addresses or what stands after the @ */ from?: string[]; /** words that must be in the subject */ subject?: string
   /** files: below the folder that is watched; '' is that itself */ folder?: string
   /** what comes in becomes a step of this team project, for whoever is in charge of it, and no job */ project?: number
-  /** jobs in the last 24 hours */ today: number; /** why nothing comes of it now */ trouble: string | null; last: { at: number; title: string; job: number }[]
+  /** jobs in the last 24 hours */ today: number; /** why nothing comes of it now */ trouble: string | null; /** since when, */ since: number | null; /** and whether it is for the person to see to: a short trouble passes by itself */ stuck: boolean; /** call: how often it was refused since then */ refused?: number; last: { at: number; title: string; job: number }[]
 }
 export type StartsOptions = {
   db: string; now(): number; chat(): Chat; people: People
@@ -42,7 +42,7 @@ export type StartsOptions = {
   log(payload: Record<string, unknown>): void
   /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
 }
-type Row = { id: number; kind: Kind; name: string; text: string; who: number; life: number; is_on: number; most: number; opts: string; mark: string; key: string | null; trouble: string | null; created_at: number }
+type Row = { id: number; kind: Kind; name: string; text: string; who: number; life: number; is_on: number; most: number; opts: string; mark: string; key: string | null; trouble: string | null; trouble_at: number | null; refused: number; created_at: number }
 type Opts = { /** what comes in goes to this project of a team as a step, in place of a job for one agent */ project?: number; results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
 /** Of a website: whether it stands at home, how often in a row it did not answer and did again, and since when it is gone. `told`: that began its job. */
 type SiteMark = { inside: boolean; at: number; fails: number; back: number; since: number; why: string; told: boolean }
@@ -62,6 +62,9 @@ const MAX_FROM = 50, FROM = /^([^\s@<>,;"]{1,64}@)?[^\s@<>,;"]+\.[^\s@<>,;"]+$/
 /** How long a mail that was read is kept for the next try, and how often one is tried that cannot be read. */
 const HOLD = 3_600_000, TRIES = 3
 const MAX_AT_ONCE = 20, MAX_NAMES = 2000, MAX_TITLE = 200
+/** A trouble that lasts so long does not pass by itself: a service that is away for a moment is no matter for anybody. */
+const LASTS = 30 * 60_000
+const NOBODY = 'whoever did this is not there any more; choose somebody else'
 /** How the words begin that say that it is enough for a day. */
 const FULL = 'it began '
 /** 0 in `who` stands for whoever fits best. */
@@ -110,6 +113,11 @@ export class Starts {
     this.db = new DatabaseSync(o.db)
     this.prepared = statements(this.db)
     this.db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; ${SCHEMA}`)
+    const has = new Set(this.all<{ name: string }>("SELECT name FROM pragma_table_info('starts')").map((c) => c.name))
+    if (!has.has('trouble_at')) this.db.exec('ALTER TABLE starts ADD COLUMN trouble_at INTEGER')
+    if (!has.has('refused')) this.db.exec('ALTER TABLE starts ADD COLUMN refused INTEGER NOT NULL DEFAULT 0')
+    // also what an older version wrote, which knows nothing of the time
+    this.run('UPDATE starts SET trouble_at = ? WHERE trouble IS NOT NULL AND trouble_at IS NULL', o.now())
   }
   start(): void {
     const next = () => { if (!this.closed) { this.timer = setTimeout(() => void this.look().finally(next), this.o.every ?? EVERY); this.timer.unref() } }
@@ -142,12 +150,17 @@ export class Starts {
   /** What a clock that was ahead wrote does not count until then. */
   private today(r: Row): number { const t = this.o.now(); return this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE start = ? AND at > ? AND at < ?', r.id, t - DAY, t + DAY)!.n }
   private view(r: Row): StartView {
-    const { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null
-    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble: r.is_on && !(r.trouble && this.passed(r)) ? r.trouble : null,
+    const trouble = r.is_on && !(r.trouble && this.passed(r)) ? r.trouble : null, { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null
+    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble, since: trouble === null ? null : r.trouble_at, stuck: trouble !== null && (this.gone(r) || this.o.now() - (r.trouble_at ?? 0) >= LASTS), ...(r.kind === 'call' && trouble !== null && r.refused ? { refused: r.refused } : {}),
       last: this.all<{ at: number; title: string; job: number }>('SELECT at, title, job FROM events WHERE start = ? ORDER BY id DESC LIMIT ?', r.id, LAST).map((e) => ({ ...e })) }
   }
   /** Calls are refused and not looked at again, so what kept one out is over as soon as the next would get in. */
   private passed(r: Row): boolean { return r.kind === 'call' && r.trouble!.startsWith(FULL) && this.today(r) < r.most }
+  /** Keeps what is wrong, and since when: as long as anything is, it is the same trouble. */
+  private wrong(r: Row, trouble: string | null, refused = 0): void {
+    if (trouble === r.trouble && !refused) return
+    this.run('UPDATE starts SET trouble = ?, trouble_at = ?, refused = ? WHERE id = ?', trouble, trouble === null ? null : r.trouble === null ? this.o.now() : r.trouble_at ?? this.o.now(), trouble === null ? 0 : r.refused + refused, r.id)
+  }
   list(): StartView[] { return this.all<Row>('SELECT * FROM starts ORDER BY id DESC').map((r) => this.view(r)) }
   /** The folders that can be chosen; null when no folder is watched on this computer. */
   folders(): string[] | null {
@@ -234,7 +247,7 @@ export class Starts {
       const r = this.row(id), x = await this.read(v, r.kind, r), on = v.on === undefined ? r.is_on === 1 : bool(v.on, 'on')
       const opts = JSON.stringify(x.opts), where = (o: Opts) => JSON.stringify([o.connection, o.repo, o.folder, o.label, o.branch, o.url])
       const anew = on && (!r.is_on || where(x.opts) !== where(JSON.parse(r.opts) as Opts)), mark = anew ? await this.markNow(r.kind, x.opts, r.id) : r.mark
-      this.run('UPDATE starts SET name = ?, text = ?, who = ?, life = ?, most = ?, opts = ?, is_on = ?, mark = ?, trouble = NULL WHERE id = ?', x.name, x.text, x.who, x.life, x.most, opts, on ? 1 : 0, mark, r.id)
+      this.run('UPDATE starts SET name = ?, text = ?, who = ?, life = ?, most = ?, opts = ?, is_on = ?, mark = ?, trouble = NULL, trouble_at = NULL, refused = 0 WHERE id = ?', x.name, x.text, x.who, x.life, x.most, opts, on ? 1 : 0, mark, r.id)
       this.held.delete(r.id); this.failed.delete(r.id)
       this.o.log({ do: 'start-changed', ok: true, start: r.id, ...(v.on === undefined ? {} : { on }) })
       return this.view(this.row(id))
@@ -266,7 +279,7 @@ export class Starts {
       this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, ?)', r.id, e.key, this.o.now(), title, begun)
       return { job: begun, again: true }
     }
-    if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
+    if (this.gone(r)) throw new No(NOBODY, 409)
     const { project } = JSON.parse(r.opts) as Opts
     // a program that fails over the same thing for everyone who comes must not use up the day, nor fill the list
     if (project !== undefined && (r.kind === 'builds' || (r.kind === 'call' && mark === undefined)) && this.o.tickets?.again?.(project, { title, from: r.name })) return { job: 0, again: true }
@@ -300,8 +313,7 @@ export class Starts {
       if (!r.is_on) throw new No('this is switched off', 409)
       if (e.text.length > MAX_CAME) throw new No(`the text may have ${MAX_CAME} characters`, 413)
       // the program is told, but may not say it to anybody: so it stands here too
-      const say = (trouble: string | null) => { if (trouble !== r.trouble) this.run('UPDATE starts SET trouble = ? WHERE id = ?', trouble, r.id) }
-      try { const x = await this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] }); say(null); return x } catch (err) { say(err instanceof No ? err.message : 'it failed; the log has the details'); throw err }
+      try { const x = await this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] }); this.wrong(r, null); return x } catch (err) { this.wrong(r, err instanceof No ? err.message : 'it failed; the log has the details', 1); throw err }
     })
   }
   /** What came of a job that this program began. */
@@ -320,6 +332,8 @@ export class Starts {
     if (ask) this.asked = this.o.now()
     if (ask) await this.turn(() => this.listen()).catch((err) => console.error('starts: a project that was handed over:', err))
     const rows = this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id"), sites = ask ? await this.visits(rows.filter((r) => r.kind === 'site')) : new Map<number, Visited>()
+    // nobody calls, and still it is good to know that nobody would do it
+    for (const r of this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind = 'call' AND (trouble IS NULL OR trouble <> ?)", NOBODY)) if (this.gone(r)) this.wrong(r, NOBODY)
     for (const { id } of rows) await this.turn(async () => {
       if (this.closed) return
       const r = this.one<Row>('SELECT * FROM starts WHERE id = ? AND is_on = 1', id)
@@ -329,7 +343,7 @@ export class Starts {
         if (!(err instanceof No)) console.error('starts:', err)
         trouble = err instanceof No ? err.message : 'it failed; the log has the details'
       }
-      if (trouble !== r.trouble) this.run('UPDATE starts SET trouble = ? WHERE id = ?', trouble, id)
+      this.wrong(r, trouble ?? (this.gone(r) ? NOBODY : null))
     }).catch((err) => console.error('starts:', err))
   }
   private tried = new Map<number, number>()
@@ -399,7 +413,7 @@ export class Starts {
       if (counts.get(branch) === n) {
         // what fails while somebody is at it waits until that is over: the repair may have failed
         if (this.atIt(r, branch)) continue
-        if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
+        if (this.gone(r)) throw new No(NOBODY, 409)
         this.room(r)
         // which parts of it failed helps, and is no reason to wait
         const parts = await this.news(o, 'build', { run: n.n }).then((x) => x.news[0]?.text ?? '', (err) => { if (err instanceof No) return ''; throw err })
@@ -429,7 +443,7 @@ export class Starts {
 
   private async lookMail(r: Row): Promise<void> {
     // before the mailbox is asked: what waits there is found later just as well
-    if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
+    if (this.gone(r)) throw new No(NOBODY, 409)
     this.room(r)
     const o = JSON.parse(r.opts) as Opts, keep = (mark: string) => { if (mark !== r.mark) this.run('UPDATE starts SET mark = ? WHERE id = ?', mark, r.id) }
     const { mark, mails } = (await this.connect({ do: 'connection-mails', id: o.connection!, mark: r.mark })).mails!, validity = mark.split(':')[0]
@@ -495,7 +509,7 @@ export class Starts {
     const fresh = Object.keys(now).filter((n) => now[n] !== has(had, n) && before && now[n] === has(before, n)).sort().slice(0, MAX_AT_ONCE)
     if (Object.keys(mark).length !== Object.keys(had).length) keep()
     if (!fresh.length) return
-    if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
+    if (this.gone(r)) throw new No(NOBODY, 409)
     // before anything is copied
     this.room(r)
     const sign = hash(JSON.stringify(fresh.map((n) => [n, now[n]]))), held = this.held.get(r.id), kept = held?.id === sign && this.o.now() - held.at < HOLD ? held.event : null

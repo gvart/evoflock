@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from '@playwright/test'
 import { demo, DEMO_PASSWORD } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
@@ -101,4 +102,62 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`fr
     await expect(page.locator('.wkr').filter({ hasText: 'My shop' })).toHaveCount(0)
     expect(wrong).toEqual([])
   } finally { await house.close(); rmSync(watch, { recursive: true }) }
+})
+
+test('many jobs of one are one line on Everything, and its page takes back those not begun', async ({ page }) => {
+  const house = await demo({ outside: { every: 50 } })
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`${house.base}/#/work`)
+    await page.getByLabel('Password').fill(DEMO_PASSWORD); await page.keyboard.press('Enter')
+    await expect(page.getByLabel('What should be done?')).toBeVisible()
+    const { start: { id }, key } = await page.evaluate(async () => (await fetch('/api/starts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'call', name: 'Shop errors', text: 'Look at it.', who: 2, most: 12 }) })).json())
+    for (let n = 1; n <= 13; n++) await fetch(`${house.base}/api/call/${id}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ title: `Order ${n}`, text: 'x' }) })
+    await page.reload()
+    const today = page.getByRole('region', { name: 'Jobs today' }), line = today.getByRole('link').filter({ hasText: 'Shop errors' })
+    await expect(line).toHaveCount(1)
+    await expect(line).toContainText('0 of 12 done')
+    await expect(today).not.toContainText('Order 3')
+    // a call that was refused is no matter for a moment; once it lasts, it waits for the person, in the menu as on the page
+    const menu = page.getByRole('navigation', { name: 'Main' }), all = page.getByRole('region', { name: 'Waits for you' })
+    await expect(menu.getByRole('link', { name: 'Everything , 1 waiting' })).toBeVisible()
+    await expect(all).not.toContainText('Shop errors')
+    const db = new DatabaseSync(join(house.keeperData, 'starts.db'))
+    db.prepare('UPDATE starts SET trouble_at = trouble_at - ?').run(31 * 60_000); db.close()
+    await page.reload()
+    await expect(menu.getByRole('link', { name: 'Everything , 2 waiting' })).toBeVisible()
+    await expect(all).toContainText('Starts nothing now')
+    await expect(all.locator('small').first()).toHaveText('2')
+    await line.click()
+    await expect(page).toHaveURL(new RegExp(`#/starts/${id}$`))
+    await expect(page.getByText(/One call was refused since/)).toBeVisible()
+    const list = page.locator('.stl2 li')
+    await expect(list).toHaveCount(10)
+    await page.getByRole('button', { name: 'Show all 12' }).click()
+    await expect(list).toHaveCount(12)
+    await page.getByRole('button', { name: 'Take back 12 not begun' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Take them back' }).click()
+    await expect(page.getByText('12 jobs are taken back.')).toBeVisible()
+    await expect(page.getByRole('button', { name: /not begun/ })).toHaveCount(0)
+    // what was taken back is not done
+    await expect(page.getByText(/of 12 done/)).toHaveCount(0)
+    expect(await sideways(page)).toBe(false)
+    await page.goto(`${house.base}/#/work`)
+    await expect(line).toContainText('Taken back')
+    await expect(line).not.toContainText('done')
+    // whoever did it is gone: from what waits to its page, where somebody else is chosen
+    const gone = new DatabaseSync(join(house.keeperData, 'starts.db'))
+    gone.prepare('UPDATE starts SET life = 99, trouble = NULL, trouble_at = NULL').run(); gone.close()
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/needs')).json()).others.map((w: { text: string }) => w.text))).toContainEqual(expect.stringContaining('whoever did it is not there any more'))
+    await page.goto(`${house.base}/#/front`); await page.goto(`${house.base}/#/work`); await page.reload()
+    await expect(all).toContainText('Nobody does it now')
+    await all.getByRole('link', { name: /Shop errors/ }).click()
+    await expect(page.getByText('Whoever did this is not there any more. Choose somebody else.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Delete it' })).toBeVisible()
+    await page.getByRole('combobox', { name: 'Who does it: not chosen' }).click()
+    await page.getByRole('option', { name: 'Alba', exact: true }).click()
+    await page.getByRole('button', { name: 'Keep it' }).click()
+    await expect(page.getByText('Whoever did this is not there any more')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/needs')).json()).others.length)).toBe(0)
+  } finally { await house.close() }
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { gaveBy, ofRoom, saidTo } from '../src/web-needs.ts'
+import type { StartView } from '../src/starts.ts'
+import { gaveBy, ofRoom, ofStarts, saidTo } from '../src/web-needs.ts'
 
 test('what you answered is said in a few words, as it stands in the conversation', () => {
   const said = (from: string, what: string, b: Record<string, unknown>) => saidTo({ from, what } as Parameters<typeof saidTo>[0], b)
@@ -36,4 +37,13 @@ test('an agent whose files take nearly all its room is told of once, until it ha
   const [w] = of(4.6 * GB)
   assert.deepEqual([w!.id, w!.what, w!.at, w!.answer, w!.text, w!.why], ['f2-5000000000', 'tight', 7, 'look', 'There is room for 400 MB more of its files. Then it can’t send any.', 'They take 4.6 GB of 5.0 GB.'])
   assert.deepEqual([of(4.7 * GB)[0]!.id, of(5 * GB)[0]!.what, of(6 * GB)[0]!.text], ['f2-5000000000', 'full', 'There is no room for more of its files: it can’t send any.'])
+})
+
+test('an automatic job that starts nothing is told of only once it lasts', () => {
+  const s = (more: Partial<StartView>) => ({ id: 4, name: 'Shop', kind: 'call', gone: false, trouble: 'it began 10 jobs in the last 24 hours, which is the most you allowed', since: 7, stuck: true, refused: 2, ...more }) as StartView
+  assert.deepEqual(ofStarts([s({ stuck: false }), s({ trouble: null, since: null, stuck: false })]), [])
+  const [w] = ofStarts([s({})]), [g] = ofStarts([s({ gone: true })])
+  assert.deepEqual([w!.id, w!.from, w!.answer, w!.start], ['o4-7', 'start', 'look', { id: 4, name: 'Shop' }])
+  assert.equal(w!.text, '“Shop” starts nothing now: it began 10 jobs in the last 24 hours, which is the most you allowed. Since then 2 calls were refused.')
+  assert.equal(g!.text, '“Shop” starts nothing: whoever did it is not there any more.')
 })

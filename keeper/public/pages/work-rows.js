@@ -63,11 +63,32 @@ function ofProject(p, waiting) {
 
 const COMES = { call: 'When a program calls', mail: 'When an e-mail comes', issues: 'When an issue is opened', pulls: 'When a pull request is opened', labels: 'When a label is put on', builds: 'When a build fails', site: 'When a website stops answering', files: 'When a file comes' }
 function ofStart(s) {
-  const lost = s.on && (s.gone || s.trouble)
-  return { key: `a${s.id}`, s: lost ? 'w' : 'p', title: s.name, who: s.gone ? [] : [s.who === 'fit' ? FITS : { id: s.who, name: nameOf(byId(s.who)) }], how: !s.on ? 'Switched off' : s.gone ? 'Nobody does it now' : s.trouble ? 'Something is wrong' : s.down ? 'It does not answer' : COMES[s.kind], when: s.on && s.today ? `${s.today} today` : '', cost: '', to: ['starts', { sub: s.id }], at: s.last[0]?.at ?? s.createdAt, group: 'self', fresh: false }
+  // an older home does not say whether it lasts
+  const lost = s.on && (s.stuck ?? (s.gone || s.trouble))
+  return { key: `a${s.id}`, s: lost ? 'w' : 'p', title: s.name, who: s.gone ? [] : [s.who === 'fit' ? FITS : { id: s.who, name: nameOf(byId(s.who)) }], how: !s.on ? 'Switched off' : s.gone ? 'Nobody does it now' : lost ? 'Starts nothing now' : s.trouble ? 'Something is wrong' : s.down ? 'It does not answer' : COMES[s.kind], when: s.on && s.today ? `${s.today} today` : '', cost: '', to: ['starts', { sub: s.id }], at: s.last[0]?.at ?? s.createdAt, group: 'self', fresh: false }
 }
 
 export const rowsOf = (d) => [...(d.projects?.projects ?? []).flatMap((p) => ofProject(p, d.projects.waiting)), ...d.jobs.map(ofJob), ...(d.starts ?? []).map(ofStart)]
+
+/** So many jobs of one automatic job are one line: what a program or a broken build starts twenty times would hide all else. */
+const FOLDS = 3
+const startOf = (r) => r.job?.came?.start
+/** The results of one automatic job that are to be looked at, as one. `starts`: those that are still there. */
+function foldResults(rows, starts) {
+  const by = Map.groupBy(rows.filter((r) => r.s === 'r' && starts.has(startOf(r))), startOf)
+  return rows.flatMap((r) => { const l = r.s === 'r' ? by.get(startOf(r)) : null; return !l || l.length < FOLDS ? [r] : l[0] !== r ? [] : [{ key: `f${startOf(r)}`, s: 'r', title: starts.get(startOf(r)).name, who: r.who, how: `Look at ${l.length} results`, when: r.when, cost: '', to: ['starts', { sub: startOf(r) }], at: r.at, group: 'self', fresh: l.some((x) => x.fresh), n: l.length }] })
+}
+/** The same for what goes on and what was done today: how far all of them are. `today`: the results of today, which stand further up. What was taken back is neither done nor to do. */
+export function foldJobs(rows, starts, today) {
+  const names = new Map((starts ?? []).map((s) => [s.id, s])), by = Map.groupBy(rows.filter((r) => names.has(startOf(r)) && 'gd'.includes(r.s)), startOf)
+  return rows.flatMap((r) => {
+    const l = 'gd'.includes(r.s) ? by.get(startOf(r)) : null
+    if (!l || l.length < FOLDS) return [r]
+    if (l[0] !== r) return []
+    const ready = today.filter((x) => startOf(x) === startOf(r)).length, real = l.filter((x) => x.job.state !== 'back'), of = real.length + ready, done = real.filter((x) => x.s === 'd').length + ready, at = l.find((x) => x.job.state === 'working')
+    return [{ ...(at ?? r), key: `f${startOf(r)}`, s: done < of ? 'g' : 'd', title: names.get(startOf(r)).name, how: of ? `${done} of ${of} done` : 'Taken back', to: ['starts', { sub: startOf(r) }], job: null, far: of ? { done, of, still: !at } : null, fresh: false, n: l.length }]
+  })
+}
 
 export const WORDS = { w: 'Waits for you', r: 'Ready', g: 'Going on', p: 'Planned', d: 'Done' }
 const late = (a, b) => b.at - a.at
@@ -90,5 +111,6 @@ export function partsOf(d) {
     else way.push({ ...one, s: 'g', how: `${p.done} of ${p.of} steps`, part: p.of ? p.done / p.of : null })
   }
   const you = rows.filter((r) => 'wr'.includes(r.s)).map((r) => { const p = names.get(r.group); return p && p.name !== r.title ? { ...r, title: `${p.name}: ${r.title}` } : r })
-  return { you: you.sort((a, b) => (a.s === b.s ? late(a, b) : a.s === 'w' ? -1 : 1)), way: way.sort((a, b) => (b.part ?? 0) - (a.part ?? 0) || late(a, b)), self: [...stay, ...rows.filter((r) => r.s === 'p' && r.group === 'self')], later, done: rows.filter((r) => r.s === 'd' && !step(r)).sort(late), any: rows.length > 0 }
+  const starts = new Map((d.starts ?? []).map((s) => [s.id, s]))
+  return { you: foldResults(you.sort((a, b) => (a.s === b.s ? late(a, b) : a.s === 'w' ? -1 : 1)), starts), way: way.sort((a, b) => (b.part ?? 0) - (a.part ?? 0) || late(a, b)), self: [...stay, ...rows.filter((r) => r.s === 'p' && r.group === 'self')], later, done: rows.filter((r) => r.s === 'd' && !step(r)).sort(late), any: rows.length > 0 }
 }
