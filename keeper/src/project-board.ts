@@ -65,8 +65,9 @@ export function codeOf(name: string): string {
   const first = (w[0] ?? '').toUpperCase()
   return (first.length >= 3 ? first.slice(0, 4) : w.map((x) => x[0]!.toUpperCase()).join('').slice(0, 4)) || 'T'
 }
-/** The letters a new project gets: as codeOf, past a leading "The", "A" or "An" ("The bakery's month" is BAKE). They are stored then, so that no ticket is ever renamed. */
-export const codeFor = (name: string): string => { const w = name.trim().split(/\s+/); return codeOf(w.length > 1 && /^(the|a|an)$/i.test(w[0]!) ? w.slice(1).join(' ') : name) }
+/** The letters a new project gets: as codeOf, past the words a wish begins with ("The bakery's month" is BAKE, "Plan my flat move" is FLAT). They are stored then, so that no ticket is ever renamed. */
+const LEADS = /^(the|a|an|my|our|your|i|we|me|us|to|for|please|lets|let's|want|need|would|like|help|plan|make|build|write|create|organise|organize|prepare|do|get|find|set|up)$/i
+export const codeFor = (name: string): string => { const w = name.trim().split(/\s+/); let i = 0; while (i < w.length - 1 && LEADS.test(w[i]!.replace(/[^A-Za-z']/g, ''))) i++; return codeOf(w.slice(i).join(' ')) }
 export function codeFrom(v: unknown): string {
   if (typeof v !== 'string' || !/^[A-Z][A-Z0-9]{0,5}$/.test(v)) throw new No('the letters of its tickets are 1 to 6 capital letters or digits, a letter first')
   return v

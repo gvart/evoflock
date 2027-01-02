@@ -33,3 +33,8 @@
 .pbk{flex-wrap:wrap}.pbk>.k-mono{flex:none;white-space:nowrap}.pbp.el{flex:0 1 auto;display:block}
 .pbc.pbo { border: 1px solid var(--line); background: transparent } .pbc.pbo > div { display: grid; gap: 10px; min-width: 0; padding: var(--sp-3) } .pbc.pbo .pbtm { font-size: var(--fs-1) } .pbw_ { margin: 0 0 var(--sp-3) } .m .pbw_ a { display: inline-flex; align-items: center; min-height: var(--ctl) }
 .pbq { flex: 0 1 220px; min-width: 0 } .pbq .fd { width: 100% } .m .pbq { flex: 1 1 100%; order: 3 }
+
+/* what a ticket comes after: its letters, then its title, one to a line */
+.pbaf { display: block; }
+.pbaf + .pbaf { margin-top: 4px; }
+.pbaf span { margin-left: 6px; color: var(--t2); }

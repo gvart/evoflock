@@ -366,6 +366,8 @@ test('a home that is updated keeps the keys of its tickets, also when a project 
   assert.equal(h.all.change(fresh.id, { code: 'YEAR' }).code, 'YEAR')
   assert.equal(h.all.change(fresh.id, { code: null }).code, 'ANOT')
   assert.deepEqual(['The bakery’s month', 'A guide', 'An', 'The', 'Tide clock'].map(codeFor), ['BAKE', 'GUID', 'A', 'THE', 'TIDE'])
+  // a wish written as a sentence: the letters come from what it is about, not from its verb
+  assert.deepEqual(['Plan my flat move on 28 March', 'I want to write a book about birds', 'Make', 'Help me plan', 'Please organise our wedding'].map(codeFor), ['FLAT', 'BOOK', 'MAKE', 'PLAN', 'WEDD'])
 })
 
 test('with several projects at once: a ready ticket says what its doer is at, and a goal changed halfway reaches the team', () => {

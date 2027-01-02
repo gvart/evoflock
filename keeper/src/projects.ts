@@ -91,7 +91,7 @@ export type Stretch = { id: number; creature: number; from: number; to: number |
 
 /** What one is called with for a step of a project: with it goes, whole, what the steps before it brought. */
 export const MAX_CALL = 20_000
-const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_ALL_STEPS = 500, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, /* what a creature writes with project_step: the same number stands there */ MAX_TOLD = 2000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_HOURS = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_HOPE = 300, MAX_MINUTES = 30 * 24 * 60
+const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_ALL_STEPS = 500, MAX_NAME = 60, /* a name whoever plans gives it */ MAX_SHORT = 40, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, /* what a creature writes with project_step: the same number stands there */ MAX_TOLD = 2000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_HOURS = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_HOPE = 300, MAX_MINUTES = 30 * 24 * 60
 /** How often one step can be handed out without the owner, and how often it can be taken up: two creatures must not keep each other busy for ever. */
 const MAX_INVOLVE = 20, MAX_RULE = 300, MAX_DECIDED = 500, SHOWN_DECIDED = 50
 /* after something went out, each place it runs at is looked at this long after, in ms; two looks in a row without an answer count as broken */ const LOOKS = [60_000, 5 * 60_000, 15 * 60_000], LOOK_AGAIN = 60_000, LOOK_FAILS = 2, /* and between, where a team runs something for good */ SITE_EVERY = 10 * 60_000
@@ -1977,6 +1977,9 @@ export class Projects {
         if (!steps.length) throw new No('a plan needs steps')
         const gives = text(v.gives, 'what your person gets', MAX_GIVES).replace(/\s+/g, ' ')
         this.checkNames([gives, ...steps.flatMap((s) => [s.title, s.about, s.hope ?? ''])], this.team(p), me, false)
+        // a short name for what its person wrote as one sentence: only while the name is still that sentence, and before anybody saw a ticket's letters
+        const named = v.name === undefined || v.name === null || v.name === '' ? null : line(v.name, 'the name of the project', MAX_SHORT)
+        if (named && named !== p.name && p.name === short(p.about.trim().split('\n')[0]!, MAX_NAME)) { this.checkNames([named], this.team(p), me, false); this.run('UPDATE projects SET name = ?, code = ? WHERE id = ?', named, codeFor(named), p.id); this.note(p, me, 'named', null, named); if (!this.chat().isBetweenTwo(p.room)) try { this.chat().changeRoom(p.room, { name: named }) } catch { /* another chat has that name: this one keeps the sentence */ } }
         if (p.endless) this.putIdeas(p, steps, me)
         else { this.clearSteps(p); this.putSteps(p, steps, me) }
         this.setState(p, 'planned')

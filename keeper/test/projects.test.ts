@@ -128,6 +128,24 @@ test('one who comes later gets the results and their files, without names it doe
   assert.equal(chat.file(f, me(4)), null)
 })
 
+test('whoever plans may give a short name to a project its person wrote as one sentence, and the tickets take their letters from it', () => {
+  const { all, act, chat } = world()
+  const wish = 'Plan my flat move on 28 March: from Mill Lane 4 to Harbour Street 12, two rooms'
+  const { id } = all.create({ about: wish, team: [1, 2], lead: 3, most: 4 })
+  assert.equal(all.get(id).code, 'FLAT')
+  const steps = [{ title: 'Offers', who: 'Moss' }, { title: 'Carry the boxes', who: 'your person' }]
+  act(3, 'plan', { steps, name: 'Moving home' })
+  assert.deepEqual([all.get(id).name, all.get(id).code, all.get(id).about], ['Moving home', 'MOVI', wish])
+  assert.equal(all.get(id).steps[1]!.who, null, 'what only the person can do is a step of theirs')
+  assert.equal(chat.rooms().find((r) => r.id === all.get(id).room)?.name, 'Moving home', 'its chat is called the same')
+  assert.ok(all.log(id).some((l) => l.what === 'named' && l.words === 'Moving home'))
+  // a name its person chose stays
+  const own = all.create({ name: 'Our wedding', about: 'In June, eighty guests', team: [1, 2], lead: 3, most: 4 }).id
+  act(3, 'plan', { project: own, steps: [{ title: 'Guests', who: 'Moss' }], name: 'Party' })
+  assert.deepEqual([all.get(own).name, all.get(own).code], ['Our wedding', 'WEDD'])
+  assert.throws(() => act(3, 'plan', { project: id, steps, name: 'x'.repeat(41) }), /name of the project/)
+})
+
 test('the one in charge plans, and nothing begins before the owner says yes', () => {
   const { all, act, news, states } = world()
   const { id, state } = all.create({ name: 'A song', team: [1, 2], lead: 3, most: 4 })
