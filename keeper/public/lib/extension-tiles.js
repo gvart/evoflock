@@ -62,7 +62,7 @@ export function tileOf(t, { sign = null, now = Date.now() } = {}) {
   const why = t.old ? silent(t.name, t.why) : null, known = says(t, now), s = known && t.old && (!t.items.length || why.needs) ? { answer: why.answer, line: why.line } : known
   if (!s) return null
   const from = t.connection.name === t.name ? '' : t.connection.name
-  return { key: `${t.extension}-${t.connection.id}`, to: why?.needs ? `#/connections/${t.connection.id}` : '#/connections', ...(why?.needs ? { needs: true } : {}), label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length && !why.needs ? html`<span class="k-chip">As it was</span>` : why?.needs ? html`<span class="k-chip need">Needs you</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
+  return { key: `${t.extension}-${t.connection.id}`, to: why?.needs ? (/^[kx]-/.test(t.connection.id) ? /* one from a repository: its key is typed where it was added */ '#/findmore' : `#/connections/${t.connection.id}`) : '#/connections', ...(why?.needs ? { needs: true } : {}), label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length && !why.needs ? html`<span class="k-chip">As it was</span>` : why?.needs ? html`<span class="k-chip need">Needs you</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
 }
 
 let held = [], raw_ = [], at = 0, asking = false

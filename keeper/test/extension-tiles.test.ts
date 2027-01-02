@@ -73,6 +73,8 @@ test('a tile of a service that gave nothing says why and what to do, and leads t
   const ended = gh({ why: 'ended' })
   assert.deepEqual([ended.answer, ended.line, ended.to, ended.needs, text(html`${ended.whose.right}`)], ['Sign in to Github again', 'Its sign-in has ended. Open it to sign in', '#/connections/c1', true, '<span class="k-chip need">Needs you</span>'])
   assert.deepEqual([gh({ why: 'refused' }).answer, gh({ why: 'refused' }).to], ['Github says no', '#/connections/c1'])
+  // one from a repository with a key has no connection's page: its tile leads to where the key is typed
+  { const t = of('github', { name: 'Wind now', show: 'list' }, [], { old: true, why: 'refused' }); assert.equal(tileOf({ ...t, connection: { ...t.connection, id: 'k-harbour-weather' } }, { now: NOW }).to, '#/findmore') }
   // slow, busy, down: what stood there is shown as it was; with nothing to show, the reason is the answer
   for (const why of ['slow', 'busy', 'down']) { const t = gh({ why }); assert.deepEqual([t.answer, t.to, t.needs, text(html`${t.whose.right}`)], ['1 waits for you', '#/connections', undefined, '<span class="k-chip">As it was</span>']) }
   assert.deepEqual([gh({ why: 'slow' }, []).answer, gh({ why: 'slow' }, []).line], ['Github is slow to answer', 'What it says shows here as soon as it comes'])

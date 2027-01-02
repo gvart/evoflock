@@ -1,0 +1,6 @@
+{
+  "/harbours/now": { "harbours": [
+    { "id": "kiel", "name": "Kiel", "wind": 14, "link": "https://weather.example/h/kiel" },
+    { "id": "oslo", "name": "Oslo", "wind": 6, "link": "https://weather.example/h/oslo" } ] },
+  "/harbours/{id}": { "id": "kiel", "name": "Kiel", "wind": 14, "warning": "gale from 18:00" }
+}
