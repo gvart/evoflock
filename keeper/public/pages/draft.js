@@ -20,7 +20,6 @@ const at = (ms) => { const w = when(ms); return /^\d/.test(w) && w.length === 5 
 const LONG = [[30, '30 days'], [90, '90 days'], [365, 'A year'], [null, 'No set end']]
 const and = (l) => l.join(', ').replace(/, ([^,]*)$/, ' and $1')
 const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
-const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 
 /** What the person chose, else what the draft asks for. The internet is only asked for: no file switches it on. */
 function chosen(cx) {
@@ -131,8 +130,8 @@ export default {
     cx.state.of = cx.sub[0]
     // whether it is public already is asked beside the rest, and said once it is known
     void askShared().then(() => cx.draw(), () => {})
-    const [d, models] = await Promise.all([get(`/drafts/${encodeURIComponent(cx.sub[0] ?? '')}`, cx.signal).catch((err) => { if (err.status === 404) return null; throw err }), quiet(get('/models', cx.signal))])
-    return d ? { ...d, models: models?.models ?? [], ...await loadTraining(cx, d.draft, lineOf) } : { none: true }
+    const [d, models] = await Promise.all([get(`/drafts/${encodeURIComponent(cx.sub[0] ?? '')}`, cx.signal).catch((err) => { if (err.status === 404) return null; throw err }), get('/models', cx.signal)])
+    return d ? { ...d, models: models.models, ...await loadTraining(cx, d.draft, lineOf) } : { none: true }
   },
   // from one tab to the other the draft is known already
   turn(cx) { if (cx.state.of !== cx.sub[0]) { cx.data = null; cx.state = {} } else cx.set({ all: false }); cx.el.scrollTop = 0; void cx.reload() },

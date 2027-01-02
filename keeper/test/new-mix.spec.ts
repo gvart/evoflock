@@ -226,6 +226,18 @@ test('a child gets a name, a life and its first words, is woken once, and can be
   expect(wrong).toEqual([])
 })
 
+test('a newborn is not set to Claude because the models could not be asked for', async ({ page }) => {
+  await enter(page, house.base, '#/mix/new/2/1')
+  await page.route('**/api/c/2/creature/model', (r) => r.fulfill({ json: { ok: true, model: { id: 'm1', name: 'Kimi' }, limit: null } }))
+  let lost = true
+  await page.route('**/api/models', (r) => (lost ? r.abort() : r.fulfill({ json: { models: [{ id: 'm1', name: 'Kimi', kind: 'key', checks: [] }] } })))
+  await page.getByRole('link', { name: 'Join them' }).click()
+  await expect(page.locator('#page').getByText('Evoflock can’t be reached.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Wake it' })).toHaveCount(0)
+  lost = false
+  await expect(page.getByRole('combobox', { name: 'It thinks with: Kimi' })).toBeVisible({ timeout: 10_000 })
+})
+
 test('there is nobody to wake when the mix is gone', async ({ page }) => {
   await enter(page, house.base, '#/newborn/mix/00000000deadbeef')
   await expect(page.getByRole('heading', { name: 'There is nobody to wake here' })).toBeVisible()

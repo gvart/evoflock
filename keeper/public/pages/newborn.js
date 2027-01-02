@@ -12,6 +12,8 @@ import { noteLater, noteWaiting } from './family-parts.js'
 import { childColours, childPattern, count, LAST, list, longDate } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
+/** What it thinks with must be known: an answer that got lost is not the answer that there is none, or Claude would be taken without a word. */
+const surely = (p) => p.catch((err) => { if (!err.status || err.status === 401 || err.status >= 500) throw err; return null })
 const LONGEST = 36_500, LENGTH = 2300, NO_END = 2430 // px on the tape
 const START = 90 // days
 const placeOf = (days) => (days === null ? NO_END : (Math.log(days) / Math.log(LONGEST)) * LENGTH)
@@ -133,7 +135,7 @@ export default {
     try { d = await origin(cx, sub) } catch (err) { if (err.status !== 404) throw err }
     if (!d) return { none: true }
     const parent = d.parents.find((p) => p.id !== null && !p.gone)
-    const [models, family, mind] = await Promise.all([quiet(get('/models', cx.signal)), quiet(get('/family', cx.signal)), parent && byId(parent.id)?.runtime !== 'bare' ? quiet(of(parent.id).get('/creature/model', cx.signal)) : null])
+    const [models, family, mind] = await Promise.all([surely(get('/models', cx.signal)), quiet(get('/family', cx.signal)), parent && byId(parent.id)?.runtime !== 'bare' ? surely(of(parent.id).get('/creature/model', cx.signal)) : null])
     d.models = models?.models ?? []; d.people = family?.people ?? []; d.mind = mind
     s.life ??= START; s.tell ??= true
     s.model ??= d.models.some((x) => x.id === mind?.model?.id) ? mind.model.id : 'claude'
