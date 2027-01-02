@@ -133,6 +133,7 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!commit) throw new Refused(403, 'this pull request was not checked for you to send out. In a team, whoever built it hands in its step with the pull request, somebody else checks it and says which commit they looked at (project_check), and then it comes to whoever sends things out. Nobody merges their own work, and nothing unchecked')
       if (a.method !== undefined && !['squash', 'merge', 'rebase'].includes(String(a.method))) throw new Refused(400, 'method must be squash, merge or rebase')
       const get = (rest: string) => api(at.values, at.signal, at2(p, rest)), x = await get(`/pulls/${n}`)
+      if (x.merged && x.head?.sha !== commit) throw new Refused(409, `this pull request was merged before, at ${String(x.head?.sha).slice(0, 12)}, and what was checked now, ${commit.slice(0, 12)}, is not in it. Send the step back with project_check: it takes a new pull request`)
       if (x.merged) return answerOf({ merged: true, note: 'it was merged already' })
       if (x.state !== 'open') throw new Refused(409, 'this pull request is closed')
       if (x.base?.ref !== p.main) throw new Refused(409, `only what goes into ${p.main} is merged here; this one goes into ${String(x.base?.ref).slice(0, 100)}`)

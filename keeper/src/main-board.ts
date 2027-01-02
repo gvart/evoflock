@@ -27,7 +27,7 @@ import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { callForSteps, costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
-import { visit } from './site-visit.ts'
+import { online, visit } from './site-visit.ts'
 import { isHome, readHome } from './home.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
@@ -79,7 +79,12 @@ let visiting = false
 setInterval(() => {
   if (visiting) return
   visiting = true
-  void (async () => { for (const l of projects.dueLooks()) { const r = await visit(l.url).catch((err: Error) => ({ ok: false, why: err.message })); projects.looked(l.id, r.ok, r.why) } })().catch((err) => console.error('projects: a look after something went out failed:', (err as Error).message)).finally(() => { visiting = false })
+  void (async () => {
+    // without an internet of its own it says nothing: it is asked again in a moment
+    const look = async (url: string) => { const r = await visit(url).catch((err: Error) => ({ ok: false, why: err.message, inside: false })); return r.ok || r.inside || await online() ? r : null }
+    for (const l of projects.dueLooks()) { const r = await look(l.url); if (r) projects.looked(l.id, r.ok, r.why) }
+    for (const l of projects.dueSites()) { const r = await look(l.url); if (r) projects.siteLooked(l.project, l.url, r.ok, r.why) }
+  })().catch((err) => console.error('projects: a look at where it runs failed:', (err as Error).message)).finally(() => { visiting = false })
 }, 20_000).unref()
 // and how it asks its person for what it may not do yet
 /** What one is good at, in its own words: its three strongest skills. */

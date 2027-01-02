@@ -324,6 +324,9 @@ test('only what somebody else checked is merged, at the commit that was checked,
   assert.deepEqual([done.merged, done.into], [true, 'main'])
   assert.deepEqual(x.hub.sent.at(-1), { path: 'PUT /repos/gvart/tide-clock/pulls/20/merge', body: { sha: SHA, merge_method: 'squash' } })
   assert.equal((await x.use('merge_pull_request', pr)).note, 'it was merged already')
+  // what was built and checked after that is not in it, and nobody must take it for sent out
+  await tells(x, { passes: [{ repo: 'gvart/tide-clock', number: 20, commit: 'c'.repeat(40), ...me }], undo: [], operators: [] })
+  await assert.rejects(x.use('merge_pull_request', pr), /was merged before.*takes a new pull request/)
   assert.deepEqual((await x.uses()).filter((u) => u[0] === 'changes').map((u) => u[2]), [200, 200], 'what was refused changed nothing')
 })
 

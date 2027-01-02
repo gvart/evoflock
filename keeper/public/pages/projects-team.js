@@ -57,7 +57,7 @@ ${open ? html`<form class="tia" onsubmit=${add}><label class="vh" for="tir">Wher
 function runs(p) {
   const places = p.page?.places ?? [], r = p.runs, s = r.last && here(p).find((x) => x.n === r.last.step)
   if (!places.length && !p.page?.repo) return ''
-  const state = r.looking ? 'Being looked at after the last change' : r.last?.what === 'does not answer' ? `Did not answer after “${short(s?.title ?? 'a change', 40)}”, ${when(r.last.at)}` : r.last ? `Held after the last change, ${when(r.last.at)}` : 'Nothing went out yet'
+  const state = r.looking ? 'Being looked at after the last change' : r.last && r.last.step === null ? `${r.last.what === 'held' ? 'Answers again' : 'Does not answer'} since ${when(r.last.at)}` : r.last?.what === 'does not answer' ? `Did not answer after “${short(s?.title ?? 'a change', 40)}”, ${when(r.last.at)}` : r.last ? `Held after the last change, ${when(r.last.at)}` : 'Nothing went out yet'
   return html`<section><h2 class="lab">How it runs</h2>${places.length ? html`<ul class="trn">${places.map((x) => html`<li key=${x.name}><i class=${r.last?.what === 'does not answer' && !r.looking ? 'bad' : r.last || r.looking ? 'ok' : ''} aria-hidden="true"></i><span><b>${x.name}</b>${x.url ? html`<span class="sm cpy">${x.url.replace(/^https:\/\//, '')}</span>` : ''}</span></li>`)}</ul><p class="sm">${state}.</p>` : html`<p class="sm">No place is on the project’s page yet, so nothing is looked at after a change.</p>`}${p.page?.repo ? html`<p class="sm">Code: <span class="cpy">${p.page.repo}</span></p>` : ''}</section>`
 }
 /** Beside the board: the team by role, where its person is asked, how it runs, and this week. */
