@@ -95,7 +95,7 @@ test("a new tool, or a new input or choice of one, is told to agents, or said to
   const covered = (s: string) => known.has(s) || [...told].some((t) => s === t || s.startsWith(`${t}.`) || s.startsWith(`${t}=`));
   assert.deepEqual([...now].filter((s) => !covered(s)).sort(), [], `${WHERE}, and name the tool in tools. If it needs no word, such as a small input, add the line to engine/test/fixtures/known-tools.txt.`);
   // these are there only beside the program they need
-  const films = ["check_film", "timeline_file"];
+  const films = ["check_film", "timeline_file", "film_page"];
   const gone = [...told].filter((t) => !now.has(t) && !(films.includes(t) && !hasFfmpeg()));
   assert.deepEqual(gone, [], "told of, but no agent can have it: change or take out its news");
   const names = new Set([...now, ...films, "connection_guide"].map((s) => s.split(/[.=]/)[0]!));

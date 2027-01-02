@@ -28,6 +28,7 @@ import { openJournal } from "./journal.ts";
 import { accountSecrets, removeOwnAccount, saveAccount } from "./accounts.ts";
 import { CONNECTIONS_KEY, connectionsFrom, connectionTools } from "./connections.ts";
 import { packagesTool } from "./packages.ts";
+import { pageFilmTool } from "./page-film-tool.ts";
 import { rightsFrom, rightsTools, WAITS } from "./rights.ts";
 import { OWN_MODEL_KEY, ownModelTool, ROLE_KEY, rolesFrom, roleTools } from "./roles.ts";
 import { CALLS_KEY, callsFrom, callTool } from "./calls.ts";
@@ -319,7 +320,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
   if (connections) connectionTools(server, connections, config.homeDir);
   if (rights) rightsTools(server, rights, (files) => sendThem(files));
-  if (rights && process.env.RIGHTS_PACKAGES === "1") packagesTool(server, config.homeDir, rights.packages, WAITS);
+  if (rights && process.env.RIGHTS_PACKAGES === "1") { packagesTool(server, config.homeDir, rights.packages, WAITS); pageFilmTool(server, config.homeDir, rights.packages, WAITS); }
   // its person can allow it something in the middle of a wake, and its tools are only read when one begins: so they are all
   // there from the start, and the host says each time whether it may. Not for a model with little room in its context
   const every = rights !== null && process.env.RIGHTS_ALL === "1";

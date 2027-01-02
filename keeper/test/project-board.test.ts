@@ -239,3 +239,15 @@ test('a ticket that was begun stays in progress when it comes back, is left for 
   const r = all.get(p.id).steps[0]!
   assert.deepEqual([r.state, r.column, r.aside], ['waits', 'todo', 'The robin is away until spring.'])
 })
+
+test('a stuck ticket waits for whoever is in charge, and what waits for the person counts everything that does', () => {
+  const { all, act } = world()
+  const p = all.start(all.create({ ...GUIDE, most: 5 }).id), waiting = () => all.get(p.id).numbers.find((n) => n.id === 'waiting')!.value
+  act(2, 'take', { step: 1 })
+  act(2, 'stuck', { step: 1, text: 'The recorder is broken.' })
+  const s = all.get(p.id).steps[0]!
+  assert.deepEqual([s.state, s.up, s.column, waiting(), all.waiting().length], ['stuck', false, 'doing', 0, 0], 'Alba is in charge and sees to it')
+  // what it may use is used up: that waits for the person too, though it is no ticket
+  all.pause(p.id, 'money')
+  assert.deepEqual([waiting(), all.waiting().map((w) => w.kind)], [1, ['money']])
+})

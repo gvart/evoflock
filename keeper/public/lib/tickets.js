@@ -34,7 +34,7 @@ export function standsAs(p, s) {
   if (s.state === 'asks') return { words: 'Asks you', need: true, column: col }
   if (s.state === 'shown') return { words: 'Shows you', need: true, column: col }
   // whoever is in charge sees to one that is stuck; the person only where nobody else is
-  if (s.state === 'stuck') return p.lead ? { words: `Is stuck, ${p.lead.name ?? 'whoever is in charge'} sees to it`, need: false, column: col } : { words: 'Is stuck', need: true, column: col }
+  if (s.state === 'stuck') return !s.up && p.lead ? { words: `Is stuck, ${p.lead.name ?? 'whoever is in charge'} sees to it`, need: false, column: col } : { words: 'Is stuck', need: true, column: col }
   if (s.state !== 'done' && s.aside) return { words: 'Put aside', need: false, column: col }
   if (s.state !== 'done' && s.lab) return { words: 'Waits for the Lab', need: false, column: col }
   if (s.rounds > 0 && !s.station && ['ready', 'working'].includes(s.state)) return { words: s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`, need: false, live: s.state === 'working' && p.state === 'running', column: col }

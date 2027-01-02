@@ -21,18 +21,23 @@ const HOW_SOON = [{ value: 'high', label: 'Soon' }, { value: 'normal', label: 'A
 export const soonMark = (s) => (s.priority === 'high' ? html`<span class="pbp hi">${icon('up', 13, 2.2)}Soon</span>` : s.priority === 'low' ? html`<span class="pbp">Later</span>` : '')
 const kindIn = (p, s) => p.columns.find((c) => c.id === s.column)?.kind ?? 'todo'
 /** Whether it waits for the person. One that is stuck goes to whoever is in charge, and to the person only where nobody is. */
-const needs = (p, s) => ['asks', 'shown'].includes(s.state) || (s.state === 'stuck' && !p.lead) || (s.state === 'ready' && !s.who && !s.station)
+const needs = (p, s) => ['asks', 'shown'].includes(s.state) || (s.state === 'stuck' && (s.up || !p.lead)) || (s.state === 'ready' && !s.who && !s.station)
 /** What is true of a ticket now, at the right of its first line. */
 function nowOf(p, s) {
   if (s.state === 'done') return html`<span class="pbtm">${when(s.handedAt ?? s.since)}</span>`
-  if (needs(p, s)) return chip(s.state === 'asks' ? 'Asks you' : s.state === 'shown' ? 'Shows you' : s.state === 'stuck' ? 'Is stuck' : 'Your turn', 'need')
-  if (s.state === 'stuck') return chip('Is stuck', '', 'warn')
-  if (s.aside) return chip('Put aside')
-  if (s.lab) return chip('Waits for the Lab')
+  if (needs(p, s)) return chip(s.state === 'asks' ? 'Asks you' : s.state === 'shown' ? 'Shows you' : s.state === 'stuck' ? 'Stuck' : 'Your turn', 'need')
   if (s.state === 'working' && p.state === 'running') return live(s.station === 'check' ? 'Checks it' : s.station === 'out' ? 'Sends it' : 'Works')
-  if (s.rounds > 0 && !s.station && s.state !== 'waits') return chip(s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`)
-  if (s.state === 'ready' && !s.station && s.said && s.result) return chip('Came back')
-  if (s.state === 'waits') { const l = here(p).filter((x) => s.after.includes(x.n) && x.state !== 'done'); if (l.length) return html`<span class="pbtm">After ${l[0].key}${l.length > 1 ? ` and ${l.length - 1} more` : ''}</span>` }
+  return ''
+}
+/** Why it does not move, in two or three words beside its key: '' when it moves, or needs the person. */
+function restsAs(p, s) {
+  if (s.state === 'done' || needs(p, s)) return ''
+  if (s.state === 'stuck') return `Stuck, ${p.lead ? nameIn(p.lead) : 'whoever is in charge'} sees to it`
+  if (s.aside) return 'Put aside'
+  if (s.lab) return 'Waits for the Lab'
+  if (s.rounds > 0 && !s.station && s.state !== 'waits') return s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`
+  if (s.state === 'ready' && !s.station && s.said && s.result) return 'Came back'
+  if (s.state === 'waits') { const l = here(p).filter((x) => s.after.includes(x.n) && x.state !== 'done'); if (l.length) return `After ${l[0].key}${l.length > 1 ? ` and ${l.length - 1} more` : ''}` }
   return ''
 }
 /** How it stands, drawn: its parts when it counts them, else its newest picture. */
@@ -43,10 +48,10 @@ function drawn(s) {
 }
 /** One ticket on the board: whose it is, what it is, how it stands, and its key. The whole card opens it. */
 export function ticketCard(cx, p, s, { drag = null } = {}) {
-  const n = s.comments.length
+  const n = s.comments.length, rests = restsAs(p, s)
   return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
 <a href=${boardTo(cx, p, s.id)} draggable="false" aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
-<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
+<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
 
 // ---- moving
@@ -117,7 +122,7 @@ function why(cx, p, s, put) {
   const box = (head, words, more = '') => html`<div class="pby"><p><b>${head}</b>${words ? html` <span class="cpy">“${words}”</span>` : ''}</p>${more}</div>`
   if (s.aside) return box(`${s.who ? nameIn(s.who) : 'Somebody'} put it aside for now.`, s.aside, html`<button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” goes on.`)}>Go on with it</button>`)
   if (s.lab) return box('It waits for a result from the Lab, and goes on by itself then.', '')
-  if (s.state === 'stuck' && p.lead) return box(`It is stuck. ${nameIn(p.lead)} is in charge, and sees to it.`, s.said)
+  if (s.state === 'stuck' && p.lead && !s.up) return box(`It is stuck. ${nameIn(p.lead)} is in charge, and sees to it.`, s.said)
   if (s.rounds > 0 && !s.station && s.said) return box(s.rounds === 1 ? 'A check sent it back.' : `A check sent it back ${s.rounds} times.`, s.said)
   if (s.state === 'ready' && !s.station && s.said && s.result) return box('It came back, to be done differently.', s.said)
   return ''
@@ -132,11 +137,11 @@ function ticketView(cx, p, s, w) {
   const there = something(s) ? html`<section class="pbr"><h2>${s.state === 'done' ? 'What came of it' : 'What is there so far'}</h2>${s.result ? html`<div class="pbd">${rich(s.result)}</div>` : g?.text ? html`<div class="pbd">${rich(g.text)}</div>` : ''}${files(s.files.length ? s.files : g?.files ?? [])}</section>` : ''
   const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
   return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a>${mine.map((x) => wants(cx, p, x))}
-<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${comments(cx, p, s)}</div></article>
+<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${comments(cx, p, s)}</div></article>
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
 ${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}
-${fact('Now', s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a href=${boardTo(cx, p, x.id)}>${x.key}</a> `)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
+${fact('Now', s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a href=${boardTo(cx, p, x.id)}>${x.key}</a> `)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
 ${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
 }
 
