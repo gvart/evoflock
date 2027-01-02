@@ -172,7 +172,8 @@ export default {
     const view = viewOf(cx), l = living(), g = (path) => quiet(get(path, cx.signal)), was = cx.data ?? {}
     const [ties, works, roles, jobs, more, family] = await Promise.all([g('/chat/ties'), worksOf(l, cx.signal), g('/roles'), view === 'list' && l.some(comes) ? g('/jobs') : null,
       view === 'bodies' ? get('/society/evolution', cx.signal) : view === 'days' ? Promise.all(l.map(async (c) => [c.id, await quiet(of(c.id).get('/settings', cx.signal))])) : null, view === 'past' ? Promise.all([get('/family', cx.signal), rule(cx.signal)]).then(([f, r]) => ({ ...f, rule: r })) : view === 'list' && was.past === undefined ? g('/family') : null])
-    if (view === 'drafts' || (view === 'list' && was.drafts === undefined)) { was.drafts = await get('/drafts', cx.signal).catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null }); takeDrafts(was.drafts) }
+    // only a house that doesn't know the address is an older one; any other failure is said as it is, and asked again
+    if (view === 'drafts' || (view === 'list' && was.drafts === undefined)) { const r = await get('/drafts', cx.signal).catch((err) => { if (err.status === 404) return null; if (err.status === 401 || err.name === 'AbortError' || view === 'drafts') throw err }); if (r !== undefined) { was.drafts = r; takeDrafts(r) } }
     // which drafts are public already: asked beside the rest, once a minute at most, and drawn when it is known
     if ((view === 'drafts' || view === 'list') && !(Date.now() - was.shared < 60_000)) { was.shared = Date.now(); void askShared().then(() => cx.draw(), () => {}) }
     if (view === 'published' && (!was.site || was.view !== view)) was.site = await loadPublished(cx)
