@@ -61,6 +61,7 @@ export type Report = { id: number; from: number; at: number; text: string | null
 export type Endless = { rhythm: Rhythm; /** when it is taken up next; null before it starts */ turnAt: number | null; /** when the next report is due, and a new week of its limits begins */ reportAt: number | null; /** since it began */ tried: number; helped: number; /** in this week so far */ now: { tried: number; helped: number }; /** the newest first */ reports: Report[] }
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
+  /** what somebody else in the team checked is done without the person's yes */ checkedOk: boolean;
   /** the letters before the number of its tickets, */ code: string; /** the columns of its board, */ columns: Column[]; /** whether they are its own, */ ownColumns: boolean
   /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** its person chose one layout for all projects (a project with `own` keeps its own), */ all: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
   /** every number the home counts of it, */ numbers: NumberView[]; /** and what was done and came in on each of the last seven days, the oldest first */ days: { done: number[]; came: number[] }
@@ -77,7 +78,7 @@ export type ProjectView = {
   room: number; createdAt: number; startedAt: number | null; endedAt: number | null; done: number; of: number; steps: StepView[]
 }
 /** Something the owner has to see to. */
-export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** where its team and the person talk */ room: number; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] } }
+export type Waiting = { id: string; kind: 'plan' | 'result' | 'question' | 'stuck' | 'yours' | 'money' | 'still'; project: number; name: string; step: { id: number; n: number; title: string } | null; /** where its team and the person talk */ room: number; /** 0: nobody of its team lives */ creature: number; /** the number of the plan, where it is about one */ plan?: number; at: number; text: string; /** a yes or no is the answer */ yes: boolean; /** of a question, to choose from; other words are an answer too */ options: string[]; /** of a result that waits for a yes: what was handed in, to look at where the question stands */ result?: { text: string | null; files: FileRef[] }; /** of a result: the name of who checked it, where that was somebody other than its builder and nothing of it goes outside */ checked?: string }
 /** What a stretch of work cost. `counted`: whether its model has a price; `week`: the part of the plan's week it took; `ms`: awake where nothing else is counted; `open`: it is not all known yet. */
 /** `all`: it is over, and nothing more will be counted for it. */
 export type CallCost = { usd: number; week: number; ms: number; all: boolean }
@@ -153,13 +154,14 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* what the task took, kept here as it is forgotten there one day; and whether it is to be called off: 1 for good, 2 and the step is called for again later, 0 once that is seen to */ ['step_calls', 'usd', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'week', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'awake', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'settled', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'off', 'INTEGER NOT NULL DEFAULT 0'],
   /* it has no end: when it is taken up, as JSON, and when that is next */ ['projects', 'endless', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'rhythm', 'TEXT'], ['projects', 'turn_at', 'INTEGER'], ['projects', 'report_at', 'INTEGER'], ['projects', 'week_from', 'INTEGER NOT NULL DEFAULT 0'],
   /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], /* who the team lost, as JSON {lead, checker, at}, until its person has seen to it */ ['projects', 'lost', 'TEXT'], /* when its person last said that they have seen what happened; null: never, then from when it was made */ ['projects', 'looked_at', 'INTEGER'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'],
+  /* what somebody else in the team checked is done without the person's yes */ ['projects', 'checked_ok', 'INTEGER NOT NULL DEFAULT 0'],
   /* its person wants to be asked before one of the team arranges the Overview, and what one of them would like it to show */ ['projects', 'overview_asks', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'overview_want', 'TEXT'], ['projects', 'want_by', 'INTEGER'], ['projects', 'want_life', 'INTEGER'], ['projects', 'want_at', 'INTEGER'],
   ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   /* it looks whether a way back worked: who is told if not; null: whoever sent it out */ ['looks', 'back_by', 'INTEGER'], ['looks', 'back_life', 'INTEGER'], /* how often somebody was told that it does not answer */ ['looks', 'told', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
-type Project = { looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
+type Project = { checked_ok: number; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
 type Step = { priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
@@ -474,7 +476,7 @@ export class Projects {
     const worked = this.workedIn(p)
     const unchecked = new Set(this.all<{ step: number }>("SELECT DISTINCT step FROM log WHERE project = ? AND what = 'no check' AND step IS NOT NULL", p.id).map((r) => r.step))
     return {
-      code, columns: cols, ownColumns: p.columns !== null, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
+      code, columns: cols, ownColumns: p.columns !== null, checkedOk: p.checked_ok === 1, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
       id: p.id, name: p.name, about: p.about, lost: p.lost === null ? null : JSON.parse(p.lost) as { lead: string | null; checker: string | null; at: number }, since: this.sinceOf(p, steps, unchecked), files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
@@ -558,7 +560,7 @@ export class Projects {
       if (p.endless && !p.lead && p.state !== 'planned') add('still', `n${p.id}`, any, p.changed_at, `Nobody looks after “${p.name}” any more. Say who does it from now on, or end it.`, null)
       // a result can be looked at while the project is on pause
       for (const s of this.steps(p)) {
-        if (s.state === 'shown') { add('result', `p${s.id}`, here(s.result_by), s.since, `It shows you “${s.title}” for “${p.name}”.`, s, true); out.at(-1)!.result = { text: s.result, files: JSON.parse(s.files) as FileRef[] } }
+        if (s.state === 'shown') { add('result', `p${s.id}`, here(s.result_by), s.since, `It shows you “${s.title}” for “${p.name}”.`, s, true); out.at(-1)!.result = { text: s.result, files: JSON.parse(s.files) as FileRef[] }; if (this.byOther(s)) out.at(-1)!.checked = this.nameIn(p, { creature: s.checked_by!, life: s.checked_life! }) ?? 'Somebody' }
         const q = s.state === 'asks' ? this.asks(s) : null
         if (q) add('question', `p${s.id}`, here(s.who), s.since, `It asks about “${s.title}” for “${p.name}”: ${q.text}`, s, false, q.options)
         if (this.still(p, s)) add('still', `p${s.id}`, here(s.who), s.since, `Nothing came of “${s.title}” for “${p.name}” for a day.`, s)
@@ -646,7 +648,9 @@ export class Projects {
   /** One agent does it for its person, and nobody else is in it: then it has no room of its own, only the talk of the two. */
   private alone(p: Project): boolean { return p.lead !== PERSON && this.chat().isBetweenTwo(p.room) }
   /** With `end`, only what nothing rests on is shown: the end itself. */
-  private needsYes(p: Project, s: Step): boolean { return !p.hands_off && (p.show === 'each' || (!p.endless && !this.restingOn(s).some((x) => x.state !== 'dropped'))) }
+  /** Somebody other than its builder looked at it and let it pass, and nothing of it goes outside: no pull request, nothing sent out. */
+  private byOther(s: Step): boolean { return s.checked_by !== null && s.built_by !== null && !(s.checked_by === s.built_by && s.checked_life === s.built_life) && s.pull === null && s.out_by === null }
+  private needsYes(p: Project, s: Step): boolean { return !p.hands_off && !(p.checked_ok === 1 && this.byOther(s)) && (p.show === 'each' || (!p.endless && !this.restingOn(s).some((x) => x.state !== 'dropped'))) }
 
   // ---- nobody passes their own work
   // ---- what comes from outside, and the look after something went out
@@ -1257,7 +1261,7 @@ export class Projects {
   }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks', 'lost'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks', 'lost', 'checkedOk'])
     return this.tx(() => {
       let p = this.openOne(id)
       const name = v.name === undefined ? p.name : line(v.name, 'what they should make', MAX_NAME), about = v.about === undefined ? p.about : text(v.about, 'what it is about', MAX_ABOUT)
@@ -1312,6 +1316,7 @@ export class Projects {
       if (v.page !== undefined) this.setPage(p, v.page, OWNER)
       if (v.code !== undefined) this.run('UPDATE projects SET code = ? WHERE id = ?', v.code === null ? codeFor(this.project(p.id)?.name ?? p.name) : codeFrom(v.code), p.id)
       if (v.columns !== undefined) this.run('UPDATE projects SET columns = ? WHERE id = ?', v.columns === null ? null : JSON.stringify(columnsFrom(v.columns, this.columns(p))), p.id)
+      if (v.checkedOk !== undefined) { if (typeof v.checkedOk !== 'boolean') throw new No('checkedOk is true or false'); if ((p.checked_ok === 1) !== v.checkedOk) { this.run('UPDATE projects SET checked_ok = ? WHERE id = ?', v.checkedOk ? 1 : 0, p.id); this.note(p, OWNER, v.checkedOk ? 'checked is done' : 'checked is shown', null) } }
       if (v.overviewAsks !== undefined) { if (typeof v.overviewAsks !== 'boolean') throw new No('overviewAsks is true or false'); this.run('UPDATE projects SET overview_asks = ? WHERE id = ?', v.overviewAsks ? 1 : 0, p.id) }
       if (v.overview !== undefined) this.setOverview(this.project(p.id), v.overview, OWNER)
       if ((fresh.length || gone.length) && !this.chat().isBetweenTwo(p.room)) this.chat().changeRoom(p.room, { ...(fresh.length ? { add: fresh.map((l) => l.creature) } : {}), ...(gone.length ? { remove: gone.map((l) => l.creature) } : {}) })
@@ -1428,6 +1433,17 @@ export class Projects {
     })
   }
   /** Its person has seen what happened, also who the team lost: the next telling begins from now. */
+  /** One yes for the results the page listed: only those that still wait and that somebody other than their builder checked.
+   *  What nobody else checked, what was sent back since, and what goes outside keeps its own yes. */
+  yesAll(id: unknown, v: unknown): ProjectView & { said: number } {
+    if (!isObj(v) || !Array.isArray(v.steps) || !v.steps.length || v.steps.length > MAX_STEPS * 10 || v.steps.some((x) => !Number.isInteger(x))) throw new No('say which results, by the ids of their tickets')
+    return this.tx(() => {
+      const p = this.openOne(id); let said = 0
+      for (const n of new Set(v.steps as number[])) { const s = this.one<Step>('SELECT * FROM steps WHERE id = ? AND project = ?', n, p.id); if (s && s.state === 'shown' && this.byOther(s)) { this.run('UPDATE steps SET given = 0 WHERE id = ?', s.id); this.finished(p, s, OWNER); said++ } }
+      if (!said) throw new No('none of them waits for a yes any more', 409)
+      return { ...this.get(p.id), said }
+    })
+  }
   sawAll(id: unknown): ProjectView { return this.tx(() => { const p = this.project(id); this.run('UPDATE projects SET looked_at = ?, lost = NULL WHERE id = ?', this.now(), p.id); return this.get(p.id) }) }
   private sinceOf(p: Project, steps: Step[], unchecked: ReadonlySet<number>): Since | null {
     if (p.started_at === null || p.endless) return null

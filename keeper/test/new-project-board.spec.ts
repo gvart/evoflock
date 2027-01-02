@@ -451,8 +451,44 @@ test('back after a day: one card on the Overview says what happened since the la
   await page.evaluate(() => { location.hash = '#/front' })
   await expect(page.getByRole('link', { name: 'Project Quay lights' })).toContainText(/Since .+: 1 done/, { timeout: 15_000 })
   await page.evaluate((x) => { location.hash = `#/projects/${x}` }, id)
-  await expect(card.getByRole('button', { name: 'Seen' })).toHaveCount(1, { timeout: 15_000 })
-  await card.getByRole('button', { name: 'Seen' }).click()
+  // while one page fades into the next, both are there for a quarter of a second: the press waits until one card is left
+  await expect(async () => { await card.getByRole('button', { name: 'Seen' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
   await expect(card).toHaveCount(0)
   expect([P.get(id).since, P.get(id).lost]).toEqual([null, null])
+})
+
+test('results that somebody else checked get one yes on the Overview, and the project can let them be done without one', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Pier signs', about: 'Signs', team: [1, 2, 3], lead: 1, most: 10, show: 'each', roles: { 2: 'builder', 3: 'checker' }, steps: [{ title: 'Paint the first', who: 2, after: [] }, { title: 'Paint the second', who: 2, after: [] }, { title: 'Measure the pier', who: 3, after: [] }, { title: 'Paint the third', who: 2, after: [] }] }).id
+  P.start(id)
+  const mine = (who: number) => (P.seenBy({ creature: who, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Pier signs')!.project
+  for (const a of [2, 3]) for (const b of ((P.seenBy({ creature: a, life: 1 })?.projects ?? []) as { project: number; steps: { step: number; state: string }[] }[]).flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step })))) { try { work.step(a, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  const built = (n: number) => { work.step(2, 'take', { project: mine(2), step: n }); work.step(2, 'hand_in', { project: mine(2), step: n, text: 'Painted.' }); work.step(3, 'take', { project: mine(3), step: n }); work.step(3, 'pass', { project: mine(3), step: n, text: 'Dry and straight.' }) }
+  built(1); built(2)
+  work.step(3, 'take', { project: mine(3), step: 3 }); work.step(3, 'hand_in', { project: mine(3), step: 3, text: 'Forty metres.' })
+  await enter(house, page, `#/projects/${id}`, { width: 1440, height: 900 })
+  const card = page.getByRole('region', { name: 'Checked by the team' })
+  await expect(card).toContainText('2 were checked by somebody else')
+  await expect(card).toContainText('of 3 results that wait for your yes')
+  await expect(card).toContainText('1 other waits apart, each with its own yes')
+  await expect(card.getByRole('listitem')).toHaveCount(2)
+  await expect(card.getByRole('listitem').first()).toContainText(/Paint the (first|second).*Pip checked/)
+  // the one its own checker built stays a card of its own beside it
+  await expect(page.getByRole('group', { name: 'Waits for you' })).toContainText('Measure the pier')
+  await expect(page.getByRole('group', { name: 'Waits for you' })).not.toContainText('Paint the first')
+  await card.getByRole('button', { name: 'Yes to these 2' }).click()
+  await expect(card).toHaveCount(0)
+  expect(P.get(id).steps.map((s) => s.state)).toEqual(['done', 'done', 'shown', 'ready'])
+  // with one such result the card is not there; after "Let it be done" the next checked one needs no yes
+  P.change(id, { checkedOk: true })
+  built(4)
+  expect(P.get(id).steps[3]!.state).toBe('done')
+  await page.reload()
+  await expect(card).toContainText('A ticket that somebody else checked is done without your yes')
+  await card.getByRole('button', { name: 'Ask me again' }).click()
+  await expect(card).toHaveCount(0)
+  expect(P.get(id).checkedOk).toBe(false)
+  // on a phone the rows stay inside the card
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
