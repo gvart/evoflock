@@ -232,8 +232,14 @@ function contextOf(p) {
   }
   return cx
 }
+/** The tab's title, which a screen reader says first: the page's own words for where one is now, also after a step deeper in the same page. */
+function titled(p) {
+  const t = `${p ? [p.mod.title?.(p.cx) ?? p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Evoflock`
+  if (document.title !== t) document.title = t
+}
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
+  titled(p)
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
   // the line that says so has a key, so that the page under it stays the same elements: how far it is scrolled, and what plays there
   keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : cx.error.status === 404 && cx.sub.length ? None('This isn’t here any more', href(p.route.name, p.route.creature ? { c: cx.creature?.id } : {}), `Go to ${p.route.title}`) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" key="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
@@ -368,7 +374,7 @@ async function show(p, instead, cover = null) {
   if (p) { paint(p); p.mod.enter?.(p.cx) } else draw(el, instead)
   // one that finds its own place, as Talk does on a phone, found it when it was drawn
   if (!p?.mod.finds) el.scrollTop = (p && scrolled.get(location.hash)) || 0
-  document.title = `${p ? [p.mod.title?.(p.cx) ?? p.route.title, p.route.creature ? nameOf(p.cx.creature) : ''].filter(Boolean).join(', ') : 'Not found'} · Evoflock`
+  titled(p)
   $('menu').hidden = $('its').hidden = bare()
   drawMenu(); showEdge(!bare() && p?.route.name !== 'talk')
   el.style.visibility = ''; focusOn(el)

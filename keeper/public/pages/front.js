@@ -23,7 +23,8 @@ import { sign } from './connections-brands.js'
 const SOME = 9
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
-const tile = (key, to, label, inner, cls = '') => html`<li key=${key}><a class=${`k-up fr-t ${cls}`} href=${to} aria-label=${label}><span class="k-in">${inner}</span></a></li>`
+// its name says whose tile it is; what stands on it (the answer, the line under it, the drawing's words) is heard after the name
+const tile = (key, to, label, inner, cls = '') => html`<li key=${key}><a class=${`k-up fr-t ${cls}`} href=${to} aria-label=${label} aria-describedby=${`frt-${key}`}><span class="k-in" id=${`frt-${key}`}>${inner}</span></a></li>`
 const big = (answer, line) => html`<span class="fr-b"><b>${answer}</b>${line ? html`<span>${line}</span>` : ''}</span>`
 
 /** How many things wait: the number of the menu. What waits in a project is among them. */
