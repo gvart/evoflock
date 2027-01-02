@@ -295,7 +295,7 @@ test('tickets of a connected Linear stand on the board to read, in the column of
   expect([await inCol('Clock is one hour late'), await inCol('Page about low tide'), await inCol('A zone for Lisbon'), await inCol('First page')]).toEqual(['In progress', 'To do', 'In review', 'Done'])
   // one without a safe address is only shown; none of them can be dragged or opened as a ticket of the home
   await expect(page.getByRole('listitem').filter({ hasText: 'A zone for Lisbon' }).getByRole('link')).toHaveCount(0)
-  expect(await page.locator('.pbx[draggable]').count()).toBe(0)
+  expect(await page.locator('.pbo[draggable]').count()).toBe(0)
   // they are not somebody's of the team: a choice of one hides them
   await choose(page, 'Whose tickets', 'Moss')
   await expect(late).toHaveCount(0)

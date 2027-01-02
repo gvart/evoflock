@@ -7,7 +7,7 @@
 .pbe { margin: 0; padding: var(--sp-3) var(--sp-1); color: var(--t3); font-size: var(--fs-1) }
 .pbc { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface) } .pbc.dr { opacity: .5 } .pbc[draggable] { cursor: grab }
 .pbc > a { display: grid; gap: 10px; min-width: 0; padding: var(--sp-3); border-radius: inherit; color: inherit; text-decoration: none } .pbc > a:hover { background: var(--raised) }
-.pbc .k-who > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-2); color: var(--t2) } .pbc .k-live, .pbc .k-chip { font-size: var(--fs-1) } .pbc .k-chip { min-height: 24px; padding: 0 var(--sp-2) }
+.pbc .k-who { flex-wrap: wrap; row-gap: var(--sp-1) } .pbc .k-who > b { flex: 0 1 auto; max-width: 100%; min-width: min(100%, 5em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-2); color: var(--t2) } .pbc .k-live, .pbc .k-chip { font-size: var(--fs-1) } .pbc .k-chip { min-height: 24px; padding: 0 var(--sp-2) }
 .pbn { font: var(--fw-3) var(--fs-3)/1.3 var(--f-text); color: var(--t1); overflow-wrap: anywhere } .pbtm { flex: none; color: var(--t3); font-size: var(--fs-1) }
 .pbi { display: block; width: 100%; height: 96px; border-radius: var(--r-1); object-fit: cover } .pbg { display: flex; align-items: center; gap: var(--sp-2); min-width: 0 } .pbg .k-segs { flex: 1; min-width: 0 } .pbg .sm { flex: none }
 .pbk { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--t3) } .pbm { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-1) }
@@ -31,5 +31,5 @@
 .m .pbj li { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2) } .pbz .flp, .pbj .flp { display: grid; transform: scaleX(-1) }
 .pby{display:flex;align-items:center;gap:var(--sp-2) var(--sp-3);flex-wrap:wrap;padding:var(--sp-3) 14px;border-radius:var(--r-2);background:var(--raised);font-size:var(--fs-1)}.pby>p{flex:1 1 240px;margin:0;color:var(--t2)}.pby b{color:var(--t1);font-weight:var(--fw-2)}
 .pbk{flex-wrap:wrap}.pbk>.k-mono{flex:none;white-space:nowrap}.pbp.el{flex:0 1 auto;display:block}
-.pbx { border: 1px solid var(--line); background: transparent } .pbx > div { display: grid; gap: 10px; min-width: 0; padding: var(--sp-3) } .pbx .pbtm { font-size: var(--fs-1) } .pbw_ { margin: 0 0 var(--sp-3) } .m .pbw_ a { display: inline-flex; align-items: center; min-height: var(--ctl) }
+.pbo { border: 1px solid var(--line); background: transparent } .pbo > div { display: grid; gap: 10px; min-width: 0; padding: var(--sp-3) } .pbo .pbtm { font-size: var(--fs-1) } .pbw_ { margin: 0 0 var(--sp-3) } .m .pbw_ a { display: inline-flex; align-items: center; min-height: var(--ctl) }
 .pbq { flex: 0 1 220px; min-width: 0 } .pbq .fd { width: 100% } .m .pbq { flex: 1 1 100%; order: 3 }
