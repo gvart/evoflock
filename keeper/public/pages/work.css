@@ -45,3 +45,5 @@
 /* of one agent: a project of several that it is part of */
 :root:not(.m) .wjl.inp { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 110px } .inp .wjw { text-align: right } .inp .ned { color: var(--need-t) } .wk section[aria-label="In projects"] { margin-top: var(--sp-5) }
 @media (max-width: 1199px) { :root:not(.m) .wjl.inp { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) } }
+/* a narrow window: the box keeps clear of the small chat on its one side only, and has the rest */
+@media (max-width: 1299px) { :root:not(.m) .wkf_ > .jnw { width: calc(100% - max(0px, var(--chat, 60px) - 20px)); margin: 0 } }
