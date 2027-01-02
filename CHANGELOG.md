@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.35.0](https://github.com/gvart/evoflock/compare/v0.34.0...v0.35.0) (2027-01-02)
+
+
+### New
+
+* a job whose words say "every morning" offers to do it every day ([#520](https://github.com/gvart/evoflock/issues/520)) ([a5f6aac](https://github.com/gvart/evoflock/commit/a5f6aacca01fae3c11bd21db3996eaa2456126b6))
+
+
+### Fixed
+
+* a list of drafts that could not be read is no longer called an older home ([#525](https://github.com/gvart/evoflock/issues/525)) ([66f241b](https://github.com/gvart/evoflock/commit/66f241ba677bfb82f27315870504366c01533d42))
+* a moment of an agent is saved once, also when it is pressed twice ([#531](https://github.com/gvart/evoflock/issues/531)) ([648acee](https://github.com/gvart/evoflock/commit/648aceefb76d5c06062f2c1da1483ed234693529))
+* a screen reader hears which chat and which view of a project one is in, and what a Home tile says ([#530](https://github.com/gvart/evoflock/issues/530)) ([eca3abc](https://github.com/gvart/evoflock/commit/eca3abc14300352fc9c61c881488a5e826ed08a8))
+* a text that is too long is refused in words, and a pasted one is not cut in silence ([#537](https://github.com/gvart/evoflock/issues/537)) ([a70661d](https://github.com/gvart/evoflock/commit/a70661d288b1432bcebe33c9110c7ce969ddd00d))
+* a ticket moves by keyboard on the board itself, and the page's head, the Lab's flask and the dock are landmarks ([#534](https://github.com/gvart/evoflock/issues/534)) ([262f51c](https://github.com/gvart/evoflock/commit/262f51c65469e6f796ad34dd89413632f9e72222))
+* an installation waits for the system's own updates, and a failed upgrade leaves agents whole ([#540](https://github.com/gvart/evoflock/issues/540)) ([b2e0871](https://github.com/gvart/evoflock/commit/b2e0871003873f8bf0b5b0d8c7ba0986123830e1))
+* choices can be gone through with the arrow keys, and two of them no longer say chosen and pressed at once ([#532](https://github.com/gvart/evoflock/issues/532)) ([0124dd1](https://github.com/gvart/evoflock/commit/0124dd188c8ba28d165e4f63e40b577802169dbe))
+* finished jobs from long ago can be opened and found again ([#528](https://github.com/gvart/evoflock/issues/528)) ([eaaeea1](https://github.com/gvart/evoflock/commit/eaaeea1a841700cd3e72b795fc7335cc594087e9))
+* going back within a project leads to where you were on the page ([#521](https://github.com/gvart/evoflock/issues/521)) ([73b118f](https://github.com/gvart/evoflock/commit/73b118fd50da07a8fdf64016bbe27781d3a62d23))
+* in the menu a project's line no longer touches its count, and the time left stays inside its ring ([#539](https://github.com/gvart/evoflock/issues/539)) ([b63dfc9](https://github.com/gvart/evoflock/commit/b63dfc9296b16e9c8604d098ba60b979045f1b30))
+* large numbers are written the same on all pages of an agent ([#533](https://github.com/gvart/evoflock/issues/533)) ([1ad2d00](https://github.com/gvart/evoflock/commit/1ad2d00ab1c0782a47fa40b9119838f9f79295bb))
+* on a phone the keyboard covers nothing, menus close on the way back, and there is room on its side ([#535](https://github.com/gvart/evoflock/issues/535)) ([3599250](https://github.com/gvart/evoflock/commit/3599250c25595d6c37db17d7e44f27e028ce9bc2))
+* the Lab's menu is one row that slides on a phone ([#538](https://github.com/gvart/evoflock/issues/538)) ([0c03b63](https://github.com/gvart/evoflock/commit/0c03b63007cdcb6ca308583865ce5415b1d4ccbe))
+* the Lab's Training page offers a way to the first draft ([#524](https://github.com/gvart/evoflock/issues/524)) ([645b147](https://github.com/gvart/evoflock/commit/645b147a8fa4717c4d6a0b60c07f66f2fb70349e))
+* what could not be read is no longer told as nothing, none or all of it ([#529](https://github.com/gvart/evoflock/issues/529)) ([a481285](https://github.com/gvart/evoflock/commit/a481285152f07b8636c5ca4fe1c2931595085832))
+* whoever was woken is shown at once, also when another answer is slow ([#523](https://github.com/gvart/evoflock/issues/523)) ([f71f40e](https://github.com/gvart/evoflock/commit/f71f40ebedfa8d615baa799f64bf7a504d710ad6))
+* Work stays still while you write in its box, and a project says when its agent has stopped ([#519](https://github.com/gvart/evoflock/issues/519)) ([9f9ea4b](https://github.com/gvart/evoflock/commit/9f9ea4b4b545a6da13f769800340a1227d2db24f))
+
+
+### Faster
+
+* lists and search stay quick in a home that is used for a long time ([#526](https://github.com/gvart/evoflock/issues/526)) ([1273843](https://github.com/gvart/evoflock/commit/1273843360f0136ea5c168d8d83f96650b90717d))
+* whiteboards with hundreds of things, and Work, stay quick on a weak machine ([#536](https://github.com/gvart/evoflock/issues/536)) ([f557cbb](https://github.com/gvart/evoflock/commit/f557cbb2e51477d60c435423841489d93e2e5770))
+* writing stays quick in a long chat, and it opens again at once ([#527](https://github.com/gvart/evoflock/issues/527)) ([f45cf4d](https://github.com/gvart/evoflock/commit/f45cf4dded0a5a7adf6c447adc2da48c7e07408e))
+
 ## [0.34.0](https://github.com/gvart/evoflock/compare/v0.33.0...v0.34.0) (2027-01-02)
 
 
