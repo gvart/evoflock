@@ -204,6 +204,13 @@ also says why nothing new came, and a screen says what to do:
 
 After the person signed in again or changed the connection, it is asked at once.
 
+A button of a card that changes something is held to three rules, whatever the service does:
+
+- it is done once: a second press while the first is on its way, also from another window, is refused;
+- it is never shown as done when it was not: a tool that answers with `isError` is a failure, in its own words;
+- when it was sent and no answer came (the line broke, or it took too long), the card says "Not known whether it was
+  done", never "Not done", and is asked anew so that the person sees what stands there now.
+
 ## What only reads
 
 A read is asked by the home itself, for the person, without a yes. So it may only use a tool that its server marks as reading,

@@ -46,14 +46,17 @@ export function linkCards(text, again, { sign = null, job = null, ask, send = (b
     const link = c.item.link, st = pressed.get(link) ?? {}, set = (v) => { pressed.set(link, v); if (pressed.size > KEEP) pressed.delete(pressed.keys().next().value); again?.() }
     const n = st.ask ?? st.busy, b = Number.isInteger(n) ? c.buttons[n] : null
     const go = async () => {
+      // a second press on "Yes" before the page drew again sends nothing
+      if (pressed.get(link)?.busy !== undefined) return
       set({ busy: n })
       try { const r = await send({ link, button: n, seen: seenInput(b.input ?? {}, c.item) }); stale(link); set({ said: r?.says || `${b.name}: done`, made: r?.link ?? null }) }
-      catch (err) { stale(link); set({ said: String(err?.message ?? 'It could not be done.'), bad: true }) }
+      // the home says when nobody knows whether it was done: then the line does not claim "not done"
+      catch (err) { stale(link); const said = String(err?.message ?? 'It could not be done.'); const unsure = /may have been done/i.test(said); set({ said: unsure ? said.replace(/^./, (c) => c.toUpperCase()) : said, bad: true, unsure }) }
     }
     const press = (x) => { if (typeof x.job === 'string') { const words = put(x.job, c.item); if (words) job(words) } else set({ ask: c.buttons.indexOf(x) }) }
     const under = b && st.ask !== undefined ? html`<p class="k-yes" role="group" aria-label=${b.name}><span>${c.stranger && b.tool ? html`${b.name} at ${c.name}, in your name? It uses the tool <code class="k-mono">${b.tool}</code>.` : `${b.name} at ${c.name}, in your name?`}</span>${pill('btn xs pri', `Yes, ${b.name.toLowerCase()}`, go)}${pill('btn xs', 'No', () => set({}))}</p>`
       : b && st.busy !== undefined ? html`<p class="k-yes" role="status"><span class="k-live"><i aria-hidden="true"></i>${b.name}</span></p>`
-      : st.said ? html`<p class=${`k-yes ${st.bad ? 'bad' : 'ok'}`} role="status"><span>${st.bad ? 'Not done: ' : ''}${st.said}</span>${st.made ? html`<a class="k-out" href=${st.made} target="_blank" rel="noopener noreferrer">Open it<span aria-hidden="true"> →</span></a>` : ''}</p>` : ''
+      : st.said ? html`<p class=${`k-yes ${st.bad ? 'bad' : 'ok'}`} role="status"><span>${st.unsure ? html`<b>Not known whether it was done.</b> ` : st.bad ? 'Not done: ' : ''}${st.said}</span>${st.made ? html`<a class="k-out" href=${st.made} target="_blank" rel="noopener noreferrer">Open it<span aria-hidden="true"> →</span></a>` : ''}</p>` : ''
     return html`<div key=${`${c.extension}-${link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, words: c.words, src: (at) => pictureOf(c.extension, at), press, can: (x) => (typeof x.job === 'string' ? !!job : typeof x.tool === 'string' && !c.old && st.busy === undefined) })}${under}</div>`
   }
   return cards.length ? html`<div class="k-lcs">${cards.map(one)}</div>` : ''

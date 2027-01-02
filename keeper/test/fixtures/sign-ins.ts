@@ -15,7 +15,7 @@ export async function signIns() {
     at: '', apps: { google: { id: '482-app.apps.googleusercontent.com', secret: 'SENTINEL-app-secret' }, buffer: { id: 'buffer-app' }, canva: { id: 'canva-app' } } as Record<string, unknown>,
     /** who says yes there */ who: { id: 'UC1', title: 'Tide and Clock', mail: 'robin@example.org', sub: '77', buffer: 'b1' }, no: false, /** no key to renew it with */ once: false, scope: null as string | null,
     /** of the tool server */ meta: {} as Record<string, unknown>, about: {} as Record<string, unknown>, iss: null as string | null, lasts: 3600, resource: true,
-    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], revoked: [] as string[], stolen: false, calls: [] as string[], ended: false, down: false, /** what it says it wants when nobody is signed in */ asks: 'read write' as string | null, /** it registers nobody */ closed: false,
+    tokens: [] as Record<string, string>[], registered: [] as Record<string, any>[], asked: [] as URL[], revoked: [] as string[], stolen: false, calls: [] as string[], ended: false, down: false, /** what it says it wants when nobody is signed in */ asks: 'read write' as string | null, /** it registers nobody */ closed: false, /** plays a tool that changes something: what it answers is the failure it says, nothing when it worked */ act: null as null | ((q: string) => Promise<string | void> | string | void),
   }
   let n = 0
   const live = new Map<string, { access: string; client: string; challenge: string; redirect: string }>(), good = new Set<string>()
@@ -67,9 +67,11 @@ export async function signIns() {
     if (p === '/mcp' || p === '/plain' || (p === '/calendar' && good.has(key))) {
       const { id, method, params } = JSON.parse(body); s.calls.push(method)
       if (method === 'server/discover') return json({ jsonrpc: '2.0', id, result: { supportedVersions: ['2026-07-28'] } })
-      if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }, { name: 'run_model', description: 'Makes a film.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
+      if (method === 'tools/list') return json({ jsonrpc: '2.0', id, result: { tools: [{ name: 'search', description: 'Finds pages.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }, { name: 'put_away', description: 'Puts a page away.', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }, { name: 'run_model', description: 'Makes a film.', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }] } })
       // what a person chooses from: a list of teams as a service names them, and one team alone
       if (method === 'tools/call' && /^list-teams/.test(String(params.arguments.q))) return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ teams: params.arguments.q === 'list-teams-one' ? [{ id: 't1', name: 'Tide' }] : [{ id: 't1', name: 'Tide' }, { id: 't2', name: 'Clock' }] }) }] } })
+      // a tool that changes something, played by a test: it may wait, and may say that it failed
+      if (method === 'tools/call' && s.act && /^archive/.test(String(params.arguments.q))) { let said: string | void; try { said = await s.act(String(params.arguments.q)) } catch { return void res.destroy() /* it took the call and the line broke */ } if (said) return json({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: said }] } }) }
       if (method === 'tools/call') return json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `found ${params.arguments.q}, with ${key}` }] } })
       return json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-11-25', capabilities: {} } })
     }
