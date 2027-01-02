@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat } from './chat.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
+import type { Jobs } from './jobs.ts'
 import type { Cost, Projects, Stretch } from './projects.ts'
 import { stretchUse, type StretchUse } from './plan-use.ts'
 import { openBrain } from './brain-read.ts'
@@ -111,5 +112,22 @@ export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promis
     // its engine tells it as well; one from before that goes on until its own limit
     const r = await ask({ do: 'project-rest', why: `sent it to rest: what the project ${JSON.stringify(project)} may use is used up` }, l.creature)
     if (!r.ok) console.error(`creature ${l.creature} could not be sent to rest:`, r.error)
+  }
+}
+
+/** A step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it. */
+export function callForSteps(projects: Projects, jobs: Jobs): void {
+  for (const c of projects.toCallOff()) projects.calledOff(c.step, c.job, jobs.callOff(c.job))
+  for (const c of projects.toCall()) {
+    // it has as much to do as it can take: called when something of that is done
+    if (jobs.full(c.who)) continue
+    let job: number
+    try { job = jobs.callFor(c.by, c.who, c.text, c.files) } catch (err) {
+      console.error(`step ${c.step}: nobody could be called for it:`, (err as Error).message)
+      // what went wrong here passes, and it is tried again. One that cannot be called any more: whoever does the step is told
+      if (!(err instanceof No)) continue
+      job = 0
+    }
+    projects.calledFor(c.step, job)
   }
 }

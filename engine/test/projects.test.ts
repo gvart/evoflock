@@ -29,6 +29,7 @@ test("what a wake is told of its projects; nothing without one", () => {
 test("news of a project is quoted, and what this engine does not know is left out", () => {
   assert.equal(workNews({ what: "back", name: 'G"', step: 2, title: "t", by: "person", words: "more\nof it" }), 'In the project "G\\"" Your person wants something different in step 2, "t". In their words: "more\\nof it"');
   assert.match(workNews({ what: "stuck", name: "G", step: 2, title: "t", by: "Moss", words: "w" })!, /"Moss" is stuck.*In its words: "w"/);
+  assert.match(workNews({ what: "nobody", name: "G", step: 2, title: "t", words: "Fern" })!, /"Fern" cannot be called for step 2, "t" any more, so nobody is at it/);
   assert.equal(workNews({ what: "confetti", name: "G" }), null);
 });
 
