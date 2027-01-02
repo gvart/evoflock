@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib'
 import { connectionsFrom } from '../../engine/src/connections.ts'
 import { saveBound } from '../src/bounds.ts'
 import { KINDS } from '../src/connection-kinds.ts'
-import { callWith } from '../src/connection-call.ts'
+import { callWith, mustAsk, partsOf } from '../src/connection-call.ts'
 import { readStore, readTokens, saveStore, type Connection } from '../src/connection-store.ts'
 import { pathsOf } from '../src/creatures.ts'
 import { saveDesk } from '../src/models.ts'
@@ -616,4 +616,24 @@ test('with programs of a stranger every use waits for a yes, also a look, and wh
   await assert.rejects(x.as(2).use(id, { method: 'POST', path: '/api/lamp2', body: '' }))
   writeFileSync(join(x.w.m.models, 'bounds.json'), '[]')
   await assert.rejects(x.as(2).use(id, { method: 'GET', path: '/api/states' }), /cannot be (used|read)/)
+})
+
+test('a form with files is read as what it is; a recording goes to ElevenLabs only after a yes to that, also where one may act alone', async (t) => {
+  const edge = 'form-1', part = (head: string, data: string) => `--${edge}\r\ncontent-disposition: form-data; ${head}\r\n\r\n${data}\r\n`, form = (body: string) => ({ method: 'POST', headers: { 'content-type': `multipart/form-data; boundary=${edge}` }, body: Buffer.from(body, 'latin1') })
+  const good = `${part('name="name"', 'Robin')}${part('name="files"; filename="me.mp3"\r\ncontent-type: audio/mpeg', '\xff\r\n-- sound')}--${edge}--\r\n`
+  for (const bad of [`x\r\n${good}`, `${good}more`, good.replace('content-type: audio/mpeg', 'x-hidden: 1'), good.slice(0, 60), `--${edge}x${good.slice(8)}`]) assert.equal(partsOf({ path: '/', ...form(bad) }), null, JSON.stringify(bad.slice(0, 80)))
+  const json = (path: string, method = 'POST') => mustAsk('api.elevenlabs.io', path, { method, path, body: Buffer.from('{}') })
+  assert.deepEqual([json('/v1/text-to-speech/abc/with-timestamps'), json('/v1/sound-generation'), json('/v1/voices/add'), json('/v1/text-to-voice/design'), json('/v1/voices/abc', 'DELETE'), mustAsk('api.elevenlabs.io', '/v1/music/upload', { path: '/', ...form(good) }), mustAsk('example.com', '/v1/voices/add', { path: '/', ...form(good) })], [false, false, true, true, true, true, false])
+  const mine = { id: 'e1', name: 'Voices', kind: 'elevenlabs', may: 'alone', values: { secret: SECRET }, guide: '' } as unknown as Parameters<typeof callWith>[0]
+  await assert.rejects(callWith(mine, { path: '/v1/voices/add', ...form(good) }), (err: any) => { assert.match(err.tool.shown.wants, /send a recording of a voice to ElevenLabs/); return true })
+  await assert.rejects(callWith(mine, { path: '/v1/voices/add', ...form(good) }, { may: 'look' }), /only look/i)
+  // anywhere else the same form waits as every change does, and its file can be heard before the yes
+  const x = await world(t), id = await x.add({ may: 'ask' })
+  await x.give(id)
+  const call = form(good), { waits } = await x.as(2).use(id, { path: '/api/voice', method: 'POST', headers: call.headers, body: call.body.toString('base64') })
+  const q = (await x.send({ do: 'ask-list' })).ask!.asks!.find((a) => a.id === waits) as any
+  assert.deepEqual(q.call.shown, { tool: 'POST /api/voice', lines: [{ name: 'name', value: 'Robin' }, { name: 'File', value: 'me.mp3, 11 bytes' }], files: [{ n: 0, name: 'me.mp3', type: 'audio/mpeg', size: 11 }] })
+  assert.equal(Buffer.from((await x.send({ do: 'ask-file', id: waits, n: 0, from: 0 } as never)).ask!.piece!.data, 'base64').toString('latin1'), '\xff\r\n-- sound')
+  assert.equal((await x.send({ do: 'ask-answer', id: waits, yes: true })).ask!.one!.state, 'done')
+  assert.equal(x.got.at(-1)!.headers['content-type'], call.headers['content-type'])
 })

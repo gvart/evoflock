@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -157,10 +158,24 @@ export function connectionLines(list: Connection[] | null | undefined): string |
   return `Connections you were given, to use outside:\n${lines.join("\n")}\nRead the guide of one with connection_guide before you use it, then call it with connection_use${list.some((c) => c.tools) ? ", or with connection_tool where the guide shows tools" : ""}. Its password or key is added for you: you don't have it and don't need it.`;
 }
 
+/** A form with files, as a page in a browser sends it. The same form has the same bytes each time: a call that waits for a yes is known by them. */
+export function formOf(fields: Record<string, string>, files: { field: string; name: string; data: Buffer }[]): { type: string; body: Buffer } {
+  const word = (s: string) => s.replace(/[\r\n]+/g, " ").replace(/"/g, "%22"), end = "\r\n";
+  const parts = [
+    ...Object.entries(fields).map(([k, v]) => ({ head: `name="${word(k)}"`, data: Buffer.from(v, "utf8") })),
+    ...files.map((f) => ({ head: `name="${word(f.field)}"; filename="${word(f.name)}"${end}content-type: ${TYPES[path.extname(f.name).toLowerCase()] ?? "application/octet-stream"}`, data: f.data })),
+  ];
+  const mark = createHash("sha256");
+  for (const p of parts) mark.update(p.head).update(p.data);
+  const edge = `form-${mark.digest("hex").slice(0, 40)}`;
+  return { type: `multipart/form-data; boundary=${edge}`, body: Buffer.concat([...parts.flatMap((p) => [Buffer.from(`--${edge}${end}content-disposition: form-data; ${p.head}${end}${end}`), p.data, Buffer.from(end)]), Buffer.from(`--${edge}--${end}`)]) };
+}
+
 const fail = (e: unknown): CallToolResult => ({ isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] });
 /** Words and files in one answer, as the relay gives them for a tool: {text, parts: [{type, data in base64}]} */
 const PARTS = "application/vnd.evoflock.parts+json";
 const ENDS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "video/mp4": "mp4", "application/pdf": "pdf", "text/plain": "txt", "text/csv": "csv", "application/json": "json", "application/zip": "zip" };
+const TYPES: Record<string, string> = { ".jpeg": "image/jpeg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".webm": "audio/webm", ".mov": "video/quicktime", ...Object.fromEntries(Object.entries(ENDS).map(([type, end]) => [`.${end}`, type])) };
 const RECEIVED = "received";
 const inHome = (home: string, file: string) => path.resolve(home, file.replace(/^~(?=\/|$)/, home));
 
@@ -231,19 +246,34 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       headers: z.record(z.string(), z.string()).optional().describe("more headers, such as content-type; a body is JSON unless you say otherwise"),
       body: z.string().optional(),
       file: z.string().optional().describe("a file to send instead of body, up to 5 MB"),
+      form: z.record(z.string(), z.string()).optional().describe("instead of body, where the service wants a form (multipart/form-data): its fields by name. The content-type is set for you"),
+      form_files: z.array(z.object({ field: z.string().min(1), file: z.string().min(1) })).max(10).optional().describe("files in that form: the name of the field, and a path in your home; together up to 5 MB"),
       save_as: z.string().optional().describe("where to keep the answer, a path in your home"),
       why: z.string().max(500).optional().describe("why, in a few words, where your person has to say yes: they read it"),
     },
     async (a) => {
       if (a.body !== undefined && a.file !== undefined) throw new Error("give body or file, not both");
-      let sent: Buffer | undefined = a.body === undefined ? undefined : Buffer.from(a.body, "utf8");
+      const isForm = a.form !== undefined || a.form_files !== undefined;
+      if (isForm && (a.body !== undefined || a.file !== undefined)) throw new Error("give a form, or body or file, not both");
+      let sent: Buffer | undefined = a.body === undefined ? undefined : Buffer.from(a.body, "utf8"), headers: Record<string, string> | undefined = a.headers;
+      if (isForm) {
+        const files = ((a.form_files ?? []) as { field: string; file: string }[]).map((f) => {
+          const st = fs.statSync(inHome(home, f.file), { throwIfNoEntry: false });
+          if (!st?.isFile()) throw new Error(`there is no file ${f.file}`);
+          return { ...f, size: st.size };
+        });
+        if (files.reduce((n, f) => n + f.size, 0) > MAX_FILE - 64 * 1024) throw new Error("the files of a form may be up to 5 MB together");
+        const made = formOf(a.form ?? {}, files.map((f) => ({ field: f.field, name: path.basename(f.file), data: fs.readFileSync(inHome(home, f.file)) })));
+        sent = made.body;
+        headers = { ...Object.fromEntries(Object.entries(headers ?? {}).filter(([k]) => k.toLowerCase() !== "content-type")), "content-type": made.type };
+      }
       if (a.file !== undefined) {
         const st = fs.statSync(inHome(home, a.file), { throwIfNoEntry: false });
         if (!st?.isFile()) throw new Error(`there is no file ${a.file}`);
         if (st.size > MAX_FILE) throw new Error("a file may be up to 5 MB");
         sent = fs.readFileSync(inHome(home, a.file));
       }
-      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(a.headers ? { headers: a.headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
+      const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(headers ? { headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
       if (r.waits) return Buffer.from(r.body, "base64").toString("utf8");
       return shown(r, a.save_as);
     });

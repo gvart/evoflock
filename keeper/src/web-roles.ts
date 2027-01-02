@@ -3,7 +3,7 @@ import type { AccessCommand } from './access.ts'
 import type { TrialCommand } from './trials.ts'
 import type { PackCommand } from './shared-packages.ts'
 import { askText, type Ask, type AskCommand } from './asks.ts'
-import { seenAs } from './file-types.ts'
+import { heardAs, seenAs } from './file-types.ts'
 import { No, type Chat, type People } from './chat.ts'
 import type { Board } from './board.ts'
 import type { Result } from './helper.ts'
@@ -125,7 +125,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     const first = await piece(start)
     if (!first.got) return failed(res, first.r)
     let p = first.got
-    const { size, name } = p, end = Math.min(z ? Number(z) : size - 1, size - 1), type = seenAs(name)
+    const { size, name } = p, end = Math.min(z ? Number(z) : size - 1, size - 1), type = seenAs(name) ?? heardAs(name)
     if (!type) return json(res, 415, { ok: false, error: 'this file can only be saved' })
     if (a !== undefined && start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return void res.end() }
     // a creature made it: shown only as what it is by its name

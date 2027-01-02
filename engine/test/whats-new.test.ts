@@ -23,7 +23,7 @@ import { MAX_NEWS, MAX_NEWS_SMALL, NEWS, NEWS_KEY, newsTold, whatsNew, type Has,
 
 const MIN = 60_000, HERE = import.meta.dirname;
 const NOTHING: Has = { person: false, projects: false, inProject: false, rooms: false, role: false, commands: false, films: false, connections: [], tries: [] };
-const ALL: Has = { person: true, projects: true, inProject: true, rooms: true, role: true, commands: true, films: true, connections: ["GitHub", "YouTube"], tries: ["panels"] };
+const ALL: Has = { person: true, projects: true, inProject: true, rooms: true, role: true, commands: true, films: true, connections: ["GitHub", "YouTube", "ElevenLabs"], tries: ["panels"] };
 const WHERE = "If agents can use it, tell them: add it to NEWS in engine/src/whats-new.ts";
 
 function mind() {
@@ -147,7 +147,7 @@ test("one on its own hears of nothing that needs somebody", () => {
 test("what comes with a connection is told to who has one, by the names their person sees", () => {
   const ids = (connections: string[]) => whatsNew(mind().brain, { ...NOTHING, connections })!.ids.filter((i) => i !== "rules");
   const names = fs.readFileSync(path.join(HERE, "..", "..", ["kee", "per"].join(""), "src", "connection-kinds.ts"), "utf8");
-  for (const [name, id] of [["GitHub", "github"], ["YouTube", "numbers"], ["Instagram and TikTok", "numbers"]] as const) {
+  for (const [name, id] of [["GitHub", "github"], ["YouTube", "numbers"], ["Instagram and TikTok", "numbers"], ["ElevenLabs", "forms"]] as const) {
     assert.ok(names.includes(`name: '${name}'`), `${name} is called so`);
     assert.deepEqual(ids([name]), [id]);
   }
@@ -227,6 +227,6 @@ test("the one that looks after a home with others hears of all it can use, over 
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
   const told = [await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets"].includes(i)));
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms"].includes(i)));
   assert.deepEqual(told[2], []);
 });
