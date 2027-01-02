@@ -22,10 +22,12 @@ const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', pro
 // ---- the numbers
 const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your plan’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
 const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
+/** Younger than two weeks, there is no whole week before to hold its numbers against: then they say since when it runs. */
+const youngOf = (p) => { const d = Math.floor((Date.now() - (p.startedAt ?? p.createdAt ?? 0)) / 86_400_000); return d >= 14 ? '' : d < 1 ? 'it began today' : `it began ${n_(d, 'day', 'days')} ago` }
 /** A number with what it is held against: [value, comparison, tone]. More done is good, more sent back is not. */
-function against(x) {
-  const v = x.value, t = x.than, than = (good) => (t === null || v === null ? ['', ''] : v === t ? ['as in the 7 days before', ''] : [`${Math.abs(v - t)} ${v > t ? 'more' : 'fewer'} than the 7 days before`, good === null ? '' : (v > t) === good ? 'ok' : 'need'])
-  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [v < 60_000 ? 'Under a minute' : long(v), t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
+function against(x, young = '') {
+  const v = x.value, t = x.than, than = (good) => (t === null || v === null ? ['', ''] : young ? [young, ''] : v === t ? ['as in the 7 days before', ''] : [`${Math.abs(v - t)} ${v > t ? 'more' : 'fewer'} than the 7 days before`, good === null ? '' : (v > t) === good ? 'ok' : 'need'])
+  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [v < 60_000 ? 'Under a minute' : long(v), young ? young : t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
   if (x.id === 'plan') return [pc(v), t === null ? 'no limit is set' : `of ${pc(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'spent') return [usd(v), t === null ? 'no limit is set' : `of ${usd(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'waiting') return [String(v), `${n_(t, 'ticket is', 'tickets are')} open`, v ? 'need' : '']
@@ -49,7 +51,7 @@ function extNumber(cx, p, id) {
   const a = says({ extension: s.extension, widget: t, items: t.items, more: t.more })
   return a ? num(name, a.answer, a.line || `in ${s.name}`) : num(name, 'Not yet', `${s.name} has nothing to show`)
 }
-const numberOf = (cx, p, id) => { if (extOf(id)) return extNumber(cx, p, id); const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x); return num(NUMBERS[id], v, than, tone) }
+const numberOf = (cx, p, id) => { if (extOf(id)) return extNumber(cx, p, id); const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x, youngOf(p)); return num(NUMBERS[id], v, than, tone) }
 
 // ---- the panels
 const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happened', team: 'The team', runs: 'At work now', limits: 'What it may use', files: 'What is there', tickets: 'Tickets', bars: 'Day by day', note: 'A note' }
@@ -78,7 +80,7 @@ function panel(cx, p, x, w) {
   if (x.kind === 'waits' && w.length) {
     // cards are for a few: what the team asks comes first, and past three the rest are lines that lead to their tickets
     const l = [...w.filter((y) => y.kind !== 'yours'), ...w.filter((y) => y.kind === 'yours')], few = cx.state.allWaits ? l : l.slice(0, WAITS), rest = l.slice(few.length)
-    return html`<div class="pow" role="group" aria-label="Waits for you">${few.map((y) => wants(cx, p, y))}${rest.length ? html`<section class="k-card pov" aria-label=${`${rest.length} more wait for you`}><div class="k-who"><h2>${rest.length} more wait for you</h2><span></span></div><ul class="k-rows">${rest.slice(0, ROWS).map((y) => { const s = y.step && p.steps.find((t) => t.id === y.step.id); return html`<li key=${`${y.kind}${y.id}`}>${s ? html`<span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>` : html`<span>${y.question ?? y.text ?? 'Something of the project'}</span>`}<small>${y.kind === 'yours' ? 'Your turn' : `${nameIn(byId(y.creature) ?? { id: y.creature, name: null })} asks`}</small></li>` })}</ul><div class="k-acts"><button type="button" class="btn sm" onclick=${() => cx.set({ allWaits: true })}>Show all ${l.length}</button></div></section>` : ''}</div>`
+    return html`<div class="pow" role="group" aria-label="Waits for you">${few.map((y) => wants(cx, p, y))}${rest.length ? html`<section class="k-card pov" aria-label=${`${rest.length} more wait for you`}><div class="k-who"><h2>${rest.length} more wait for you</h2><span></span></div><ul class="k-rows">${rest.slice(0, ROWS).map((y) => { const s = y.step && p.steps.find((t) => t.id === y.step.id); return html`<li key=${`${y.kind}${y.id}`}>${s ? html`<span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>` : html`<span>${y.question ?? y.text ?? 'Something of the project'}</span>`}<small>${y.kind === 'yours' ? 'Your turn' : `${nameIn(byId(y.creature) ?? { id: y.creature, name: null })} ${y.kind === 'stuck' ? 'is stuck' : y.kind === 'result' ? 'shows you' : 'asks'}`}</small></li>` })}</ul><div class="k-acts"><button type="button" class="btn sm" onclick=${() => cx.set({ allWaits: true })}>Show all ${l.length}</button></div></section>` : ''}</div>`
   }
   if (x.kind === 'waits') return w.length ? '' : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
   if (x.kind === 'board') {
