@@ -108,7 +108,8 @@ test('an agent has the same three, a job there is for it alone, and what is abou
   await expect(page.locator('#page > .body')).toHaveCount(1)
   await expect(page.getByRole('region', { name: 'Jobs today' })).toContainText('Sort the seeds')
   await expect(page.getByRole('region', { name: 'Projects' })).toContainText('Birds on the balcony')
-  await expect(views(page, 'everything').nth(2)).toHaveText('Without you')
+  await expect(views(page, 'everything').nth(2)).toHaveText('Files')
+  await expect(views(page, 'everything').nth(3)).toHaveText('Without you')
   // addresses of before
   await open(page, '#/talk/waiting')
   await expect(page).toHaveURL(/#\/work$/)
