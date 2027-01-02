@@ -10,6 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { loadConfig } from "../src/config.ts";
+import { noFontFor } from "../src/film-tools.ts";
 import { captionsOf, clockSeconds, lines, srtOf, timelineOf, wordsOf, type Edit, type Media } from "../src/edit-file.ts";
 import { filmTools } from "../src/film-tools.ts";
 import { hasFfmpeg } from "../src/hardware.ts";
@@ -61,6 +62,8 @@ test("a spoken text becomes subtitles: a new one after each sentence, never more
   assert.ok(l.length === 3 && l.every((c, i) => c.text.split("\n").length <= 2 && c.text.split("\n").every((t) => t.length <= 42) && (!l[i + 1] || c.to <= l[i + 1]!.at)), JSON.stringify(l));
   assert.match(srtOf(l, 42).srt, /^1\n00:00:10,000 --> 00:00:10,650\nHello there\.\n\n2\n/);
   assert.deepEqual(wordsOf({ words: [{ text: "Hi", start: 0, end: 0.2, type: "word" }, { text: " ", start: 0.2, end: 0.3, type: "spacing" }] }), [{ text: "Hi", at: 0, to: 0.2 }]);
+  // no word or two are left over at the end of a sentence
+  assert.deepEqual(captionsOf(wordsOf(spoken("Press remind me, and Tide tells you before it is high.")), 24).map((c) => c.text.replace("\n", " ")), ["Press remind me,", "and Tide tells you before it is high."]);
   assert.ok(captionsOf(wordsOf(spoken("これは映画を言葉に合わせて切る道具です。誰も鍵盤の前にいなくても動きます。")), 12).every((c) => c.text.split("\n").length <= 2 && c.text.split("\n").every((t) => t.length <= 12)));
   assert.throws(() => wordsOf({ a: 1 }), /no times of words/);
   assert.equal(lines("one two three four five six", 15), "one two three\nfour five six");
@@ -101,4 +104,11 @@ test("the tool gives one zip that opens, with the files as they were", { skip: h
   assert.match((await use({ ...args, to: "../cut.zip" })).text, /in your home/);
   assert.match((await use({ ...args, picture: [[{ file: "voice.json", at: 0 }]] })).text, /can't stand on a timeline/);
   assert.match((await use({ to: "a.srt" })).text, /give captions or spoken/);
+});
+
+test("letters that no font here has are named, and plain ones are not looked up", () => {
+  const asked: string[] = [];
+  assert.deepEqual(noFontFor("Łódź, Husum\n🎉 日本 日 Привет", (hex) => { asked.push(hex); return hex.length === 3; }), ["🎉", "日", "本"]);
+  assert.equal(asked.includes("142"), false); assert.ok(asked.includes("41f"));
+  assert.deepEqual(noFontFor("日", () => { throw new Error("no fc-list here"); }), []);
 });

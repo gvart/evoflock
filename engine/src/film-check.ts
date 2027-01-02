@@ -171,7 +171,7 @@ export async function checkFilm(file: string, want: Want, signal: AbortSignal = 
     else {
       if (loud !== null && loud > -70) {
         const says = `${s1(loud)} LUFS`;
-        if (loud < QUIET) look.push(`It is quiet: ${says}. About −14 is usual for films and music on the web, −16 for speech. ffmpeg sets it with -af loudnorm=I=-14:TP=-1.5 -ar 48000.`);
+        if (loud < QUIET) look.push(`It is quiet: ${says}. About −14 is usual for films and music on the web, −16 for speech. ffmpeg sets it on the finished film: -i film.mp4 -c:v copy -af loudnorm=I=-14:TP=-1.5 -ar 48000 -movflags +faststart louder.mp4.`);
         else if (loud > LOUD) look.push(`It is very loud: ${says}. About −14 is usual on the web.`);
         else good.push(`the loudness (${says})`);
       }

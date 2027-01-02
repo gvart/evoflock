@@ -1,4 +1,5 @@
 // The tool with which an agent looks at a film or a sound before it hands it over, and the rule that a film is looked at first.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +20,11 @@ const markOf = (file: string): string => { const s = fs.statSync(file); return `
 export function lookedAt(files: string[], home: string, can = hasFfmpeg): void {
   const got = path.join(home, "from-talk") + path.sep, l = files.filter((f) => FILM.test(f) && !f.startsWith(got) && !seen.has(markOf(f)));
   if (l.length && can()) throw new Error(`Nothing was sent. Look at ${l.map((f) => path.relative(home, f)).join(" and ")} with check_film first, as you see a film only as single pictures: give it the size and length that were asked for. Put right what it finds, or say to your person why it is meant so, and send it then`);
+}
+
+/** The letters and signs that no font here can draw. Without fontconfig nothing is known, and nothing said. */
+export function noFontFor(text: string, has = (hex: string) => execFileSync("fc-list", [`:charset=${hex}`, "file"], { timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).length > 0): string[] {
+  try { return [...new Set(text)].filter((c) => c > "\u024f" && !/[\p{Cf}\p{Mn}\p{Z}]/u.test(c)).slice(0, 300).filter((c) => !has(c.codePointAt(0)!.toString(16))); } catch { return []; }
 }
 
 export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): void {
@@ -62,7 +68,7 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
       picture: z.array(z.array(piece).min(1).max(1000)).max(20).optional().describe("tracks with pictures, the lowest first; one above covers those below it"),
       sound: z.array(z.array(piece).min(1).max(1000)).max(20).optional().describe("tracks with sound, such as voice, music, effects. The sound of a film stands here too, or it is not heard"),
       captions: z.array(z.object({ at, to: at, text: z.string().min(1).max(500) })).max(5000).optional().describe("subtitles in your own words, in seconds of the film"),
-      spoken: z.array(z.object({ file: z.string().min(1).describe("the JSON you saved from ElevenLabs, with alignment or words"), at: at.optional().describe("the second of the film where that sound begins; 0 when left out") })).max(200).optional().describe("subtitles from what is spoken, cut into lines for you"),
+      spoken: z.array(z.object({ file: z.string().min(1).describe("the JSON you saved from ElevenLabs, with alignment or words, or your own as {\"words\": [{\"text\", \"start\", \"end\"}]}. Where words have to meet what the picture shows, have each sentence spoken into a file of its own"), at: at.optional().describe("the second of the film where that sound begins; 0 when left out") })).max(200).optional().describe("subtitles from what is spoken, cut into lines for you"),
       marks: z.array(z.object({ at, text: z.string().min(1).max(200) })).max(500).optional().describe("places in the timeline with a word for the one who cuts, such as: zoom in here"),
     },
   }, async (a: any): Promise<CallToolResult> => {
@@ -82,9 +88,11 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
       if (!zipped) {
         if (!captions.length) throw new Error("give captions or spoken");
         if (e.picture.length || e.sound.length || e.marks.length) throw new Error("a timeline needs a file that ends with .zip");
+        const lost = drawn ? noFontFor(captions.map((c) => c.text).join("")) : [];
         const s = drawn ? assOf(captions, line, a.width, a.height) : srtOf(captions, line);
         fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, "ass" in s ? s.ass : s.srt);
-        return say([`${a.to} has ${captions.length} subtitles.${drawn ? ` Lay them into the film last, after zooms and cuts, in the folder they are in: ffmpeg -i film.mp4 -vf "ass=${path.basename(to)}" -c:a copy out.mp4` : ""}`, ...s.notes]);
+        return say([`${a.to} has ${captions.length} subtitles.${drawn ? ` Lay them into the film last, after zooms and cuts, in the folder they are in: ffmpeg -i film.mp4 -vf "ass=${path.basename(to)}" -c:a copy out.mp4` : ""}`, ...s.notes,
+          ...(lost.length ? [`No font here has ${lost.slice(0, 12).join(" ")}${lost.length > 12 ? " and others" : ""}: boxes would stand in the film instead. Leave them out${lost.some((c) => /\p{L}/u.test(c)) ? ", or put a font that has them into ~/.local/share/fonts first" : ""}.`] : [])]);
       }
       if (!e.picture.length && !e.sound.length) throw new Error("give at least one track, in picture or sound");
       if (!(RATES as readonly number[]).includes(a.fps)) throw new Error(`give fps, one of ${RATES.join(", ")}`);
