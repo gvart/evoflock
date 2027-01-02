@@ -73,6 +73,7 @@ type Measuring = Seen & { doing: 'own' | 'alone' | 'practice' }
 type Base = { id: string; at: number; state: State; /** why it stopped */ why?: string; model: string; judge: string; /** dollars */ spent: number; /** the most it may spend; null: as much as the lab has */ most: number | null
   /** how long the calls of each sort took, one by one, as [calls, ms]: by it the next one is told how long it takes */ pace?: Record<string, [number, number]>
   /** what measures a draft: how many questions it asked so far */ calls?: number
+  /** Evoflock ended in the middle of it: how often in a row with nothing done in between, and how many calls it had made then */ cut?: { n: number; calls: number }
   step: { done: number; total: number; say: string }; /** the creatures whose thoughts are in it */ of: number[] }
 export type Run = Base & (
   | { kind: 'test'; tests: Named[]; who: Taker[]; cells: (Cell | null)[][] }
@@ -166,6 +167,8 @@ const GONE = 'the one who practised does not live here any more'
 const NO_ANSWER = 'It gave no answer.', MISSED = 'The copy did not wake for it, so it counts for nothing.'
 /** One that is planned waits for money, or for another to end, so long; and so late it may begin when the app was off. */
 const LATE = 12 * 3_600_000, WEEK = 7 * 86_400_000, AHEAD = 30 * 86_400_000, MAX_PLANNED = 50
+/** One that Evoflock's own end stopped goes on after so long, unless that happened so often in a row with nothing done. */
+const CUT = 'Evoflock was started anew in the middle of it.', CUT_WAIT = 60_000, CUTS = 3
 /** It cannot begin now, but maybe a little later. */
 class NotYet extends Refused {}
 class Halt extends Refused { constructor(why: string) { super(409, why) } }
@@ -197,6 +200,8 @@ export function makeTrials(file: string, o: TrialHost) {
   const bench = o.bench ? makeBench(db, o.bench) : null
   const all = () => (db.prepare('SELECT data FROM runs ORDER BY at DESC, rowid DESC').all() as { data: string }[]).map((r) => live.get((JSON.parse(r.data) as Run).id)?.run ?? JSON.parse(r.data) as Run)
   const live = new Map<string, Job>()
+  /** those that Evoflock's own end stopped, and since when: each goes on by itself, as its person never stopped it */
+  const cuts = new Map<string, number>()
   /** those that begin by themselves, and when */
   const plans = new Map<string, number>()
   /** what is just going on is not written down: after a restart it would be a lie */
@@ -212,9 +217,13 @@ export function makeTrials(file: string, o: TrialHost) {
     if (!r) throw new Refused(404, 'its genes are not kept any more')
     return JSON.parse(r.genes) as Genes
   }
-  const drop = (id: string) => { plans.delete(id); const j = live.get(id); if (j) { j.dead = true; j.stop.abort(); /* its calls still come to an end, but nobody can read it from now on */ live.delete(id) } db.prepare('DELETE FROM minds WHERE run = ?').run(id); db.prepare('DELETE FROM runs WHERE id = ?').run(id) }
+  const drop = (id: string) => { plans.delete(id); cuts.delete(id); const j = live.get(id); if (j) { j.dead = true; j.stop.abort(); /* its calls still come to an end, but nobody can read it from now on */ live.delete(id) } db.prepare('DELETE FROM minds WHERE run = ?').run(id); db.prepare('DELETE FROM runs WHERE id = ?').run(id) }
   for (const r of all()) if (r.state === 'planned') write(r)
-  else if (r.state === 'running') write({ ...r, state: 'stopped', why: 'Evoflock was started anew in the middle of it.' })
+  else if (r.state === 'running') {
+    const calls = Object.values(r.pace ?? {}).reduce((n, x) => n + x[0], 0), cut = { n: r.cut?.calls === calls ? r.cut.n + 1 : 1, calls }, goes = cut.n <= CUTS && !forDraft(r)
+    write({ ...r, state: 'stopped', why: goes ? `${CUT} It goes on by itself in a moment.` : CUT, cut })
+    if (goes) cuts.set(r.id, o.clock())
+  }
 
   function run(id: unknown): Run {
     const j = typeof id === 'string' ? live.get(id) : undefined, r = j ? undefined : typeof id === 'string' && ID.test(id) ? db.prepare('SELECT data FROM runs WHERE id = ?').get(id) as { data: string } | undefined : undefined
@@ -505,7 +514,7 @@ export function makeTrials(file: string, o: TrialHost) {
 
   /** Lets a run go on by itself; whoever asks sees in it how far it is. */
   function go(r: Run, fn: (j: Job) => Promise<void>): void {
-    r.state = 'running'; delete r.why
+    r.state = 'running'; delete r.why; cuts.delete(r.id)
     const j: Job = { run: r, stop: new AbortController(), dead: false, held: 0, open: new Set(), tokens: new Map() }
     live.set(r.id, j)
     save(j)
@@ -1238,6 +1247,18 @@ export function makeTrials(file: string, o: TrialHost) {
           else if (r.why !== err.message) { r.why = err.message; write(r) }
         }
       }
+      // not at once: what it needs is only just starting too
+      for (const [id, since] of [...cuts]) {
+        if (o.clock() - since < CUT_WAIT) continue
+        const why = (w: string) => { const r = cuts.has(id) ? run(id) : null; if (r?.state === 'stopped' && r.why !== w) write({ ...r, why: w }) }
+        try { await more(run(id), { start: true }) } catch (err) {
+          if (!(err instanceof Refused)) console.error('what a restart stopped in the lab does not go on:', (err as Error).message)
+          // without money now it waits for more; else its person looks at it
+          if (err instanceof NotYet && o.clock() - since < LATE) { why(err.message); continue }
+          why(CUT)
+          cuts.delete(id)
+        }
+      }
     } finally { ticking = false }
   }
   const only = (c: Record<string, unknown>, keys: string[]) => { const x = Object.keys(c).filter((k) => k !== 'do' && !keys.includes(k)); if (x.length) throw new Refused(400, `unexpected fields: ${x.join(', ')}`) }
@@ -1256,7 +1277,7 @@ export function makeTrials(file: string, o: TrialHost) {
     }
   }
   /** What measures a draft that is trained: it stands with that draft (trainings.ts), not among what the person began. */
-  const forDraft = (r: Run) => r.kind === 'measure' || (r.kind === 'write' && r.exam === true) || r.kind === 'briefs' || r.kind === 'make'
+  function forDraft(r: Run): boolean { return r.kind === 'measure' || (r.kind === 'write' && r.exam === true) || r.kind === 'briefs' || r.kind === 'make' }
   const list = (): Result => ({ ok: true, trial: { runs: all().filter((r) => !forDraft(r)).map((r) => ({ id: r.id, kind: r.kind, at: r.at, state: r.state, ...(r.why ? { why: r.why } : {}), ...(r.state === 'planned' ? { when: plans.get(r.id)! } : {}), ...titleOf(r), ...(waits(r) ? { waits: true as const } : {}), ...('thrown' in r && r.thrown !== undefined ? { thrown: r.thrown } : {}), ...('kept' in r && r.kept ? { kept: r.kept } : {}), ...(r.kind === 'train' && r.apart ? { apart: true as const } : {}), ...(r.kind === 'train' || r.kind === 'bench' ? { takers: r.who.map((w) => w.key) } : {}), spent: r.spent, step: r.step })),
     benches: [...BENCHES.map((b) => ({ ...b, tasks: benchTasks(b.id, '00000000').reduce((n, x) => n + x.tasks.length, 0) })), ...packs().filter((k) => !k.hidden).map((k) => ({ ...benchOf(k.pack), tasks: asksOf(k.pack), pack: k.sum, category: k.pack.category, ...(k.pack.by ? { by: k.pack.by } : {}), ...(briefsOf(k.pack) ? { briefs: briefsOf(k.pack) } : {}), ...(k.official ? { official: true as const } : {}), at: k.at }))],
     tests: [...TESTS.map((t) => ({ t, own: false })), ...own().filter((t) => !t.exam).map((t) => ({ t, own: true }))].map(({ t, own }) => ({ id: t.id, name: t.name, about: t.about, own, tasks: t.tasks.length, more: t.more.length, ...(isWork(t) ? { work: true as const } : {}), ...(t.jobs ? { jobs: true as const } : {}) })) } })
@@ -1282,7 +1303,7 @@ export function makeTrials(file: string, o: TrialHost) {
           case 'trial-get': return { ok: true, trial: { run: view(run(c.id), c.child === undefined ? undefined : child(c.id, c.child).kid.n) } }
           case 'trial-more': return await more(run(c.id), c)
           case 'trial-try': return await tryOut(run(c.id), c)
-          case 'trial-stop': { const r = run(c.id), j = live.get(r.id); j?.stop.abort(); if (r.state === 'planned') callOff(r, 'You called it off.'); return { ok: true, trial: { run: view(r) } } }
+          case 'trial-stop': { const r = run(c.id), j = live.get(r.id); j?.stop.abort(); if (cuts.delete(r.id)) { r.why = 'You stopped it.'; write(r) } if (r.state === 'planned') callOff(r, 'You called it off.'); return { ok: true, trial: { run: view(r) } } }
           case 'trial-drop': drop(run(c.id).id); return { ok: true }
           case 'trial-set': {
             const r = run(c.id), { off } = c

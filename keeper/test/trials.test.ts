@@ -407,12 +407,39 @@ test('it can be stopped, and one that ran when the helper ended goes on from the
   // another helper opens the same file, as after a restart
   const second = makeTrials(join(w.roots.keeperData, 'trials.db'), { keeperData: w.roots.keeperData, clock: () => T, gone: new Set(), ids: () => [], envFor: () => null, inTurn: (_, fn) => fn(), side: () => { throw new Error('no') } } as TrialHost)
   const seen = (await second.handle({ do: 'trial-get', id })).trial!.run!
-  assert.deepEqual([seen.state, seen.why], ['stopped', 'Evoflock was started anew in the middle of it.'])
+  assert.deepEqual([seen.state, seen.why], ['stopped', 'Evoflock was started anew in the middle of it. It goes on by itself in a moment.'])
   await w.ok({ do: 'trial-stop', id })
   assert.deepEqual([(await w.end(id)).why], ['You stopped it.'])
   assert.deepEqual(readModels(w.models).length, 1)
   w.at.hang = 0
   assert.equal((await w.did({ do: 'trial-more', id })).cells[0][0].points, 0)
+}))
+
+test('what a restart stopped goes on by itself after a minute, but not when it never gets further', (t) => quietly(async () => {
+  const w = await lab(t), c = w.start('test', { who: [{ creature: 1 }, { creature: w.other }], tests: [w.colors] }), file = join(w.roots.keeperData, 'trials.db')
+  w.at.hang = 30
+  const { id } = (await w.ok({ ...c, start: true })).trial!.run!
+  for (let i = 0; i < 500 && w.asked() < 12; i++) await new Promise((x) => setTimeout(x, 5))
+  await w.ok({ do: 'trial-stop', id }); await w.end(id); w.at.hang = 0
+  /** the house as it stood when the power went, and a new one over it */
+  const cut = () => { const db = new DatabaseSync(file), r = JSON.parse((db.prepare('SELECT data FROM runs WHERE id = ?').get(id) as { data: string }).data); delete r.why; db.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify({ ...r, state: 'running' }), id); db.close(); return w.again() }
+  type S = ReturnType<typeof w.again>
+  const look = async (s: S) => (await s.handle({ do: 'trial-get', id })).trial!.run! as any
+  for (const n of [1, 2, 3]) assert.match((await look(cut())).why, /goes on by itself/, `restart ${n}`)
+  const fourth = cut()
+  assert.equal((await look(fourth)).why, 'Evoflock was started anew in the middle of it.')
+  w.l.now.t += 120_000; await fourth.stepTrials(); assert.equal((await look(fourth)).state, 'stopped')
+  // whoever starts it by hand and is cut off further on is helped again
+  const db = new DatabaseSync(file); const r = JSON.parse((db.prepare('SELECT data FROM runs WHERE id = ?').get(id) as { data: string }).data); db.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify({ ...r, cut: { n: 4, calls: 0 } }), id); db.close()
+  const s = cut(), asked = w.asked()
+  await s.stepTrials(); assert.deepEqual([(await look(s)).state, w.asked()], ['stopped', asked], 'not at once')
+  w.l.now.t += 61_000; await s.stepTrials()
+  for (let i = 0; i < 500 && (await look(s)).state === 'running'; i++) await new Promise((x) => setTimeout(x, 10))
+  const over = await look(s)
+  assert.deepEqual([over.state, over.why, over.cells.flat().length], ['done', undefined, 2]); assert.ok(over.cells.flat().every(Boolean))
+  // one that its person stops before that minute is over stays stopped
+  const last = cut(); await last.handle({ do: 'trial-stop', id }); w.l.now.t += 61_000; await last.stepTrials()
+  assert.deepEqual([(await look(last)).state, (await look(last)).why], ['stopped', 'You stopped it.'])
 }))
 
 test('a model that talks of something else is asked once more, then it says why it failed', (t) => quietly(async () => {
