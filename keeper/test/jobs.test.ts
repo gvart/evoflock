@@ -203,6 +203,50 @@ test('one that cannot do it, one that does nothing for a day, and one that dies:
   assert.deepEqual([jobs.get(a.id).state, jobs.get(b.id).state], ['given', 'working'], 'one at a time')
 })
 
+test('one that repeats goes on by itself after a time that could not be done, and says how many times were left out', () => {
+  const { jobs, act, now } = world(), seven = Date.UTC(2026, 11, 25, 6, 30)
+  const j = jobs.give({ text: 'Look at the prices', who: 2, repeat: { days: EVERY.days, time: '07:30' } })
+  now.t = seven; jobs.settle(); act(2, 'cannot', { text: 'The shop does not answer' })
+  assert.deepEqual(jobs.waiting().map((w) => w.kind), ['cannot'])
+  now.t += DAY; jobs.settle()
+  assert.deepEqual([jobs.get(j.id).state, jobs.get(j.id).runs, jobs.waiting().length], ['given', 2, 0])
+  act(2, 'ask', { text: 'Which shop?' })
+  for (const left of [1, 2]) { now.t += DAY; jobs.settle(); assert.deepEqual([jobs.get(j.id).left, jobs.get(j.id).runs], [left, 2]) }
+  jobs.answer(j.id, { text: 'The blue one' }); act(2, 'hand_in', { text: 'ok' })
+  now.t += DAY; jobs.settle()
+  assert.deepEqual([jobs.get(j.id).left, jobs.get(j.id).runs], [undefined, 3])
+})
+
+test('a clock that was wrong for a moment: times come as before, none twice and none only in years', () => {
+  const { jobs, act, now } = world(), seven = Date.UTC(2026, 11, 25, 6, 30)
+  const j = jobs.give({ text: 'daily', who: 2, repeat: { days: EVERY.days, time: '07:30' } })
+  now.t = seven + 5000; jobs.settle(); act(2, 'hand_in', { text: 'one' })
+  // set back by a little
+  now.t = seven - 5000; jobs.settle(); now.t = seven + 1000; jobs.settle()
+  assert.deepEqual([jobs.get(j.id).runs, jobs.get(j.id).nextAt], [1, seven + DAY])
+  // three years ahead, and right again
+  now.t = seven + 1100 * DAY; jobs.settle(); act(2, 'hand_in', { text: 'two' })
+  assert.ok(jobs.get(j.id).nextAt! > seven + 1000 * DAY)
+  now.t = seven + 2 * HOUR; jobs.settle()
+  assert.equal(jobs.get(j.id).nextAt, seven + DAY)
+})
+
+test('one that cannot begin, or cannot be told, keeps no other waiting', () => {
+  const { jobs, chat, news, now } = world()
+  const a = jobs.give({ text: 'a', who: 1, when: T0 + HOUR }), b = jobs.give({ text: 'b', who: 2, when: T0 + HOUR }), c = jobs.give({ text: 'c', who: 3, when: T0 + HOUR })
+  const tell = chat.tellJob.bind(chat), err = console.error, people = (jobs as any).number.bind(jobs)
+  console.error = () => {}
+  try {
+    chat.tellJob = (to, d) => { if (to.creature === 2) throw new Error('no'); tell(to, d) }
+    ;(jobs as any).number = (l: Life) => { if (l.creature === 1) throw new Error('no'); return people(l) }
+    now.t += HOUR; jobs.settle()
+    assert.deepEqual([jobs.get(a.id).state, jobs.get(b.id).state, jobs.get(c.id).state, news(3)], ['later', 'given', 'given', [['job', 1, true]]])
+    chat.tellJob = tell; (jobs as any).number = people
+    jobs.settle(); jobs.settle()
+    assert.deepEqual([jobs.get(a.id).state, news(1), news(2), news(3)], ['given', [['job', 1, true]], [['job', 1, true]], []])
+  } finally { console.error = err }
+})
+
 test('a repeating job of one that died waits for somebody else, and does not pile up', () => {
   const { jobs, who, now } = world()
   const j = jobs.give({ text: 'daily', who: 2, repeat: { days: EVERY.days, time: '07:30' } })

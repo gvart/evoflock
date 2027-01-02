@@ -180,6 +180,7 @@ export function jobRoutes(c: JobContext) {
       const f = v.who === FIT ? fit(v.text, await c.tests()) : null
       return logged('started', null, () => jobs().give({ text: v.text, who: f ? f.id : v.who, ...(v.files.length ? { files: v.files.map((x) => x.id) } : {}) }, f?.why.text ?? null, came)) as JobView
     },
+    begunBy: (start: number, key: string): number | null => jobs().begunBy(start, key),
     get: (id: number): JobView => jobs().get(id),
     list: (): JobView[] => jobs().list(),
     olderLike: (like: string[], most: number): JobView[] => jobs().olderLike(like, most),

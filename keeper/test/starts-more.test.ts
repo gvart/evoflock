@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { workIn } from './fixtures/work.ts'
+import { githubNews } from '../src/github-news.ts'
 import { placeOf, visit } from '../src/site-visit.ts'
 
 let house: Demo, work: ReturnType<typeof workIn>, cookie = '', hub = '', net = true, site = 200, sent = 0, connection = ''
@@ -114,11 +115,16 @@ test('a failed build starts one job for a commit, one at a time for a branch, an
   // the next commit fails while somebody is at it
   gh.runs.push(run(7, 'ccc', later)); await hubLooks('/actions/runs?')
   assert.equal((await jobsOf(s.id)).length, 1)
+  // that one is over and the branch still fails: it is not forgotten
   await over(j.id)
+  await over((await some(s.id, 2))[1].id)
+  // what went through since is nobody's work any more
+  const mend = { conclusion: 'success', ...later }
+  gh.runs.push(run(20, 'fff', later), run(21, 'ggg', mend)); await hubLooks('/actions/runs?')
   // a build that began long ago and fails only now counts; what had failed before does not
-  gh.runs.unshift(run(0, 'old', { updated_at: '2026-12-29T09:00:00Z' })); gh.runs.push(run(8, 'ddd', later))
-  await some(s.id, 2); await hubLooks('/actions/runs?')
-  assert.deepEqual((await jobsOf(s.id)).map((x) => /Commit: (\w+)/.exec(x.came.text)![1]), ['bbb', 'ddd'])
+  gh.runs.unshift(run(0, 'old', { updated_at: '2026-12-29T09:00:00Z' })); gh.runs.push(run(30, 'ddd', later))
+  await some(s.id, 3); await hubLooks('/actions/runs?')
+  assert.deepEqual((await jobsOf(s.id)).map((x) => /Commit: (\w+)/.exec(x.came.text)![1]), ['bbb', 'ccc', 'ddd'])
   assert.equal((await api('PATCH', `/starts/${s.id}`, { branch: 'a b' })).status, 400)
   // a key that may not see builds is told
   gh.status = 403
@@ -187,4 +193,14 @@ test('where a website may stand: at home when it was typed so, never this comput
   assert.equal((await visit(`${base}/moved`, { self: true })).why, 'it sends on in circles')
   assert.equal((await visit(`${base}/slow`, { self: true, ms: 200 })).why, 'no answer in time')
   assert.equal((await visit('http://127.0.0.1:1', { self: true })).why, 'nothing listens there')
+})
+
+test('more new issues than one page of GitHub holds: none is passed over', async () => {
+  const all = Array.from({ length: 130 }, (_, i) => ({ number: 130 - i, title: `T${130 - i}`, state: 'open', created_at: '2026-12-24T10:00:00Z', user: { login: 'vera' }, author_association: 'OWNER' })), pages: number[] = []
+  const read = async (path: string) => { const q = new URL(path, 'http://x').searchParams, n = Number(q.get('per_page')), p = Number(q.get('page')); pages.push(p); return all.slice((p - 1) * n, p * n) }
+  const { news, upTo } = await githubNews(read, { project: 'a/b', what: 'issues', after: 10 })
+  assert.deepEqual([news[0]!.n <= 11, news.at(-1)!.n, upTo, new Set(news.map((n) => n.n)).size, pages], [true, 130, 130, news.length, [1, 2, 3]])
+  pages.length = 0
+  await githubNews(read, { project: 'a/b', what: 'issues', after: 128 }); await githubNews(read, { project: 'a/b', what: 'issues' })
+  assert.deepEqual(pages, [1, 1])
 })

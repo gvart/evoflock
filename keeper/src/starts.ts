@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { No, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import type { NewMail } from './connection-mail.ts'
 import type { ConnectionAnswer, ConnectionCommand } from './connections.ts'
-import { PROJECT, type NewsAsk } from './github-news.ts'
+import { PROJECT, type NewsAsk, type NewsItem } from './github-news.ts'
 import type { Result } from './helper.ts'
 import type { Came, JobView } from './jobs.ts'
 import { HIDDEN, isObj, line, only, text } from './projects.ts'
@@ -34,7 +34,7 @@ export type StartView = {
 }
 export type StartsOptions = {
   db: string; now(): number; chat(): Chat; people: People
-  jobs: { check(text: string, who: unknown, namesOk: unknown): Life | null; begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView>; get(id: number): JobView }
+  jobs: { check(text: string, who: unknown, namesOk: unknown): Life | null; begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView>; begunBy(start: number, key: string): number | null; get(id: number): JobView }
   /** the helper, which has the connections */ send(c: ConnectionCommand): Promise<Result>
   /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean }
   /** the folder whose files can start something; without it none can */ watch?: string
@@ -49,7 +49,7 @@ type SiteMark = { inside: boolean; at: number; fails: number; back: number; sinc
 type BuildMark = { since: number; seen: string[] }
 type Marks = Record<string, string>
 /** Something that happened. `key`: the same one is not taken twice. */
-type Event = { key: string | null; title: string; text: string; link: string | null; files: FileRef[] }
+type Event = { key: string | null; /** what it was, where it may happen again just so: only for a job whose beginning was cut off */ mark?: string; title: string; text: string; link: string | null; files: FileRef[] }
 
 /** `alone`: this home was not on the internet when it was asked */
 type Visited = Visit & { url: string; alone?: true }
@@ -61,6 +61,8 @@ const MAX_FROM = 50, FROM = /^([^\s@<>,;"]{1,64}@)?[^\s@<>,;"]+\.[^\s@<>,;"]+$/
 /** How long a mail that was read is kept for the next try, and how often one is tried that cannot be read. */
 const HOLD = 3_600_000, TRIES = 3
 const MAX_AT_ONCE = 20, MAX_NAMES = 2000, MAX_TITLE = 200
+/** How the words begin that say that it is enough for a day. */
+const FULL = 'it began '
 /** 0 in `who` stands for whoever fits best. */
 const ANY = 0
 const SCHEMA = `
@@ -136,12 +138,15 @@ export class Starts {
 
   // ---- for the page
   private gone(r: Row): boolean { return r.who !== ANY && this.o.people.life(r.who)?.id !== r.life }
-  private today(r: Row): number { return this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE start = ? AND at > ?', r.id, this.o.now() - DAY)!.n }
+  /** What a clock that was ahead wrote does not count until then. */
+  private today(r: Row): number { const t = this.o.now(); return this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE start = ? AND at > ? AND at < ?', r.id, t - DAY, t + DAY)!.n }
   private view(r: Row): StartView {
     const { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null
-    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble: r.is_on ? r.trouble : null,
+    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble: r.is_on && !(r.trouble && this.passed(r)) ? r.trouble : null,
       last: this.all<{ at: number; title: string; job: number }>('SELECT at, title, job FROM events WHERE start = ? ORDER BY id DESC LIMIT ?', r.id, LAST).map((e) => ({ ...e })) }
   }
+  /** Calls are refused and not looked at again, so what kept one out is over as soon as the next would get in. */
+  private passed(r: Row): boolean { return r.kind === 'call' && r.trouble!.startsWith(FULL) && this.today(r) < r.most }
   list(): StartView[] { return this.all<Row>('SELECT * FROM starts ORDER BY id DESC').map((r) => this.view(r)) }
   /** The folders that can be chosen; null when no folder is watched on this computer. */
   folders(): string[] | null {
@@ -253,9 +258,15 @@ export class Starts {
   private async happened(r: Row, e: Event): Promise<{ job: number; again: boolean }> {
     const had = e.key === null ? undefined : this.one<{ job: number }>('SELECT job FROM events WHERE start = ? AND key = ?', r.id, e.key)
     if (had) return { job: had.job, again: true }
+    const title = oneLine(e.title, MAX_TITLE), mark = e.key ?? e.mark
+    // the job began, and this home fell over before that was noted here
+    const begun = mark === undefined ? null : this.o.jobs.begunBy(r.id, mark)
+    if (begun !== null && !this.one('SELECT 1 AS y FROM events WHERE start = ? AND job = ?', r.id, begun)) {
+      this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, ?)', r.id, e.key, this.o.now(), title, begun)
+      return { job: begun, again: true }
+    }
     if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
     this.room(r)
-    const title = oneLine(e.title, MAX_TITLE)
     const { project } = JSON.parse(r.opts) as Opts
     if (project !== undefined) {
       // a team sees to it: whoever is in charge gets it as a step, and shares it out. It counts as job 0
@@ -264,12 +275,12 @@ export class Starts {
       this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, 0)', r.id, e.key, this.o.now(), title)
       return { job: 0, again: false }
     }
-    const job = await this.o.jobs.begin({ text: r.text, who: r.who === ANY ? 'fit' : r.who, files: e.files }, { start: r.id, name: r.name, title, text: clean(e.text), link: e.link })
+    const job = await this.o.jobs.begin({ text: r.text, who: r.who === ANY ? 'fit' : r.who, files: e.files }, { start: r.id, name: r.name, title, text: clean(e.text), link: e.link, ...(mark === undefined ? {} : { key: mark }) })
     this.run('INSERT INTO events (start, key, at, title, job) VALUES (?, ?, ?, ?, ?)', r.id, e.key, this.o.now(), title, job.id)
     this.run('DELETE FROM events WHERE start = ? AND id <= (SELECT id FROM events WHERE start = ? ORDER BY id DESC LIMIT 1 OFFSET ?)', r.id, r.id, KEEP_EVENTS)
     return { job: job.id, again: false }
   }
-  private room(r: Row): void { if (this.today(r) >= r.most) throw new No(`it began ${r.most} ${r.most === 1 ? 'job' : 'jobs'} in the last 24 hours, which is the most you allowed`, 429) }
+  private room(r: Row): void { if (this.today(r) >= r.most) throw new No(`${FULL}${r.most} ${r.most === 1 ? 'job' : 'jobs'} in the last 24 hours, which is the most you allowed`, 429) }
 
   // ---- a program
   /** The start whose key this is. Whether there is one of this number is not told. */
@@ -285,7 +296,9 @@ export class Starts {
       const r = this.keyed(id, key)
       if (!r.is_on) throw new No('this is switched off', 409)
       if (e.text.length > MAX_CAME) throw new No(`the text may have ${MAX_CAME} characters`, 413)
-      return this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] })
+      // the program is told, but may not say it to anybody: so it stands here too
+      const say = (trouble: string | null) => { if (trouble !== r.trouble) this.run('UPDATE starts SET trouble = ? WHERE id = ?', trouble, r.id) }
+      try { const x = await this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] }); say(null); return x } catch (err) { say(err instanceof No ? err.message : 'it failed; the log has the details'); throw err }
     })
   }
   /** What came of a job that this program began. */
@@ -300,7 +313,7 @@ export class Starts {
   // ---- looked at again and again
   /** One look at everything that has to be looked at. */
   async look(): Promise<void> {
-    const ask = this.o.now() - this.asked >= (this.o.askEvery ?? ASK_EVERY)
+    const ask = Math.abs(this.o.now() - this.asked) >= (this.o.askEvery ?? ASK_EVERY)
     if (ask) this.asked = this.o.now()
     const rows = this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id"), sites = ask ? await this.visits(rows.filter((r) => r.kind === 'site')) : new Map<number, Visited>()
     for (const { id } of rows) await this.turn(async () => {
@@ -351,10 +364,15 @@ export class Starts {
   /** One job for a commit, and one at a time for a branch: whoever repairs it pushes, and that may fail again. */
   private async lookBuilds(r: Row): Promise<void> {
     const o = JSON.parse(r.opts) as Opts, mark = JSON.parse(r.mark) as BuildMark
-    for (const n of (await this.news(o, 'builds')).news) {
-      const id = `${n.n}.${n.attempt}`, branch = `${o.repo} ${n.branch}@`
-      if (n.at < mark.since || mark.seen.includes(id)) continue
-      if (n.belongs && !this.atIt(r, branch)) {
+    const open = (await this.news(o, 'builds')).news.filter((n) => n.at >= mark.since && !mark.seen.includes(`${n.n}.${n.attempt}`)), of = (n: NewsItem) => `${o.repo} ${n.branch}@`
+    // of several on one branch only the newest commit counts, and none that went through since
+    const counts = new Map<string, NewsItem>()
+    for (const n of open) if (n.belongs && !n.mended && counts.get(of(n))?.commit !== n.commit) counts.set(of(n), n)
+    for (const n of open) {
+      const id = `${n.n}.${n.attempt}`, branch = of(n)
+      if (counts.get(branch) === n) {
+        // what fails while somebody is at it waits until that is over: the repair may have failed
+        if (this.atIt(r, branch)) continue
         if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
         this.room(r)
         // which parts of it failed helps, and is no reason to wait
@@ -454,14 +472,19 @@ export class Starts {
     if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
     // before anything is copied
     this.room(r)
+    const sign = hash(JSON.stringify(fresh.map((n) => [n, now[n]]))), held = this.held.get(r.id), kept = held?.id === sign && this.o.now() - held.at < HOLD ? held.event : null
     const files: FileRef[] = [], lines: string[] = []
-    for (const n of fresh) {
+    for (const n of kept ? [] : fresh) {
       const f = await this.bring(join(at, n), n)
       if (typeof f !== 'string') files.push(f)
       lines.push(`${has(had, n) === undefined ? 'New' : 'Changed'}: ${oneLine(n, 200)}${typeof f === 'string' ? ` (${f})` : ''}`)
     }
     const folder = (JSON.parse(r.opts) as Opts).folder
-    await this.happened(r, { key: null, title: fresh.length === 1 ? lines[0]! : `${fresh.length} new or changed files${folder ? ` in ${folder}` : ''}`, text: lines.join('\n'), link: null, files })
+    const event = kept ?? { key: null, mark: sign, title: fresh.length === 1 ? lines[0]! : `${fresh.length} new or changed files${folder ? ` in ${folder}` : ''}`, text: lines.join('\n'), link: null, files }
+    // while it cannot be given, such as to one with too much to do, the files are not copied again at each look
+    if (!kept) this.held.set(r.id, { id: sign, at: this.o.now(), event })
+    await this.happened(r, event)
+    this.held.delete(r.id)
     for (const n of fresh) mark[n] = now[n]!
     keep()
   }
