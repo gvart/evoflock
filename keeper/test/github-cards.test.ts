@@ -92,7 +92,7 @@ test('every path the GitHub extension reads is let through, and nothing outside 
 
 test('Home’s tile counts what waits at GitHub, and says so when GitHub does not answer', async (t) => {
   const tile = async (x: Awaited<ReturnType<typeof world>>) => tileOf((await x.send({ do: 'connection-tiles' })).connect!.tiles![0], { now: Date.now() }).answer
-  assert.equal(await tile((await here(t)).x), '1 wait for you')
+  assert.equal(await tile((await here(t)).x), '1 waits for you')
   const { hub, x } = await here(t)
   hub.g.good.clear(); hub.g.away = true
   assert.equal(await tile(x), 'GitHub did not answer')

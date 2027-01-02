@@ -35,7 +35,7 @@ test('a tile says the answer in one sentence, with one line under it, and never 
   const silent = tileOf(of('github', { name: 'Wait for you', show: 'list', empty: 'Nothing waits for your review' }, [], { old: true }), { now: NOW })
   assert.deepEqual([silent.answer, text(html`${silent.whose.right}`)], ['Github did not answer', ''])
   const old = tileOf(of('github', { name: 'Wait for you', show: 'list' }, [{ title: 'a' }], { old: true }), { now: NOW })
-  assert.match(text(html`${old.whose.right}`), /As it was/); assert.equal(old.label, 'Github: 1 wait for you'); assert.equal(old.to, '#/connections')
+  assert.match(text(html`${old.whose.right}`), /As it was/); assert.equal(old.label, 'Github: 1 waits for you'); assert.equal(old.to, '#/connections')
 })
 
 test('Home asks for the tiles once a minute, shows what it has meanwhile, and draws again only when they changed', async () => {
@@ -58,4 +58,24 @@ test('before a connection is removed, the question says what leaves the app with
   assert.equal(goesToo({ adds: { name: 'GitHub', cards: true, tile: 'Wait for you', leave: null } }), 'Its links in chats are plain links again, and the tile “Wait for you” leaves Home. What it showed is deleted here. ')
   assert.equal(goesToo({ adds: { name: 'Buffer', cards: false, tile: 'Posts this week', leave: null } }), 'The tile “Posts this week” leaves Home. What it showed is deleted here. ')
   assert.equal(goesToo({}), '')
+})
+
+test('a list of one is worded as one', () => {
+  assert.equal(tile(of('github', { name: 'Wait for you', show: 'list' }, [{ title: 'fix: summer time' }]))![0], '1 waits for you')
+  assert.equal(tile(of('vercel', { name: 'Sites', show: 'list' }, [{ title: 'tide-clock' }]))![0], '1 site')
+  assert.equal(tile(of('notion', { name: 'Recent pages', show: 'list' }, [{ title: 'Plan' }]))![0], '1 recent page')
+  assert.equal(tile(of('vercel', { name: 'Sites', show: 'list' }, [{ title: 'a' }], { more: true }))![0], '1 or more sites')
+})
+
+test('a tile of a service that gave nothing says why and what to do, and leads to the connection when the person is needed', () => {
+  const gh = (more: object, items: object[] = [{ title: 'fix: summer time' }]) => tileOf(of('github', { name: 'Wait for you', show: 'list' }, items, { old: true, ...more }), { now: NOW })
+  // its sign-in ended: that is said even though older items stand there, and the tile opens the connection
+  const ended = gh({ why: 'ended' })
+  assert.deepEqual([ended.answer, ended.line, ended.to, ended.needs, text(html`${ended.whose.right}`)], ['Sign in to Github again', 'Its sign-in has ended. Open it to sign in', '#/connections/c1', true, '<span class="k-chip need">Needs you</span>'])
+  assert.deepEqual([gh({ why: 'refused' }).answer, gh({ why: 'refused' }).to], ['Github says no', '#/connections/c1'])
+  // slow, busy, down: what stood there is shown as it was; with nothing to show, the reason is the answer
+  for (const why of ['slow', 'busy', 'down']) { const t = gh({ why }); assert.deepEqual([t.answer, t.to, t.needs, text(html`${t.whose.right}`)], ['1 waits for you', '#/connections', undefined, '<span class="k-chip">As it was</span>']) }
+  assert.deepEqual([gh({ why: 'slow' }, []).answer, gh({ why: 'slow' }, []).line], ['Github is slow to answer', 'What it says shows here as soon as it comes'])
+  assert.deepEqual([gh({ why: 'busy' }, []).answer, gh({ why: 'busy' }, []).line], ['Github asks to wait', 'It was asked too often. It is asked again later'])
+  assert.deepEqual([gh({}, []).answer, gh({ why: 'down' }, []).line], ['Github did not answer', 'It is asked again in a while'])
 })

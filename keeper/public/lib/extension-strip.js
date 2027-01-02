@@ -5,7 +5,7 @@ import { get, post } from './api.js'
 import { ago } from './time.js'
 import { whose } from './drawn.js'
 import { ms } from './blocks.js'
-import { says } from './extension-tiles.js'
+import { says, silent as silentOf } from './extension-tiles.js'
 
 const ROWS = 6
 const words = (v) => (typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim().slice(0, 140) : '')
@@ -21,7 +21,7 @@ const rows = (l, now, state) => html`<ul class="k-rows">${l.slice(0, ROWS).map((
 
 /** One part of a panel; null when its kind is not drawn in a project yet. */
 export function partOf(strip, part, now = Date.now()) {
-  const l = part.items, head = (count) => html`<h3 class="k-ph">${part.name}${count ? html`<span>${count}</span>` : ''}</h3>`, none = html`<p class="k-tm">${part.old ? `${strip.connection?.name ?? 'It'} did not answer.` : part.empty || `Nothing in ${part.name.toLowerCase()}`}</p>`
+  const l = part.items, head = (count) => html`<h3 class="k-ph">${part.name}${count ? html`<span>${count}</span>` : ''}</h3>`, quiet = part.old ? silentOf(strip.connection?.name ?? 'It', part.why) : null, none = html`<p class="k-tm">${quiet ? html`${quiet.answer}. ${quiet.line}.${quiet.needs && strip.connection?.id ? html` <a href=${`#/connections/${strip.connection.id}`}>Open ${strip.connection.name}</a>` : ''}` : part.empty || `Nothing in ${part.name.toLowerCase()}`}</p>`
   if (part.show === 'list') return html`<div class="k-part" key=${part.name}>${head(l.length ? some(l.length, part.more) : '')}${l.length ? rows(l, now) : none}</div>`
   if (part.show === 'board') {
     const by = new Map(); for (const x of l) { const k = words(x[part.by]) || 'Other'; by.set(k, (by.get(k) ?? 0) + 1) }
@@ -50,7 +50,7 @@ export function stripCard(strips, o = {}) {
   const parts = s.needs.length ? [] : s.parts.map((p) => partOf(s, p, now)).filter(Boolean), old = s.parts.some((p) => p.old && p.items.length), silent = s.parts.some((p) => p.old && !p.items.length)
   const empty = !s.needs.length && s.parts.length > 0 && s.parts.every((p) => !p.items.length)
   const tabs = strips.length > 1 ? html`<div class="sg" role="group" aria-label="Which connection">${strips.map((x) => html`<button type="button" class="ch" key=${x.connection.id} aria-pressed=${String(x === s)} onclick=${() => o.pick?.(x.connection.id)}>${o.sign?.(x.connection.icon, 18) ?? ''}${strips.filter((y) => y.extension === x.extension).length > 1 ? `${x.name}, ${x.connection.name}` : x.name}</button>`)}</div>` : ''
-  return html`<section class="k-up k-strip" aria-label="Extensions of this project"><div class="k-in">${tabs}${whose({ sign: o.sign?.(s.connection.icon, 22) ?? '', name: s.panel.name, from: s.connection.name === s.name ? s.name : `${s.name}, ${s.connection.name}`, right: old ? html`<span class="k-chip">As it was</span>` : '', head: 2 })}
+  return html`<section class="k-up k-strip" aria-label="Extensions of this project"><div class="k-in">${tabs}${whose({ sign: o.sign?.(s.connection.icon, 22) ?? '', name: s.panel.name, from: s.connection.name === s.name ? s.name : `${s.name}, ${s.connection.name}`, right: (() => { const why = s.parts.find((p) => p.old && p.items.length && p.why)?.why, q = why ? silentOf(s.connection.name, why) : null; return q?.needs ? html`<a class="k-chip need" href=${`#/connections/${s.connection.id}`}>${q.short}</a>` : old ? html`<span class="k-chip">As it was${q ? `, ${q.short.toLowerCase()}` : ''}</span>` : '' })(), head: 2 })}
 ${s.needs.length ? needsOf(s, o) : empty && !silent && s.panel.empty ? html`<p class="k-tm">${s.panel.empty}</p>` : parts.length ? parts : html`<p class="k-tm">${s.connection.name} did not answer.</p>`}</div></section>`
 }
 

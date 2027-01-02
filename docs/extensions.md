@@ -190,6 +190,20 @@ bars oldest first; nothing but zeros says `empty` in words), `timeline` ("Free u
 chosen first, such as an organization, gets none until that can be chosen. A service that is silent shows what it said
 last, marked "As it was". Each tile opens Extensions.
 
+## When a service is silent
+
+What a service said before is never wiped by a failure: a tile, a panel and a card keep it, marked "As it was". The home
+also says why nothing new came, and a screen says what to do:
+
+- its sign-in has ended: "Sign in to GitHub again", marked "Needs you", and the tile opens the connection's page;
+- it refuses the key or the question: "GitHub says no", and the tile opens the connection's page;
+- it asks to wait, or was asked too often: it is asked again later, by itself;
+- it is slow: a screen waits four seconds, then shows what stood there; the answer is there at the next look, and one
+  slow service holds up no other tile;
+- it cannot be reached: it is asked again, each time after a longer wait, up to an hour.
+
+After the person signed in again or changed the connection, it is asked at once.
+
 ## What only reads
 
 A read is asked by the home itself, for the person, without a yes. So it may only use a tool that its server marks as reading,
