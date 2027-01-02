@@ -334,6 +334,19 @@ test('a project takes tickets as long as fewer than fifty are open: what is done
   assert.equal(all.stepAdd(p, { title: 'Fits again', who: null }).steps.some((s) => s.title === 'Fits again'), true)
 })
 
+test('a ticket that is finished and only waits for a yes does not count towards the fifty', () => {
+  const { all } = world(), p = all.create({ ...GUIDE, name: 'A fast one' }).id
+  while (true) { try { all.stepAdd(p, { title: 'Fill', who: null }) } catch { break } }
+  assert.throws(() => all.stepAdd(p, { title: 'One too many', who: null }), /50 open tickets already/)
+  all.start(p)
+  const mine = (all.seenBy({ creature: 1, life: 1 })!.projects as { project: number; name: string; steps: { step: number; who: string; state: string }[] }[]).find((x) => x.name === 'A fast one')!
+  const s = mine.steps.find((x) => x.who === 'you' && x.state === 'ready')!
+  all.act({ creature: 1, life: 1 }, { do: 'take', project: mine.project, step: s.step }, null)
+  all.act({ creature: 1, life: 1 }, { do: 'hand_in', project: mine.project, step: s.step, text: 'Here.' }, null)
+  assert.equal(all.get(p).steps.find((x) => x.n === s.step)!.state, 'shown')
+  assert.equal(all.stepAdd(p, { title: 'Fits while that one waits', who: null }).steps.some((x) => x.title === 'Fits while that one waits'), true)
+})
+
 test('a home that is updated keeps the keys of its tickets, also when a project is renamed; only a new project skips a leading article', () => {
   const dir = mkdtempSync(join(tmpdir(), 'board-keys-')), who = new Map<number, string>([[1, 'Alba'], [2, 'Moss']])
   const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id) ?? null, comes: () => null, wants: () => null, life: (id: number) => (who.has(id) ? { id: 1, bornAt: T0, alone: false } : undefined) }
