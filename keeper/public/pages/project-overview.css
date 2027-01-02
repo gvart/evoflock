@@ -21,3 +21,4 @@
 .m .pon_:not(.ed) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3) }
 .poy > p { flex: 1 1 100%; order: 3; margin: 0 }
 .poe.ov, .pox.ov, .poc.ed .pod.ov { border-color: var(--acc); border-style: solid } .poe[draggable], .pot_[draggable] { cursor: grab }
+.pxe { display: grid; gap: 14px; min-width: 0 } .pxe .k-part { display: grid; gap: var(--sp-2); min-width: 0 } .pxe.gone { padding: var(--sp-4) 18px; border: 1px dashed var(--line); border-radius: var(--r-3); color: var(--t3) } .pxe.gone .k-sign, .pxe.gone svg { filter: grayscale(1); opacity: .6 } .pxe.gone .k-acts { justify-content: flex-start }

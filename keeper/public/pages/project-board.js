@@ -103,7 +103,7 @@ export function elsewhere(cx, p) {
   return { by, needs }
 }
 /** One of them on the board: the service's logo in place of a face, its state in the service's own word, and the way there. */
-const elsewhereCard = (x) => { const inner = html`${whose({ sign: sign(x.icon, 22), name: x.owner || x.from, right: html`<span class="pbtm">${x.from}</span>` })}<b class="pbn">${x.title}</b><span class="pbk">${/^[A-Z][A-Z0-9]*-\d+$/.test(x.id) ? html`<span class="k-mono">${x.id}</span>` : ''}${x.state ? html`<span class="pbp el">${x.state}</span>` : ''}<span class="gap"></span>${x.link ? icon('open', 14) : ''}</span>`
+const elsewhereCard = (x) => { const inner = html`${whose({ sign: sign(x.icon, 22), name: x.owner || x.from, right: x.owner ? html`<span class="pbtm">${x.from}</span>` : '' })}<b class="pbn">${x.title}</b><span class="pbk">${/^[A-Z][A-Z0-9]*-\d+$/.test(x.id) ? html`<span class="k-mono">${x.id}</span>` : ''}${x.state ? html`<span class="pbp el">${x.state}</span>` : ''}<span class="gap"></span>${x.link ? icon('open', 14) : ''}</span>`
   return html`<li key=${x.key} class="pbc pbx">${x.link ? html`<a href=${x.link} target="_blank" rel="noopener noreferrer" aria-label=${`${x.title}, in ${x.from}${x.state ? `, ${x.state}` : ''}. Opens ${x.from}`}>${inner}</a>` : html`<div>${inner}</div>`}</li>` }
 
 // ---- the board
