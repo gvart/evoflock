@@ -12,6 +12,8 @@ html, body { height: 100%; overflow: hidden }
 .m #page > .body { display: block; padding-bottom: calc(92px + env(safe-area-inset-bottom)); scrollbar-width: none }
 /* what gets the focus is not under the tabs, nor under the heads of the chat */
 #page > .body { scroll-padding: 12px 0 76px } .m #page > .body { scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)) }
+/* a box that stands at the foot while the page goes under it: what is written in it is in sight already, and must not move the page with every key */
+:is(#page, .m #page) > .body:has(:is(.wkf_, .wbfo) :focus) { scroll-padding-bottom: 0 }
 .m .mainx { min-height: 0; padding: var(--sp-4) var(--side) var(--sp-5); gap: var(--sp-5) }
 
 /* the band at the top of a page */

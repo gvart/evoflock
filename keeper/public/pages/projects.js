@@ -1,7 +1,7 @@
 // One project, #/projects/3: a job for a team; #/projects/3/<step> with that step chosen. All of them: #/projects (projects-list.js). First the plan, which waits for a yes; then who is at which step, what is there already, and
 // what the team wants to know.
 import { del, get, patch, post } from '../lib/api.js'
-import { askPlaces, byId, house, nameOf, stateOf, takeProjects } from '../lib/house.js'
+import { askPlaces, byId, house, nameOf, takeProjects } from '../lib/house.js'
 import { creature } from '../lib/creature.js'
 import { pc, spend, took } from '../lib/jar.js'
 import { ago, date, long, when } from '../lib/time.js'
@@ -20,7 +20,7 @@ import { isTeam, teamBoard, teamSide } from './projects-team.js'
 import { board as ticketBoard } from './project-board.js'
 import { overview } from './project-overview.js'
 import { endlessFirst, endlessGoes, endlessPlanning, endlessSub, endlessWants } from './projects-endless.js'
-import { able, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
+import { able, beginsWhen, halts, and, change, copy, face, files, filesOf, KINDS_OF, limitPicks, nameIn, paidBy, short, soon } from './jobs-parts.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 export const at = (p, more = '') => `/team-projects/${p.id}${more}`
@@ -188,9 +188,8 @@ export function wants(cx, p, w) {
 // ---- before the start
 export const leads = (cx, p) => pick({ value: p.lead?.id ?? YOU, label: 'In charge', options: [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { lead: idOr(v) } }) })
 function planning(cx, p) {
-  const c = byId(p.lead?.id), n = nameIn(p.lead), s = stateOf(c)
-  const now = s.is === 'paused' ? `${n} is on pause. It makes the plan when the pause is over.` : s.is === 'awake' ? `${n} is awake. This takes a few minutes.` : `${n} has to wake up for this, so it takes a few minutes. In its hours for sleep it waits.`
-  return html`<section class="jwt" role="status">${creature(c, 132, { awake: true })}<h2>${n} makes the plan</h2><p>${now}</p><p>Nothing else starts before you have seen it. You can leave this page: Work shows a line when the plan is there.</p></section>
+  const c = byId(p.lead?.id), n = nameIn(p.lead)
+  return html`<section class="jwt" role="status">${creature(c, 132, { awake: !halts(c) })}<h2>${n} makes the plan</h2><p>${beginsWhen(c, n, 'makes the plan')}</p><p>Nothing else starts before you have seen it. You can leave this page: Work shows a line when the plan is there.</p></section>
 <div class="tg jst"><label>In charge ${leads(cx, p)}</label><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Write to ${n}</button>${cx.state.form ? '' : html`<button type="button" class="tx" onclick=${() => newStep(cx, p)}>Write the steps yourself</button>`}</div>${cx.state.form ? adds(cx, p) : ''}`
 }
 async function start(cx, p, b) {
