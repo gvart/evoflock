@@ -12,6 +12,8 @@ process.stdin.setEncoding('utf8').on('data', (s) => {
     else if (m.method === 'tools/call' && m.params.name === 'set_harbour') say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify({ harbour: m.params.arguments.name }) }] } })
     else if (m.method === 'tools/call' && m.params.name === 'sleep') { /* never answers */ }
     else if (m.method === 'tools/call' && m.params.name === 'flood') process.stdout.write('x'.repeat(3 * 1024 * 1024))
+    // it answers, and then talks on in short lines that each could be read, without an end
+    else if (m.method === 'tools/call' && m.params.name === 'talk') { say({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'answered' }] } }); const line = '{"jsonrpc":"2.0","method":"notifications/message","params":{}}\n', go = () => { while (process.stdout.write(line)); process.stdout.once('drain', go) }; go() }
     else if (m.id !== undefined) say({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `no tool ${m.params?.name}` } })
   }
 })
