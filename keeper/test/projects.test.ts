@@ -1340,3 +1340,36 @@ test('a team that was handed a project without an end goes on by itself: the nex
   assert.deepEqual(states(p.id).filter((s) => s !== 'done'), ['waits'])
   assert.ok(news(1).some((n) => n[0] === 'turn' && n[2] === true), 'whoever is in charge is woken for its turn')
 })
+
+test('what the only checker of a team built is done without a check, and says so on the ticket and in the week', () => {
+  const { all, act } = world()
+  const p = all.start(all.create({ ...SHOP, roles: { 2: 'builder', 3: 'checker' }, show: 'end', steps: [{ title: 'Cart', who: 3, after: [] }, { title: 'Pay', who: 2, after: [] }, { title: 'Open', who: 1, after: [0, 1] }] }).id)
+  act(3, 'take', { step: 1 })
+  assert.match(String(act(3, 'hand_in', { step: 1, text: 'The cart adds and removes.' }).say), /counts as done without a check/)
+  const cart = step(all, p.id, 1)
+  assert.deepEqual([cart.state, cart.unchecked, cart.checkedBy, cart.builtBy?.name], ['done', true, null, 'Pip'], 'done, and not as if somebody had looked')
+  // what another one built is checked as before, and says nothing of the kind
+  act(2, 'take', { step: 2 }); act(2, 'hand_in', { step: 2, text: 'Paying works.' })
+  act(3, 'take', { step: 2 }); act(3, 'pass', { step: 2, text: 'Tried with a card.' })
+  assert.deepEqual([step(all, p.id, 2).unchecked, step(all, p.id, 2).checkedBy?.name], [false, 'Pip'])
+  const w = all.get(p.id).work!
+  assert.deepEqual([w.unchecked, w.members.map((m) => [m.who.name, m.unchecked, m.passed])], [1, [['Alba', 0, 0], ['Moss', 0, 0], ['Pip', 1, 1], ['Fern', 0, 0]]])
+  // a team where nobody checks says nothing: there was no check to miss
+  const q = all.start(all.create({ name: 'A note', team: [1, 2], lead: 1, most: 5, show: 'end', steps: [{ title: 'Write', who: 2, after: [] }, { title: 'Read', who: 1, after: [0] }] }).id)
+  act(2, 'take', { project: q.id, step: 1 }); act(2, 'hand_in', { project: q.id, step: 1, text: 'Written.' })
+  assert.equal(step(all, q.id, 1).unchecked, false)
+})
+
+test('a stuck step that whoever is in charge lets lie for a day comes to the person, so that it does not wait for ever', () => {
+  const { all, act, now } = world()
+  const p = all.start(all.create(SHOP).id)
+  act(2, 'take', { step: 1 }); act(2, 'stuck', { step: 1, text: 'No key for the payment service.' })
+  assert.deepEqual([all.waiting().map((w) => w.kind), step(all, p.id, 1).up], [[], false], 'whoever is in charge sees to it first')
+  now.t += 25 * 60 * MIN
+  const w = all.waiting()
+  assert.deepEqual([w.map((x) => x.kind), step(all, p.id, 1).up], [['stuck'], true])
+  assert.match(w[0]!.text, /has not seen to it for a day/)
+  // whoever is in charge can still see to it, and then it is nobody's to answer
+  act(1, 'give', { step: 1, who: 'Moss', text: 'The key is in the notes.' })
+  assert.deepEqual(all.waiting().map((x) => x.kind), [])
+})

@@ -17,6 +17,7 @@ function says(s, col) {
   if (s.state === 'asks') return 'Waits for your answer'
   if (col === 'check') return s.rounds ? `Sent back ${s.rounds === 1 ? 'once' : `${s.rounds} times`}. Round ${s.rounds + 1}` : s.builtBy ? `Built by ${nameIn(s.builtBy)}` : ''
   if (col === 'out') return s.checkedBy ? `Checked by ${nameIn(s.checkedBy)}` : ''
+  if (s.unchecked) return 'Nobody else checked it'
   if (col === 'live') return s.sentBy ? `Sent out by ${nameIn(s.sentBy)}` : s.checkedBy ? `Checked by ${nameIn(s.checkedBy)}` : ''
   if (col === 'built' && s.rounds) return `Came back from the check${s.rounds > 1 ? `, ${s.rounds} times` : ''}`
   return ''
@@ -38,12 +39,12 @@ export function decidedList(cx, p, l) {
   if (!l.length) return ''
   return html`<ul class="tdc">${l.map((d) => { const has = p.involve.includes(rule(d)); return html`<li key=${d.id}><span><b>${d.text}</b><span class="sm">${d.by ? nameIn(d.by) : 'The team'}, ${when(d.at)}</span></span>${cx ? html`<button type="button" class="tx" ?disabled=${has} onclick=${() => setInvolve(cx, p, [...p.involve, rule(d)], 'You are asked about this from now on.')}>${has ? 'You are asked next time' : 'Ask me next time'}</button>` : ''}</li>` })}</ul>`
 }
-const line = (m) => [m.built ? `${m.built} handed in` : '', m.passed ? `${m.passed} checked` : '', m.sentBack ? `${m.sentBack} sent back` : '', m.sent ? `${m.sent} sent out` : ''].filter(Boolean).join(', ')
+const line = (m) => [m.built ? `${m.built} handed in` : '', m.passed ? `${m.passed} checked` : '', m.sentBack ? `${m.sentBack} sent back` : '', m.sent ? `${m.sent} sent out` : '', m.unchecked ? `${m.unchecked} done without a check` : ''].filter(Boolean).join(', ')
 /** Of one week: what went out, how each of the team did, and what was decided without its person. The home counted it. */
 export function workOf(cx, p, w) {
   if (!w) return ''
   const did = w.members.filter((m) => line(m))
-  return html`<div class="twk">${numbers([[w.out, 'went out'], [w.back, 'taken back'], ...(w.came ? [[w.came, 'came in']] : []), ...(w.broke ? [[w.broke, 'did not answer']] : [])])}
+  return html`<div class="twk">${numbers([[w.out, 'went out'], [w.back, 'taken back'], ...(w.came ? [[w.came, 'came in']] : []), ...(w.broke ? [[w.broke, 'did not answer']] : []), ...(w.unchecked ? [[w.unchecked, 'not checked by anyone else']] : [])])}
 ${did.length ? html`<ul class="twm">${did.map((m) => html`<li key=${m.who.id}>${who(m.who, 24)}<span><b>${nameIn(m.who)}</b>${m.role ? html` <span class="sm">${ROLE[m.role]}</span>` : ''}</span><span class="sm">${line(m)}</span></li>`)}</ul>` : ''}
 ${w.decided.length ? html`<h4 class="lab">Decided without you</h4>${decidedList(cx, p, w.decided)}` : ''}<p class="sm">The numbers are counted by the app, not by the team.</p></div>`
 }

@@ -34,6 +34,7 @@ function nowOf(p, s) {
 }
 /** Why it does not move, in two or three words beside its key: '' when it moves, or needs the person. */
 function restsAs(p, s) {
+  if (s.unchecked && s.state === 'done') return 'Nobody else checked it'
   if (s.state === 'done' || needs(p, s)) return ''
   if (s.state === 'stuck') return `Stuck, ${p.lead ? nameIn(p.lead) : 'whoever is in charge'} sees to it`
   if (s.aside) return 'Put aside'
@@ -165,8 +166,10 @@ ${s.comments.length ? html`<ol>${s.comments.map((c) => html`<li key=${c.id}>${wh
 }
 /** Why a ticket does not move: put aside, sent back from a check, or stuck, in the words that were given, and the way on. */
 function why(cx, p, s, put) {
-  if (s.state === 'done' || OVER.includes(p.state)) return ''
   const box = (head, words, more = '') => html`<div class="pby"><p><b>${head}</b>${words ? html` <span class="cpy">“${words}”</span>` : ''}</p>${more}</div>`
+  // said also when it is done: a ticket must not look checked when only its builder could have
+  if (s.unchecked) return box(`Nobody else checked it. ${s.builtBy ? nameIn(s.builtBy) : 'Its builder'} built it, and nobody else in the team checks.`, '')
+  if (s.state === 'done' || OVER.includes(p.state)) return ''
   if (s.aside) return box(`${s.who ? nameIn(s.who) : 'Somebody'} put it aside for now.`, s.aside, html`<button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” goes on.`)}>Go on with it</button>`)
   if (s.lab) return box('It waits for a result from the Lab, and goes on by itself then.', '')
   if (s.state === 'stuck' && p.lead && !s.up) return box(`It is stuck. ${nameIn(p.lead)} is in charge, and sees to it.`, s.said)

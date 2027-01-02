@@ -383,8 +383,25 @@ test('a ticket that is ready while its doer is at another one says so on the boa
   // whatever Moss was at before is handed over first, so that this one can be taken
   const busy = (P.seenBy({ creature: 2, life: 1 })?.projects as { project: number; steps: { step: number; state: string }[] }[] | undefined)?.flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step }))) ?? []
   for (const b of busy) { try { work.step(2, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
-  work.step(2, 'take', { project: two, step: 1 })
+  work.step(2, 'take', { project: (P.seenBy({ creature: 2, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Harbour map')!.project, step: 1 })
   await enter(house, page, `#/projects/${two}/board`, { width: 1440, height: 900 })
   await expect(page.getByRole('link', { name: /^HARB-2, Draw the quay/ })).toContainText('Moss is at “Measure the quay”')
   await expect(page.getByRole('link', { name: /^HARB-1, Measure the quay/ })).not.toContainText('Moss is at')
+})
+
+test('what the team’s only checker built does not look checked: the board and the ticket say that nobody else looked', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Ferry times', about: 'A table', team: [1, 2, 3], lead: 1, most: 10, show: 'end', roles: { 2: 'builder', 3: 'checker' }, steps: [{ title: 'Read the timetable', who: 3, after: [] }, { title: 'Set the table', who: 1, after: [0] }] }).id
+  P.start(id)
+  const busy = (P.seenBy({ creature: 3, life: 1 })?.projects as { project: number; steps: { step: number; state: string }[] }[] | undefined)?.flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step }))) ?? []
+  for (const b of busy) { try { work.step(3, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  // an agent names a project by its own number for it
+  const mine = (P.seenBy({ creature: 3, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Ferry times')!.project
+  work.step(3, 'take', { project: mine, step: 1 })
+  work.step(3, 'hand_in', { project: mine, step: 1, text: 'Six crossings a day.' })
+  await enter(house, page, `#/projects/${id}/board`, { width: 1440, height: 900 })
+  const card = page.getByRole('link', { name: /^FERR-1, Read the timetable/ })
+  await expect(card).toContainText('Nobody else checked it')
+  await card.click()
+  await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip built it, and nobody else in the team checks.')
 })
