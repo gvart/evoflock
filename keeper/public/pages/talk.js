@@ -21,7 +21,7 @@ import { byId, house, isCard, nameOf, stateOf } from '../lib/house.js'
 import { media, openFile } from '../lib/media.js'
 import { hasPanel, panel } from '../lib/panel.js'
 import { liveView } from '../lib/live-view.js'
-import { bare, rich } from '../lib/rich.js'
+import { bare, flat, rich } from '../lib/rich.js'
 import { menuFor } from '../lib/menu.js'
 import { hereNow } from '../lib/parts.js'
 import { placeOf } from '../lib/places.js'
@@ -165,7 +165,7 @@ const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(
 
 // ---- how it is drawn
 const named = (m) => (m.creature === null ? 'You' : nameOf(byId(m.creature)) || m.name || 'Someone')
-const plain = (m) => (m.gone ? 'taken back' : bare(m.text) || m.files.map((f) => f.name).join(', '))
+const plain = (m) => (m.gone ? 'taken back' : flat(m.text) || m.files.map((f) => f.name).join(', '))
 const event = (m) => (m.kind === 'came' ? `${m.name} came in` : m.kind === 'went' ? `${m.name} left` : m.kind === 'named' ? `The room is called ${m.text} now` : m.kind === 'closed' ? 'The room was closed' : m.text)
 function events(l) {
   const same = (k) => l.filter((m) => m.kind === k), rest = l.filter((m) => !['came', 'went'].includes(m.kind)), out = []

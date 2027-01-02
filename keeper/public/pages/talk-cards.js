@@ -9,7 +9,7 @@ import { byId, nameOf, refresh } from '../lib/house.js'
 import { factsOf, fileLink, media, openFile, sort, weight } from '../lib/media.js'
 import { aboutOf, canDecide, DECIDE, wordOf } from '../lib/need-card.js'
 import { chip, live, num, says, segs, whose } from '../lib/parts.js'
-import { bare, question } from '../lib/rich.js'
+import { flat, question } from '../lib/rich.js'
 import { isTeamFile } from '../lib/team-card.js'
 import { isLookFile } from '../lib/look-card.js'
 import { ago, clock, DAY, dayKey, long, when } from '../lib/time.js'
@@ -20,7 +20,7 @@ import { answer, answering } from './home-needs.js'
 
 const face = (id) => creature(byId(id) ?? { id }, 22)
 const named = (who) => nameOf(byId(who.id)) || who.name || 'Someone'
-const short = (s, n) => { const l = bare(String(s ?? '')).replace(/\s+/g, ' ').trim(); return l.length > n ? `${l.slice(0, n - 1).trimEnd()}…` : l }
+const short = (s, n) => { const l = flat(String(s ?? '')); return l.length > n ? `${l.slice(0, n - 1).trimEnd()}…` : l }
 const at = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clock(ms) : when(ms))
 const need = () => chip('Needs you', 'need')
 
