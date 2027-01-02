@@ -102,7 +102,7 @@ export function jobCard(cx, { job: j, more }, it, open) {
     body = j.state === 'cannot' ? says(face(r.who.id), n, short(r.said, 300)) : html`<p class="k-tx">${j.state === 'gone' ? `${n} is not there any more. Give it to somebody else.` : 'Nothing came of it for a day.'}</p>`
     acts = html`${it && j.state === 'cannot' ? html`<button type="button" class="btn xs" aria-expanded="false" onclick=${open}>Say what would help</button>` : html`<a class="btn xs" href=${to}>See to it</a>`}${back}`
   } else if (j.state === 'working') { right = live('Working'); body = goesOn(j); acts = back } else { right = chip('On its list'); acts = back }
-  return html`<article class="k-up twk" aria-label=${`Job: ${title}`}>${top}<div class="k-in">${whose({ sign: face(r.who.id), name: n, from, right })}<h3>${title}</h3>${body}<div class="k-acts">${acts}<span></span>${out}</div></div></article>`
+  return html`<article class="k-up twk" aria-label=${`Job: ${title}`}>${top}<div class="k-in">${whose({ sign: face(r.who.id), name: n, from, right })}<h3 aria-level="2">${title}</h3>${body}<div class="k-acts">${acts}<span></span>${out}</div></div></article>`
 }
 
 // ---- what it asks
@@ -167,5 +167,5 @@ export function workCards(m, act) {
   ]
   // what can be done is about the message, so it stands once, under the last of them
   const acts = (x) => html`<div class="k-acts">${x.first ?? ''}<button type="button" class="btn xs" aria-pressed=${String(m.pinned)} onclick=${act.keep}>${m.pinned ? html`${icon('check', 14)}Kept` : 'Keep it'}</button><button type="button" class="btn xs" onclick=${act.change}>Say what to change</button></div>`
-  return html`<div class="tws" key="works">${c.map((x, i) => html`<article class="k-up twk" key=${x.key} aria-label=${`${m.name ?? 'Someone'} sent ${x.name}`}>${x.top}<div class="k-in"><h3>${x.name}${x.size ? html` <small>${x.size}</small>` : ''}</h3>${x.body}${i === c.length - 1 ? acts(x) : ''}</div></article>`)}${own.length ? media(m.files.filter((f) => agents(f))) : ''}</div>`
+  return html`<div class="tws" key="works">${c.map((x, i) => html`<article class="k-up twk" key=${x.key} aria-label=${`${m.name ?? 'Someone'} sent ${x.name}`}>${x.top}<div class="k-in"><h3 aria-level="2">${x.name}${x.size ? html` <small>${x.size}</small>` : ''}</h3>${x.body}${i === c.length - 1 ? acts(x) : ''}</div></article>`)}${own.length ? media(m.files.filter((f) => agents(f))) : ''}</div>`
 }
