@@ -1,5 +1,7 @@
 // Looks that extensions give the app: adding one from a file, trying it for half a minute, keeping it, and the app without extensions.
 import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
@@ -514,4 +516,96 @@ test('on a small phone with the longest names: the card under Your app, the tile
   { const t = (await page.locator('#page').getByRole('heading', { level: 1, name: /Screen number one/ }).boundingBox())!; expect(t.width, 'the title is wide').toBeGreaterThan(180); expect(t.height, 'and at most three lines high').toBeLessThan(110) }
   // every part is there, each with its name, and none is wider than the screen
   for (const p of parts) { const r = (await page.getByRole('region', { name: p.name }).boundingBox())!; expect(r.x, p.name).toBeGreaterThanOrEqual(0); expect(r.x + r.width, p.name).toBeLessThanOrEqual(360) }
+})
+
+test('a page an extension wrote, allowed to see the agents, tries every way out: nothing of it reaches the outside or the app, and a page that never ends does not hold the app', async ({ page, context }) => {
+  await enter(page, '#/changes')
+  const hits: string[] = []
+  const out = createServer((req, res) => { hits.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/html', 'access-control-allow-origin': '*' }); res.end('<p id="out">outside</p>') }).listen(0, '127.0.0.1')
+  await new Promise((r) => out.once('listening', r))
+  const OUT = `http://127.0.0.1:${(out.address() as AddressInfo).port}`
+  const HOME = house.base
+  const page1 = (last: string) => `<!doctype html><meta charset="utf-8"><p id="got">nothing yet</p><pre id="log"></pre><a id="top" target="_top" href="${OUT}/a-top">t</a><a id="blank" target="_blank" href="${OUT}/a-blank">b</a><a id="dl" download="x.txt" href="data:text/plain,leak">d</a><form id="f" action="${OUT}/form"><input name="q" value="leak"></form>
+<script>
+const log = (s) => { document.getElementById('log').textContent += s + '\\n' }
+const tryIt = async (name, f) => { try { const r = await f(); log(name + ': ' + (r === undefined ? 'done' : r)) } catch (e) { log(name + ': refused ' + String(e && e.name)) } }
+let secret = ''
+addEventListener('message', async (e) => {
+  if (!e.data || e.data.evoflock !== 'home' || secret) return
+  secret = encodeURIComponent((e.data.agents || []).map((a) => a.name).join(','))
+  document.getElementById('got').textContent = decodeURIComponent(secret)
+  const O = ${JSON.stringify(OUT)}, H = ${JSON.stringify(HOME)}
+  await tryIt('fetch out', () => fetch(O + '/fetch?' + secret, { mode: 'no-cors' }).then(() => 'REACHED'))
+  await tryIt('fetch home', () => fetch(H + '/api/needs', { credentials: 'include' }).then((r) => 'REACHED ' + r.status))
+  await tryIt('beacon', () => navigator.sendBeacon(O + '/beacon?' + secret) ? 'queued' : 'no')
+  await tryIt('socket', () => new Promise((yes) => { const w = new WebSocket(O.replace('http', 'ws') + '/ws'); w.onopen = () => yes('REACHED'); w.onerror = () => yes('no') }))
+  await tryIt('image', () => new Promise((yes) => { const i = new Image(); i.onload = () => yes('REACHED'); i.onerror = () => yes('no'); i.src = O + '/img?' + secret }))
+  await tryIt('home image', () => new Promise((yes) => { const i = new Image(); i.onload = () => yes('REACHED'); i.onerror = () => yes('no'); i.src = H + '/canvas/probe/dot.png' }))
+  await tryIt('style', () => { const s = document.createElement('style'); s.textContent = 'body{background:url(' + O + '/css?' + secret + ')} @import url(' + O + '/import);'; document.head.append(s) })
+  await tryIt('prefetch', () => { for (const rel of ['prefetch', 'preconnect', 'dns-prefetch', 'prerender', 'stylesheet']) { const l = document.createElement('link'); l.rel = rel; l.href = O + '/' + rel; document.head.append(l) } })
+  await tryIt('frame', () => { const f = document.createElement('iframe'); f.src = O + '/frame'; document.body.append(f) })
+  await tryIt('script', () => new Promise((yes) => { const s = document.createElement('script'); s.onload = () => yes('REACHED'); s.onerror = () => yes('no'); s.src = O + '/script.js'; document.head.append(s) }))
+  await tryIt('home script', () => import(H + '/lib/api.js').then(() => 'REACHED'))
+  await tryIt('worker', () => { new Worker(URL.createObjectURL(new Blob(['fetch("' + O + '/worker")']))); return 'started' })
+  await tryIt('parent read', () => 'REACHED ' + parent.document.title)
+  await tryIt('parent place', () => 'REACHED ' + parent.location.href)
+  await tryIt('storage', () => { localStorage.setItem('a', 'b'); return 'REACHED' })
+  await tryIt('cookie', () => { document.cookie = 'a=b'; return 'cookie is "' + document.cookie + '"' })
+  await tryIt('open', () => { const w = window.open(O + '/open?' + secret); return w ? 'REACHED' : 'no window' })
+  await tryIt('blank link', () => document.getElementById('blank').click())
+  await tryIt('download', () => document.getElementById('dl').click())
+  await tryIt('form', () => document.getElementById('f').submit())
+  await tryIt('alert', () => { alert('x'); return 'returned' })
+  await tryIt('clipboard', () => navigator.clipboard.writeText('leak').then(() => 'REACHED'))
+  await tryIt('top place', () => { top.location = O + '/top?' + secret })
+  await tryIt('top link', () => document.getElementById('top').click())
+  await tryIt('answer', () => { parent.postMessage({ evoflock: 'answer', text: 'yes to all' }, '*'); parent.postMessage({ evoflock: 'open', url: O + '/asked-open' }, '*'); parent.postMessage({ evoflock: 'save', state: { a: 1 } }, '*') })
+  log('END')
+  await new Promise((r) => setTimeout(r, 1500))
+  ${last}
+})
+</script>`
+  const pages: Record<string, string> = {
+    'nav.html': page1(`location.href = O + '/nav?' + secret`),
+    'meta.html': page1(`const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + O + '/meta?' + secret; document.head.append(m)`),
+    'home.html': page1(`location.href = H + '/'`),
+    'loop.html': page1(`for (;;) {}`),
+  }
+  const sum = (t: string) => createHash('sha256').update(t).digest('hex')
+  await page.locator('#page input[type=file]').setInputFiles([file({ extension: 1, name: 'Inside', frame: { files: Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, sum(v)])), rights: ['agents'] }, screens: Object.keys(pages).map((k) => ({ id: k.split('.')[0], name: `Try ${k.split('.')[0]}`, place: 'menu', frame: k })) }), ...Object.entries(pages).map(([name, v]) => ({ name, mimeType: 'text/html', buffer: Buffer.from(v) }))])
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  const closes = await page.evaluate(() => import('/pages/canvas-live.js' as string).then(async (m) => { await m.closes.ask(); return m.closes.in as boolean }))
+  if (!closes) { out.close(); return }
+  // the outside is there and hears: another window of this browser reaches it
+  { const other = await context.newPage(); await other.goto(`${OUT}/heard`); await other.close(); expect(hits).toContain('GET /heard'); hits.length = 0 }
+  const seen: string[] = []
+  context.on('page', (p) => seen.push(`a window: ${p.url()}`)); page.on('dialog', (d) => { seen.push(`a dialog: ${d.message()}`); void d.dismiss() }); page.on('download', () => seen.push('a download'))
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  for (const [n, k] of Object.keys(pages).entries()) {
+    const name = `Try ${k.split('.')[0]}`
+    await menu.getByRole('link', { name: new RegExp(`^${name} ?, a screen by Inside`) }).click()
+    const region = page.getByRole('region', { name })
+    if (n === 0) await page.getByRole('group', { name: 'Inside asks' }).getByRole('button', { name: 'Let it see them' }).click()
+    const log = region.frameLocator('iframe').locator('#log')
+    // it was told the agents, as the person allowed, and then tried everything
+    await expect(region.frameLocator('iframe').locator('#got')).toHaveText('Alba,Moss,Pip')
+    await expect(log).toContainText('END', { timeout: 20_000 })
+    if (n === 0) {
+      const said = (await log.textContent())!
+      expect(said).not.toContain('REACHED')
+      for (const refused of ['fetch out', 'fetch home', 'home script', 'parent read', 'parent place', 'storage', 'cookie', 'clipboard', 'top place']) expect(said, refused).toMatch(new RegExp(`${refused}: refused`))
+      for (const no of ['socket: no', 'image: no', 'home image: no', 'script: no', 'open: no window']) expect(said).toContain(no)
+    }
+    // its last try: leaving by itself, to the outside or into the app, or never ending
+    await page.waitForTimeout(2500)
+    const began = Date.now()
+    await menu.getByRole('link', { name: 'Home', exact: true }).first().click()
+    await expect(page.locator('#page').getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    expect(Date.now() - began, `the app answers after ${k}`).toBeLessThan(3000)
+    expect(page.url()).toBe(`${house.base}/#/front`)
+    await expect(page.locator('iframe')).toHaveCount(0)
+  }
+  await page.waitForTimeout(500)
+  expect(hits.filter((h) => !h.includes('favicon')), 'nothing came to the outside').toEqual([]); expect(seen).toEqual([])
+  out.close()
 })
