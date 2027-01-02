@@ -154,6 +154,12 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
       res.end(p.data); return true
     }
+    // GET /api/extension-mentions?q=: what @ in the chat box offers from the connected extensions
+    if (path === '/api/extension-mentions') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-mentions', q: new URL(req.url ?? '', 'http://x').searchParams.get('q') ?? '' })
+      json(res, r.ok ? 200 : r.status === 400 ? 400 : 200, r.ok ? { mentions: r.connect?.mentions ?? [], ...(r.connect?.noMentions ? { none: true } : {}) } : r.status === 400 ? { ok: false, error: r.error } : { mentions: [] }); return true
+    }
     // GET /api/extension-tiles: what the widgets of connected extensions show on Home
     if (path === '/api/extension-tiles') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
@@ -178,7 +184,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
         const app = l.extension && looks ? appOf(l.extension, base()) : null
         // whether it can stand beside what is here, and what an update reaches more than the one the person said yes to
         const fit = l.extension ? (await ask({ do: 'connection-extension-fit', from: l.from, file: JSON.stringify(l.extension) })).connect?.fit ?? null : null
-        json(res, 200, { ...(fit?.no ? { no: fit.no } : {}), ...(fit?.update ? { update: fit.update } : {}), from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
+        json(res, 200, { ...(fit?.no ? { no: fit.no } : {}), ...(fit?.update ? { update: fit.update } : {}), from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(l.extension?.mentions?.length ? { mentions: l.extension.mentions.map((m) => m.name) } : {}), ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
       } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be looked at' }) }
       return true
     }

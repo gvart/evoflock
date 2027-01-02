@@ -43,7 +43,7 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    `docs/examples/greenhouse/` adds what a service with several teams or places needs: a choice the person makes once
    (`choose`), a tile that counts and a project's board, both only of what was chosen.
    In a home such an extension works with the tool server that the person connected under Services by signing in, at
-   exactly the address in `connect.at`. `mentions`, `starts` and `news` are checked but not used yet: the check says so.
+   exactly the address in `connect.at`. `starts` are checked but not used yet: the check says so. `news` is checked and handed to no agent; the tile on Home says by itself how many of its things are new.
    `docs/examples/harbour-weather/` is one for a service that has no sign-in, only a key: it reads by path, and its
    `answers.json` names paths in place of tools ("A service with a key" below).
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
@@ -73,11 +73,11 @@ until the person adds it again and says yes to its sheet.
 | `program` | a tool server of its own, which runs in a closed box (below) |
 | `reads` | named questions that only read: a `tool` or a path to `get`, its `input`, where the `items` are, which fields to `pick`, how often (`every`), and `keep: false` when no answer may be remembered |
 | `cards` | which links become a card in the chat, the read that fills it, the blocks, up to three buttons |
-| `mentions` | what @ in the chat box offers: a read that takes `{q}`, and the card it becomes |
+| `mentions` | what @ in the chat box offers: a read that takes `{q}` (two letters or more) and picks a `title` and an https `link` for each item. Taking one writes its link into the message, where it becomes the card. Where somebody in the room has that name, people come first |
 | `panel` | the strip a project gets: `list`, `board`, `numbers` or `curve` |
 | `widget` | the tile on Home and in the Mac's menu: `number`, `count`, `list` or `curve` |
 | `starts` | what starts a job: a read that got a `new` item, or one that `changed` |
-| `news` | the line an agent gets when it wakes, with `{new}` and `{count}` |
+| `news` | checked, and handed to nobody: what an extension reads with your sign-in is for your own screen, never for an agent. What is new since you last looked at Home stands on the tile as "2 new" |
 | `first` | what the page shows right after the sign-in, and up to three things to try |
 | `leave` | the page at the service where a person removes Evoflock |
 
