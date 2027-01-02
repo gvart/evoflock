@@ -199,6 +199,38 @@ test('YouTube: a video always waits for a yes, is shown as it is, and that very 
   assert.deepEqual(x.held(), [], 'nothing is kept once it is up')
 })
 
+test('YouTube: the power goes while a video goes up, and it is asked for again: the person reads that it may be there, and then that it is', async (t) => {
+  const x = await tube(t, 'ask', { patient: 3000 })
+  await (await x.sign()).end()
+  const v = film(5 * MB), put = async (title: string) => { const f = await x.its.hand(x.file('tide.mp4', v)); return x.raw('POST', '/tools/upload_video', { ...SAID, title, $files: [f] }) }
+  const words = (r: { body: string }) => Buffer.from(r.body, 'base64').toString(), first = async () => { const a = (await x.person('')).asks[0]!; return [a.shown!.lines[0]!.name, a.shown!.lines[0]!.value, a.id] as const }
+  const one = await put('One')
+  assert.doesNotMatch(words(one), /But the same/)
+  // the yes is there and YouTube has the film, but its answer never comes
+  x.g.slow = 300
+  const yes = x.person(`/${one.waits}`, { yes: true }).catch(() => null)
+  while (!x.g.meta) await new Promise((r) => setTimeout(r, 10))
+  await x.again(); await yes; x.g.slow = 0
+  const gone = (await x.person('')).asks.find((a) => a.id === one.waits)!
+  assert.deepEqual([gone.state, /may have been done, or not: look before/.test(gone.say!)], ['failed', true])
+  // it does not remember, and gives it another title
+  const two = await put('Another title')
+  assert.match(words(two), /asked for before and cut off .*may be there already.*Look there now/)
+  let [name, value] = await first()
+  assert.deepEqual([name, /Look there first: a yes now can do it twice/.test(value)], ['May be done already', true])
+  const three = await put('A third'); assert.notEqual(three.waits, two.waits)
+  ;[name] = await first(); assert.equal(name, 'Asked twice')
+  await x.person(`/${three.waits}`, { yes: false })
+  assert.equal((await x.person(`/${two.waits}`, { yes: true })).ask.state, 'done')
+  assert.match(words(await put('Once more')), /was done after a yes, .*youtu\.be\/vid1234/)
+  ;[name, value] = await first()
+  assert.deepEqual([name, /youtu\.be\/vid1234.*does it once more/.test(value)], ['Was done before', true])
+  // another film is another thing
+  const other = await x.its.hand(x.file('tide.mp4', film(4 * MB)))
+  await x.use('upload_video', { ...SAID, $files: [other] })
+  assert.equal((await first())[0], 'Channel')
+})
+
 test('YouTube: a video goes up now and is seen by everyone from the time it says', async (t) => {
   const x = await tube(t, 'ask', { patient: 60_000 })
   await (await x.sign()).end()
