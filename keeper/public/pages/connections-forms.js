@@ -16,6 +16,7 @@
 //   that; else the plan is only chosen here (`ai.model.later`), and it signs in once it is there
 // - `done` is called once the AI answered and can be used. Without `ending` the last step has only what was found
 // A key goes out once in the body of a request. It is not kept, and nothing the server says of it is shown as markup.
+import { amount } from '../lib/amount.js'
 import { del, get, patch, post } from '../lib/api.js'
 import { house } from '../lib/house.js'
 import { icon, pick } from '../lib/ui.js'
@@ -44,8 +45,6 @@ const FREE = { id: 'free', name: 'A small free one' }
 export const usd = (n) => `$${n.toFixed(2)}`
 /** A price as a price list has it: two decimals, or as many as it needs. */
 export const rate = (n) => (typeof n === 'number' ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6, useGrouping: false }) : '')
-/** What somebody typed as dollars, or null when it is no amount. */
-export const amount = (s) => { const t = String(s ?? '').trim().replace(/^\$\s*/, '').replace(/^(\d+),(\d{1,2})$/, '$1.$2'); return /^(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : null }
 export const sentence = (s) => { const t = String(s ?? '').trim(); return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : '' }
 /** How much text it holds, in words people know. */
 export const holds = (n) => (!n ? 'not known' : n >= 1_000_000 ? 'a whole library' : n >= 100_000 ? 'a long book' : n > 20_000 ? 'a short book' : 'a few pages')
@@ -129,7 +128,7 @@ ${s.more ? html`<div class="aip2" key="more">${RATES.slice(2).map(([k, l]) => fi
 export const firstLimits = (largest) => { const day = Math.max(2, Math.ceil(Math.round(2 * largest * 100) / 100)); return { day, week: 5 * day } }
 /** What a day and a week as they were typed come to: {day, week}, or {wrong: {day?, week?}}. */
 export function limitsOf(day, week, largest = 0) {
-  const d = amount(day), w = amount(week), cents = (n) => Math.round(n * 100) / 100 === n
+  const d = amount(day, { whole: true }), w = amount(week, { whole: true }), cents = (n) => Math.round(n * 100) / 100 === n
   const bad = (n) => (n === null || n <= 0 || !cents(n) ? 'Enter an amount in dollars, such as 2.50.' : n < largest ? `One answer can cost up to ${usd(largest)}. It must be at least that.` : '')
   const wrong = { day: bad(d), week: bad(w) || (w < d ? 'A week can’t be less than a day.' : '') }
   return wrong.day || wrong.week ? { wrong } : { day: d, week: w }

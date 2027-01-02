@@ -1,6 +1,7 @@
 // The board of a project, #/projects/3/board: every ticket in the column of what it is now, moved by dragging or from a list;
 // #/projects/3/board/<id of a step>: one ticket with what it is about, what is there of it and what was written on it;
 // #/projects/3/board/new: a new one. A ticket is a step of the project, so what the team does moves it too.
+import { amount } from '../lib/amount.js'
 import { get, patch, post } from '../lib/api.js'
 import { fileUrl, roomOf, typed } from '../lib/chat.js'
 import { byId } from '../lib/house.js'
@@ -10,7 +11,7 @@ import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { handedTicket } from '../lib/ticket-cards.js'
 import { ago, date, weekday, when } from '../lib/time.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
+import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
 import { sign } from './connections-brands.js'
@@ -225,7 +226,7 @@ function ticketView(cx, p, s, w) {
     : html`<h1>${s.title}</h1>${s.about ? html`<div class="pbd">${rich(s.about)}</div>` : html`<p class="sm">Nothing is written about it yet.</p>`}${can ? html`<div><button type="button" class="tx" onclick=${() => cx.set({ edit: { title: s.title, about: s.about } })}>${s.about ? 'Change the words' : 'Say what matters in it'}</button></div>` : ''}`
   // what it costs its person: shown where it costs something, one quiet line offers it where it does not; it can be said of a done one too
   const cost = cx.state.cost, live_ = !OVER.includes(p.state) && !p.endless
-  const saveCost = async (e) => { e.preventDefault(); const n = Number(String(cost.n).replace(',', '.')); if (n > 0 && await put({ cost: n })) cx.set({ cost: null }) }
+  const saveCost = async (e) => { e.preventDefault(); const n = amount(cost.n, { whole: true }); if (!n) say('Type an amount, such as 1200.', { bad: true }); else if (await put({ cost: n })) cx.set({ cost: null }) }
   const costForm = () => html`<form class="pbdy" onsubmit=${saveCost}><label for="pbco">What it costs you</label><input id="pbco" inputmode="decimal" maxlength="12" value=${cost.n} placeholder="1200" oninput=${(e) => { cost.n = e.target.value }} required><div class="tg"><button class="btn xs pri">Keep it</button>${s.cost ? html`<button type="button" class="btn xs" onclick=${async () => { if (await put({ cost: null })) cx.set({ cost: null }) }}>It costs nothing</button>` : ''}<button type="button" class="btn xs qt" onclick=${() => cx.set({ cost: null })}>Never mind</button></div></form>`
   const a = s.again, setAgain = (v) => { const [every, on] = v.split(':'); return put({ again: v ? { every, on: Number(on) } : null }) }
   const rounds = a?.past.length ? html`<section class="pbr"><h2>Rounds before this one</h2><ol class="pbro">${a.past.map((r) => html`<li><b>Round ${r.round}</b><span class="sm">${when(r.at)}${r.by ? `, ${r.by}` : ''}</span>${r.result ? html`<div class="pbd">${rich(r.result)}</div>` : ''}</li>`)}</ol></section>` : ''
@@ -254,7 +255,9 @@ function newView(cx, p) {
   const add = async (e) => {
     e.preventDefault()
     if (!f.title.trim()) return
-    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}), ...(f.due ? { due: f.due } : {}), ...(f.again ? { again: { every: f.again.split(':')[0], on: Number(f.again.split(':')[1]) } } : {}), ...(Number(String(f.cost ?? '').replace(',', '.')) > 0 ? { cost: Number(String(f.cost).replace(',', '.')) } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
+    const cost = amount(f.cost ?? '', { whole: true })
+    if (cost === null && String(f.cost ?? '').trim()) return say('Type an amount, such as 1200.', { bad: true })
+    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}), ...(f.due ? { due: f.due } : {}), ...(f.again ? { again: { every: f.again.split(':')[0], on: Number(f.again.split(':')[1]) } } : {}), ...(cost ? { cost } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
     if (r) { cx.state.fresh = null; location.hash = f.back ?? boardTo(cx, p) }
   }
   const away = f.back ?? boardTo(cx, p), leave = () => { if (f.back) cx.state.fresh = null }

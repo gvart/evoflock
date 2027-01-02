@@ -151,7 +151,7 @@ function checkValue(f: Field, v: unknown): { value: Value } | { wrong: string } 
   const no = (wrong: string) => ({ wrong: `${f.name}: ${wrong}` })
   if (f.type === 'yesno') return typeof v === 'boolean' ? { value: v } : no('this is yes or no.')
   if (f.type === 'number' || f.type === 'money') {
-    const n = typeof v === 'string' && /^\s*\$?-?\d{1,15}([.]\d{1,6})?\s*$/.test(v) ? Number(v.replace('$', '')) : v
+    const n = typeof v === 'string' && /^\s*\$?-?\d{1,15}([.]\d{1,6}|,\d{1,2})?\s*$/.test(v) ? Number(v.replace('$', '').replace(',', '.')) : v
     return typeof n === 'number' && Number.isFinite(n) && (f.type === 'number' || n >= 0) ? { value: n } : no('type a number, like 2.00.')
   }
   if (typeof v !== 'string' || !v.trim()) return no('this is needed.')

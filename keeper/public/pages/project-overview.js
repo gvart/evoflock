@@ -1,12 +1,13 @@
 // The Overview of a project, #/projects/3: its numbers, each held against something, and panels in three columns. The home
 // brings a layout; its person arranges it here (Arrange), and an agent of the team can too, which the page says with a way back.
+import { amount } from '../lib/amount.js'
 import { patch, post } from '../lib/api.js'
 import { byId } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
 import { bars, chip, live, num, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { ago, long, when } from '../lib/time.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
+import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, face, nameIn, short } from './jobs-parts.js'
 import { pauses, useOf } from './project-card.js'
@@ -28,7 +29,7 @@ const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const yourMoney = (cx, p, own = false) => {
   const m = p.money; if (!m || (!own && p.overview.panels.some((c) => c.some((x) => x.kind === 'money')))) return ''
   const f = cx.state.budget, all = Math.max(m.budget ?? 0, m.paid + m.promised) || 1, over = m.left !== null && m.left < 0, past = over ? Math.min(m.promised, -m.left) : 0 // what is over is the red end of the bar
-  const keep = async (e) => { e.preventDefault(); const n = Number(String(f.n).replace(',', '.')); if (n > 0 && await change(cx, (b) => patch(at(p), b), { body: { budget: n, ...(f.coin.trim() ? { coin: f.coin.trim() } : {}) }, words: 'Kept.' })) cx.set({ budget: null }) }
+  const keep = async (e) => { e.preventDefault(); const n = amount(f.n, { whole: true }); if (!n) say('Type an amount, such as 5000.', { bad: true }); else if (await change(cx, (b) => patch(at(p), b), { body: { budget: n, ...(f.coin.trim() ? { coin: f.coin.trim() } : {}) }, words: 'Kept.' })) cx.set({ budget: null }) }
   const says = [`${coins(p, m.paid)} paid`, `${coins(p, m.promised)} promised`, m.budget === null ? '' : over ? `${coins(p, -m.left)} over ${coins(p, m.budget)}` : `${coins(p, m.left)} left of ${coins(p, m.budget)}`].filter(Boolean).join(', ')
   return html`<div class=${own ? 'pom pomw' : 'pom'}>${own ? '' : html`<h3>Your money</h3>`}<div class="pomb" role="img" aria-label=${says}><i class="pd" style=${`flex:${m.paid}`}></i><i class="pr" style=${`flex:${m.promised - past}`}></i>${past ? html`<i class="ov" style=${`flex:${past}`}></i>` : ''}<i style=${`flex:${Math.max(0, all - m.paid - m.promised)}`}></i></div><p class=${over ? 'bad' : ''}>${says}${over ? html` ${chip('Over', 'bad')}` : ''}</p>
 ${f ? html`<form class="pomf" onsubmit=${keep}><label for="pomn">What it may cost you</label><input id="pomn" inputmode="decimal" maxlength="12" value=${f.n} placeholder="5000" oninput=${(e) => { f.n = e.target.value }} required><label for="pomc">In</label><input id="pomc" maxlength="4" value=${f.coin} placeholder="$" oninput=${(e) => { f.coin = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button><button type="button" class="btn xs qt" onclick=${() => cx.set({ budget: null })}>Never mind</button></div></form>`
