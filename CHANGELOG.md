@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.32.0](https://github.com/gvart/evoflock/compare/v0.31.0...v0.32.0) (2027-01-02)
+
+
+### New
+
+* @ shows who you can name ([#470](https://github.com/gvart/evoflock/issues/470)) ([c9952a1](https://github.com/gvart/evoflock/commit/c9952a1894fc7e63529600324d602a1b3d91569f))
+* a chat with much that is new leads to where that begins ([#467](https://github.com/gvart/evoflock/issues/467)) ([cb43c33](https://github.com/gvart/evoflock/commit/cb43c33414d4d71aeb088b40d4d598c9de185e4c))
+* a first extension is easy to write: a check command, an example to copy, clearer refusals ([#462](https://github.com/gvart/evoflock/issues/462)) ([1f89605](https://github.com/gvart/evoflock/commit/1f89605e67c6593e18ec6d2b7397150fd1330e5a))
+* a question for everyone shows its answers under it ([#472](https://github.com/gvart/evoflock/issues/472)) ([ead2031](https://github.com/gvart/evoflock/commit/ead2031abbc14b0d2d31a2aa791dee2f874b94be))
+* a video or a post is made ahead and seen by everyone from a time you choose ([#453](https://github.com/gvart/evoflock/issues/453)) ([caca6ed](https://github.com/gvart/evoflock/commit/caca6eda6bcd4a60db0d0e52d4148b1616da209b))
+* agents compare a channel's videos at the same age before they choose the next one ([#455](https://github.com/gvart/evoflock/issues/455)) ([0e85e8c](https://github.com/gvart/evoflock/commit/0e85e8cbcb064904c88b50048aa8852aeeac6fb4))
+* agents film a page while a pointer clicks and types ([#477](https://github.com/gvart/evoflock/issues/477)) ([a2439be](https://github.com/gvart/evoflock/commit/a2439be4ee796310ffd7d5f70fcfe9cef9198253))
+* agents hand over a cut for DaVinci Resolve or Premiere, with subtitles ([#459](https://github.com/gvart/evoflock/issues/459)) ([c2b7cf8](https://github.com/gvart/evoflock/commit/c2b7cf84e30b330880f1faecac70ad9af5e6e8c3))
+* agents in containers can have a browser, fetched once for the home after a yes ([#463](https://github.com/gvart/evoflock/issues/463)) ([0b26505](https://github.com/gvart/evoflock/commit/0b265058d8f59d6d9115369a97f4e6b5bd32cd57))
+* agents make a voice from your recording, after your yes, and get the time of each letter for subtitles ([#451](https://github.com/gvart/evoflock/issues/451)) ([88d3236](https://github.com/gvart/evoflock/commit/88d323634dfc2bdd791f1203b3d7239b863f135d))
+* an agent can propose an arrangement of the menu and Home ([#450](https://github.com/gvart/evoflock/issues/450)) ([2c68842](https://github.com/gvart/evoflock/commit/2c6884227b82a8af5b719a1d97e1fa75456d05bd))
+* search finds what waits for you ([#468](https://github.com/gvart/evoflock/issues/468)) ([b19ce22](https://github.com/gvart/evoflock/commit/b19ce22ce76237cf6bd3c011346ac47423dc34ae))
+* tickets in chats, columns of a board, a project's strip above its chat ([#448](https://github.com/gvart/evoflock/issues/448)) ([8435f86](https://github.com/gvart/evoflock/commit/8435f86fdf3d279905bb9c801567e3a7376df6b0))
+* undo on whiteboards ([#466](https://github.com/gvart/evoflock/issues/466)) ([0638d4f](https://github.com/gvart/evoflock/commit/0638d4f216ea86fb824b15281d5d2d0a0a6a5462))
+
+
+### Fixed
+
+* a card keeps its agent's name, a pause says why, and what waits for you counts all of it ([#476](https://github.com/gvart/evoflock/issues/476)) ([4d29d0f](https://github.com/gvart/evoflock/commit/4d29d0fe4e97e589cdfaa446559b8082843aabd6))
+* a long name no longer breaks an agent's page, and the folded chat shows a face with many agents ([#457](https://github.com/gvart/evoflock/issues/457)) ([4c5756f](https://github.com/gvart/evoflock/commit/4c5756f33e0d60b5015556cf66888a9b330ec30e))
+* a message that was sent is not called unsent, and an agent's Work shows its projects ([#473](https://github.com/gvart/evoflock/issues/473)) ([1e80e21](https://github.com/gvart/evoflock/commit/1e80e219b5b9db18ad6a0bd50f11bae083931da0))
+* a page keeps its place while the home does not answer, and stopped agents are one line ([#474](https://github.com/gvart/evoflock/issues/474)) ([1589711](https://github.com/gvart/evoflock/commit/158971160f37b346dcc681f1fcf5db5d888bfb58))
+* a step goes on when the agent that was to come for it cannot be called any more ([#454](https://github.com/gvart/evoflock/issues/454)) ([481caa3](https://github.com/gvart/evoflock/commit/481caa33a7422229bb87b90c272da7f625c16e4b))
+* a ticket that came back stays in progress, and the board says why one does not move ([#460](https://github.com/gvart/evoflock/issues/460)) ([5ee1f89](https://github.com/gvart/evoflock/commit/5ee1f89d7ffe3a0dd0b309eaf9a7744d07f4abc3))
+* an agent that has not woken yet, or whose life is over, says so instead of pages that don't load ([#456](https://github.com/gvart/evoflock/issues/456)) ([6ca8164](https://github.com/gvart/evoflock/commit/6ca81647db7fec698f21077d64f2fecf4163512d))
+* Home counts right, and lists of chats can be read ([#464](https://github.com/gvart/evoflock/issues/464)) ([773ca7f](https://github.com/gvart/evoflock/commit/773ca7f0be8534662a2c7db5b69f52152c9bc990))
+* Home on a phone is short, and Find shows where it was said ([#471](https://github.com/gvart/evoflock/issues/471)) ([81ea64a](https://github.com/gvart/evoflock/commit/81ea64a262273c346885af03c9c6600038966925))
+* one woken to answer mail is told it has no mailbox, and you connect it right there ([#446](https://github.com/gvart/evoflock/issues/446)) ([5a7ff42](https://github.com/gvart/evoflock/commit/5a7ff423c0373efef5adfe1f03362a3ab0c1b073))
+* the Mind page uses the whole window, and a command in a warning can be copied ([#458](https://github.com/gvart/evoflock/issues/458)) ([a55db65](https://github.com/gvart/evoflock/commit/a55db65f8e3c5666cea96f3987228bf46932c38b))
+* what you were writing stays, and small faults in rooms, search and Work ([#465](https://github.com/gvart/evoflock/issues/465)) ([0fe28c2](https://github.com/gvart/evoflock/commit/0fe28c2cd0103448d1ab875ec1c0c214a05c5c51))
+* whiteboards on a phone, the box for a job, and Home opens first in every home ([#469](https://github.com/gvart/evoflock/issues/469)) ([dc491ef](https://github.com/gvart/evoflock/commit/dc491ef01c17313a3434dcea9fbb1340a8f4daa5))
+
 ## [0.31.0](https://github.com/gvart/evoflock/compare/v0.30.0...v0.31.0) (2027-01-01)
 
 
