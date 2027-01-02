@@ -232,7 +232,7 @@ test('rooms: names, closing, one that lives alone, and a head kept away', () => 
 test('the words with one alone are those of its brain, once each, whoever sent them', () => {
   const { chat, all, me, upload, now } = world()
   const r = chat.roomWith(1)
-  no(() => chat.say(r, { files: [upload(null, 'a.txt').id] }), /before files/, 409)
+  no(() => chat.say(r, { files: [upload(null, 'a.txt').id] }), /take files yet/, 409)
   const old = chat.say(r, { text: 'to an old engine' }).id
   // an old engine: no number comes back
   chat.sync(1, [{ id: 1, direction: 'out', text: 'hello', at: T0 - 5, readAt: null }, { id: 2, direction: 'in', text: 'to an old engine', at: T0 + 5, readAt: null }, { id: 3, direction: 'in', text: 'from the old page', at: T0 + 6, readAt: null }])

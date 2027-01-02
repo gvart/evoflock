@@ -751,7 +751,7 @@ export class Chat {
     })
   }
   private takesFiles(room: Row): void {
-    if (!this.hears(room.creature as number)) throw new No('its engine is from before files; update it first', 409)
+    if (!this.hears(room.creature as number)) throw new No('it can’t take files yet. Was it just made? Then try again in a minute. If not, update it first', 409)
   }
   /** What goes into the inbox of a creature written to alone. */
   parcel(id: number): { text: string; n: number; files: FileRef[]; about?: string; answers?: string } {

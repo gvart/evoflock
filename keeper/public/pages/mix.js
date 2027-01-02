@@ -2,6 +2,7 @@
 // the server, so its address can be opened again: #/mix/<id>/<a>/<b>. A new one: #/mix, #/mix/2 or #/mix/new/2/3.
 import { del, get, of, post, put } from '../lib/api.js'
 import { creature, GONE } from '../lib/creature.js'
+import { copyHere, isFar } from '../lib/from-afar.js'
 import { byId, house, living, nameOf } from '../lib/house.js'
 import { askable, spend } from '../lib/jar.js'
 import { band, empty } from '../lib/parts.js'
@@ -34,7 +35,7 @@ async function open(cx) {
       return mix
     }
   }
-  const named = (sub[0] === 'new' ? sub.slice(1) : sub).slice(0, 2).map((x) => (x.includes('@') ? x : sideFor(x)))
+  const named = await Promise.all((sub[0] === 'new' ? sub.slice(1) : sub).slice(0, 2).map(async (x) => (x.includes('@') ? x : isFar(x) ? `genome@${(await copyHere(x)).id}` : sideFor(x))))
   const unborn = named.map((x) => byId(x.split('@')[0])).find((c) => c?.alive && c.state === 'waking')
   if (unborn) say(`${nameOf(unborn)} has not been awake yet. It can be mixed after it wakes for the first time.`)
   else if (named.length) return begin(cx, named)
