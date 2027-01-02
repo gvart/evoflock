@@ -168,6 +168,12 @@ export function initUi() {
   document.addEventListener('click', (e) => { tip?.remove(); tip = null; if (menu && !menu.box.contains(e.target) && !menu.from.contains(e.target)) closeMenu() }, true)
   document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target) }, true)
   addEventListener('resize', () => closeMenu())
+  // a field takes only so much, and the browser cuts the rest of a pasted text without a word. Where a page makes a file of it, nothing is lost
+  document.addEventListener('paste', (e) => {
+    const f = e.target, text = (e.clipboardData?.getData('text') ?? '').replace(/\r\n/g, '\n')
+    if (e.defaultPrevented || !(f.maxLength > 0) || f.readOnly || f.value.length - (f.selectionEnd - f.selectionStart) + text.length <= f.maxLength) return
+    say(`Only ${f.maxLength.toLocaleString('en')} letters fit here. The end of what you pasted is missing.`, { bad: true })
+  })
   // the way back leads out of what stood in front of the page before
   addEventListener('hashchange', () => { closeMenu(); for (const b of [...boxes].reverse()) if (b.at !== location.hash) b.close(null) })
   document.addEventListener('keydown', (e) => {

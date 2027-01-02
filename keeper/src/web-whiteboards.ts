@@ -89,7 +89,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
   async function route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
     if (path !== '/api/whiteboards' && !path.startsWith('/api/whiteboards/')) return false
     const method = req.method ?? 'GET', at = path.slice('/api/whiteboards'.length), w = all()
-    const body = async () => obj(await c.readBody(req)), int = (s: string | undefined) => Number(s)
+    const body = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw err instanceof No ? err : new No((err as Error).message) } }, int = (s: string | undefined) => Number(s)
     try {
       const done = (v: unknown = {}) => { c.json(res, 200, { ok: true, ...obj(v) }); return true }
       if (at === '') {
