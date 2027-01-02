@@ -106,6 +106,16 @@ test('when its computer doesn’t answer, the page says since when and can ask a
   await expect(page.getByText('It still doesn’t answer.')).toBeVisible()
 })
 
+test('one on another computer takes no job, so none is offered: its talk is the way', async ({ page }) => {
+  await change(page, '/creatures', (b) => ({ hosts: [{ id: 'h1', name: 'The attic', status: 'online', lastSeen: Date.now() }], creatures: b.creatures.map((c: any) => (c.id === 1 ? { ...c, host: 'h1' } : c)) }))
+  await enter(page, house.base, '#/c/1')
+  await expect(page.getByRole('button', { name: 'Write to Alba' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Give Alba a job' })).toHaveCount(0)
+  await page.goto(`${house.base}/#/agents`)
+  await expect(page.getByRole('link', { name: /^Give .* a job$/ }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Give Alba a job' })).toHaveCount(0)
+})
+
 test('just one, and one of many, keep their own page; with many only its own needs are on it', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   await enter(page, house.base, '#/c/1', { size: 'lab' })
