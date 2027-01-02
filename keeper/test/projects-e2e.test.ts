@@ -254,7 +254,7 @@ test('the last yes ends it; then there is no word of it any more, and the room i
   assert.equal((await w.call('DELETE', `/chat/rooms/${v.projects[0].room}`)).ok, true)
   // a ticket over the address: its key, what is written on it, also when the project is over
   const step = (await w.call('GET', `/team-projects/${id}`)).project.steps[0]
-  assert.deepEqual([step.key, step.column, step.comments], ['ABG-1', 'done', []])
+  assert.deepEqual([step.key, step.column, step.comments], ['BIRD-1', 'done', []])
   const said = await w.call('POST', `/team-projects/${id}/steps/${step.id}/comments`, { text: 'The robin was the best.' })
   assert.deepEqual(said.project.steps[0].comments.map((c: any) => [c.who, c.text]), [[null, 'The robin was the best.']])
   assert.equal((await w.call('POST', `/team-projects/${id}/steps/${step.id}/comments`, { text: '' })).status, 400)

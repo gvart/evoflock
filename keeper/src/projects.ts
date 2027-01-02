@@ -7,7 +7,7 @@ import { No, PERSON, type Chat, type FileRef, type Life, type People } from './c
 import { DAYS, isZone, nextTime, type Day, type Repeat } from './job-times.ts'
 import { readStamp, type Stamp } from './steady.ts'
 import type { Seen } from './temporary.ts'
-import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, fitted, forAll, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
+import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFor, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, fitted, forAll, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
 
 /** Projects that several creatures work on together (KEEPER_DATA/board/projects.db): steps that rest on each other, who does
  *  each, who is in charge, and what it may cost. The web app and the board service each hold it open, as they do the chat.
@@ -253,6 +253,8 @@ export class Projects {
       // a limit that was only in dollars held nobody who thinks with a plan
       if (c === 'most_week' || c === 'most_hours') this.db.exec(`UPDATE projects SET ${c} = ${c === 'most_week' ? SAME_WEEK : SAME_HOURS} WHERE most IS NOT NULL`)
     } })
+    // the letters of a project's tickets were made from its name each time: they are kept now, as they were, so that no ticket is renamed
+    for (const r of this.all<{ id: number; name: string }>('SELECT id, name FROM projects WHERE code IS NULL')) this.run('UPDATE projects SET code = ? WHERE id = ? AND code IS NULL', codeOf(r.name), r.id)
     this.run("INSERT OR IGNORE INTO passed (project, step, pull, at) SELECT project, id, pull, since FROM steps WHERE pull IS NOT NULL AND checked_by IS NOT NULL")
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
@@ -1038,6 +1040,7 @@ export class Projects {
       let made: number
       try {
         made = Number(this.run("INSERT INTO projects (name, about, lead, lead_life, most, most_week, most_hours, show, state, room, created_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?)", name, about, lead.creature, lead.life, ...limits, show, room, this.now(), this.now()).lastInsertRowid)
+        this.run('UPDATE projects SET code = ? WHERE id = ?', codeFor(name), made)
         this.keepFiles(made, files)
         if (rhythm) this.run('UPDATE projects SET endless = 1, rhythm = ? WHERE id = ?', JSON.stringify(rhythm), made)
         for (const l of team) this.join(made, l)
@@ -1239,7 +1242,7 @@ export class Projects {
       this.rolesFrom(p, v.roles)
       this.involveFrom(p, v)
       if (v.page !== undefined) this.setPage(p, v.page, OWNER)
-      if (v.code !== undefined) this.run('UPDATE projects SET code = ? WHERE id = ?', v.code === null ? null : codeFrom(v.code), p.id)
+      if (v.code !== undefined) this.run('UPDATE projects SET code = ? WHERE id = ?', v.code === null ? codeFor(this.project(p.id)?.name ?? p.name) : codeFrom(v.code), p.id)
       if (v.columns !== undefined) this.run('UPDATE projects SET columns = ? WHERE id = ?', v.columns === null ? null : JSON.stringify(columnsFrom(v.columns, this.columns(p))), p.id)
       if (v.overviewAsks !== undefined) { if (typeof v.overviewAsks !== 'boolean') throw new No('overviewAsks is true or false'); this.run('UPDATE projects SET overview_asks = ? WHERE id = ?', v.overviewAsks ? 1 : 0, p.id) }
       if (v.overview !== undefined) this.setOverview(this.project(p.id), v.overview, OWNER)
@@ -1440,6 +1443,7 @@ export class Projects {
       if (this.all("SELECT id FROM projects WHERE state NOT IN ('done', 'ended')").length >= MAX_PROJECTS) throw new No(`there can be ${MAX_PROJECTS} open projects`, 409)
       const room = this.chat().roomWith(me.creature)
       const id = Number(this.run("INSERT INTO projects (name, about, lead, lead_life, most, most_week, most_hours, show, state, room, created_at, changed_at, planned_at, endless, rhythm) VALUES (?, ?, ?, ?, ?, ?, ?, 'end', 'planned', ?, ?, ?, ?, 1, ?)", name, about, me.creature, me.life, OWN_MOST, SAME_WEEK, SAME_HOURS, room, this.now(), this.now(), this.now(), JSON.stringify(rhythm)).lastInsertRowid)
+      this.run('UPDATE projects SET code = ? WHERE id = ?', codeFor(name), id)
       this.join(id, me)
       this.putSteps(this.project(id), steps, me)
       this.note(this.project(id), me, 'began')
@@ -1471,6 +1475,7 @@ export class Projects {
       if (this.all("SELECT id FROM projects WHERE state NOT IN ('done', 'ended')").length >= MAX_PROJECTS) throw new No(`there can be ${MAX_PROJECTS} open projects`, 409)
       const room = this.chat().roomWith(me.creature)
       const id = Number(this.run("INSERT INTO projects (name, about, lead, lead_life, most, most_week, most_hours, show, state, room, created_at, changed_at, started_at, gives) VALUES (?, ?, ?, ?, ?, ?, ?, 'end', 'running', ?, ?, ?, ?, ?)", name, about, me.creature, me.life, OWN_MOST, SAME_WEEK, SAME_HOURS, room, this.now(), this.now(), this.now(), gives || null).lastInsertRowid)
+      this.run('UPDATE projects SET code = ? WHERE id = ?', codeFor(name), id)
       this.join(id, me)
       const p = this.project(id)
       this.putSteps(p, steps, me)
