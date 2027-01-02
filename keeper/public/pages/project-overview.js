@@ -11,6 +11,8 @@ import { html } from '../lib/view.js'
 import { change, face, nameIn, short } from './jobs-parts.js'
 import { pauses, useOf } from './project-card.js'
 import { boardTo, inColumn, soonMark } from './project-board.js'
+import { sign } from './connections-brands.js'
+import { partOf, stripsNow } from '../lib/extension-strip.js'
 import { at, happened, here, look, purse, something, strip, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
@@ -36,10 +38,23 @@ const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happe
 const colOf = (p, id) => p.columns.find((c) => c.id === id)
 const memberOf = (p, id) => p.team.find((x) => String(x.id) === String(id))
 /** What a panel is called, with what it is of. */
-export const panelName = (p, x) => (x.kind === 'tickets' ? (x.column ? colOf(p, x.column)?.name ?? 'A column that is gone' : x.who === null ? 'Your tickets' : `Tickets of ${nameIn(memberOf(p, x.who) ?? { id: x.who, name: null })}`) : x.kind === 'bars' ? (x.number === 'came' ? 'Came in, day by day' : 'Done, day by day') : x.kind === 'note' ? 'Note' : PANELS[x.kind])
+export const panelName = (p, x) => (x.kind === 'tickets' ? (x.column ? colOf(p, x.column)?.name ?? 'A column that is gone' : x.who === null ? 'Your tickets' : `Tickets of ${nameIn(memberOf(p, x.who) ?? { id: x.who, name: null })}`) : x.kind === 'bars' ? (x.number === 'came' ? 'Came in, day by day' : 'Done, day by day') : x.kind === 'note' ? 'Note' : x.kind === 'extension' ? `${x.part}, ${extName(p, x.extension)}` : PANELS[x.kind])
 const rows = (cx, p, l, none) => (l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>${soonMark(s)}<small>${s.who ? nameIn(s.who) : 'You'}</small></li>`)}</ul>` : html`<p class="sm">${none}</p>`)
 const card = (title, body, { right = '', to = null, says = '' } = {}) => html`<section class="k-card pov" aria-label=${title}><div class="k-who"><h2>${title}</h2><span></span>${right}</div>${body}${to ? html`<div class="k-acts"><span></span><a class="k-out" href=${to.href}>${to.name} ${icon('next', 14)}</a></div>` : ''}</section>`
 const LATELY = 6, ROWS = 6
+// ---- what a connected extension brings: one part of its panel as a panel here
+const stripsOf = (cx, p) => stripsNow(p.id, p.page?.repo ?? null, () => cx?.draw())
+const extName = (p, id) => stripsNow(p.id, p.page?.repo ?? null).strips.find((s) => s.extension === id)?.name ?? id.charAt(0).toUpperCase() + id.slice(1)
+/** The parts that can stand alone: those the strip draws, of extensions that need no choice any more. */
+const partsOf = (cx, p) => stripsOf(cx, p).strips.filter((s, i, l) => !s.needs?.length && l.findIndex((y) => y.extension === s.extension) === i).flatMap((s) => (s.parts ?? []).filter((t, j, l) => l.findIndex((y) => y.name === t.name) === j && partOf(s, t)).map((t) => ({ kind: 'extension', extension: s.extension, part: t.name })))
+function fromExtension(cx, p, x) {
+  const h = stripsOf(cx, p), s = h.strips.find((y) => y.extension === x.extension), t = s?.parts?.find((y) => y.name === x.part), name = s?.name ?? extName(p, x.extension)
+  const head = whose({ sign: sign(s?.connection.icon ?? x.extension, 22), name, from: s && s.connection.name !== s.name ? s.connection.name : '', right: t?.old && t.items.length ? html`<span class="k-chip">As it was</span>` : '' })
+  if (!h.at) return html`<section class="k-card pov pxe" aria-label=${`${x.part}, ${name}`} aria-busy="true">${head}<h3 class="k-ph">${x.part}</h3><p class="k-tm">Asking ${name}…</p></section>`
+  const drawn = s && t && !s.needs?.length ? partOf(s, t) : null
+  if (!drawn) return html`<section class="pov pxe gone" aria-label=${`${x.part}, ${name}`}>${head}<h3 class="k-ph">${x.part}</h3><p class="sm">${!s ? `${name} is not connected any more, so this stands empty.` : s.needs?.length ? `${name} does not know yet which of its projects belongs here. Choose it in the card of extensions under this page.` : `${name} shows no “${x.part}” in projects any more.`}</p>${s?.needs?.length ? '' : html`<div class="k-acts"><a class="btn sm" href=${s ? `#/connections/${s.connection.id}` : '#/connections'}>${s ? `Look at ${name}` : `Connect ${name} again`}</a></div>`}</section>`
+  return html`<section class="k-card pov pxe" aria-label=${`${x.part}, ${name}`}>${head}${drawn}</section>`
+}
 function panel(cx, p, x, w) {
   const open = !OVER.includes(p.state), all = here(p)
   if (x.kind === 'waits') return w.length ? html`<div class="pow" role="group" aria-label="Waits for you">${w.map((y) => wants(cx, p, y))}</div>` : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
@@ -54,6 +69,7 @@ function panel(cx, p, x, w) {
   if (x.kind === 'tickets') { const c = x.column ? colOf(p, x.column) : null, l = c ? inColumn(p, c) : x.column ? [] : all.filter((s) => s.state !== 'done' && (x.who === null ? !s.who : String(s.who?.id) === String(x.who))); return card(panelName(p, x), rows(cx, p, l.slice(0, ROWS), x.column && !c ? 'This column is not on the board any more.' : 'None now.'), { right: l.length > ROWS ? html`<small class="sm">${ROWS} of ${l.length}</small>` : '', to: { href: boardTo(cx, p), name: 'Open the board' } }) }
   if (x.kind === 'bars') { const l = p.days[x.number] ?? [], sum = l.reduce((a, b) => a + b, 0), y = p.numbers.find((k) => k.id === x.number), was = y?.than; return card(panelName(p, x), sum ? html`${bars(l.map((v) => ({ value: v, state: v ? 'ok' : 'calm' })), { height: 56, label: `${x.number === 'came' ? 'Came in' : 'Done'} on each of the last 7 days: ${l.join(', ')}` })}<p class="sm">${n_(sum, 'ticket', 'tickets')} in 7 days${was === null || was === undefined ? '' : `, ${was} in the 7 days before`}. The last bar is today.</p>` : html`<p class="sm">${x.number === 'came' ? 'Nothing came in from outside in 7 days.' : 'No ticket was finished in 7 days.'} A bar for each day stands here once there is one.</p>`) }
   if (x.kind === 'note') return html`<section class="k-card pov pon" aria-label="Note"><div class="rch">${rich(x.text)}</div></section>`
+  if (x.kind === 'extension') return fromExtension(cx, p, x)
   if (x.kind === 'limits') { const u = useOf(p); return card(open ? PANELS.limits : 'What it used', html`<p class="sm">${u ? u.words : 'Nothing used yet'}</p>${open ? html`<div class="jmp">${purse(cx, p)}</div>` : ''}`) }
   if (x.kind === 'files') { const l = all.filter(something).slice(-5).reverse(); return card(PANELS.files, l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a><small>${s.state === 'done' ? when(s.handedAt ?? s.since) : 'not finished'}</small></li>`)}</ul>` : html`<p class="sm">Nothing is made yet. Results and files of the tickets stand here.</p>`, l.length ? { right: html`<button type="button" class="btn xs" onclick=${() => look(cx, p)}>See all</button>` } : {}) }
   return ''
@@ -64,9 +80,9 @@ const copyOf = (o) => ({ numbers: [...o.numbers], panels: o.panels.map((c) => c.
 const same = (a, b) => JSON.stringify([a.numbers, a.panels]) === JSON.stringify([b.numbers, b.panels])
 const ONCE = ['waits', 'board', 'lately', 'team', 'runs', 'limits', 'files']
 /** What can still be added: every panel once, and those of a column, of one of the team, of a number, and a note. */
-function toAdd(p, a) {
-  const has = a.panels.flat(), k = (x) => JSON.stringify([x.kind, x.column ?? null, x.who ?? null, x.number ?? null])
-  const l = [...ONCE.map((kind) => ({ kind })), ...p.columns.map((c) => ({ kind: 'tickets', column: c.id })), ...p.team.map((m) => ({ kind: 'tickets', who: m.id })), { kind: 'tickets', who: null }, { kind: 'bars', number: 'done' }, { kind: 'bars', number: 'came' }]
+function toAdd(cx, p, a) {
+  const has = a.panels.flat(), k = (x) => JSON.stringify([x.kind, x.column ?? null, x.who ?? null, x.number ?? null, x.extension ?? null, x.part ?? null])
+  const l = [...ONCE.map((kind) => ({ kind })), ...p.columns.map((c) => ({ kind: 'tickets', column: c.id })), ...p.team.map((m) => ({ kind: 'tickets', who: m.id })), { kind: 'tickets', who: null }, { kind: 'bars', number: 'done' }, { kind: 'bars', number: 'came' }, ...partsOf(cx, p)]
   return [...l.filter((x) => !has.some((y) => k(y) === k(x))), { kind: 'note', text: '' }]
 }
 function arranging(cx, p) {
@@ -88,7 +104,7 @@ function arranging(cx, p) {
   const left = html`<span class="flp">${icon('next', 16)}</span>`, up = html`<span class="trn">${icon('next', 16)}</span>`, down = html`<span class="trd">${icon('next', 16)}</span>`
   return html`<div class="poa k-card" role="group" aria-label="Arrange the Overview"><div><b>Arrange this page</b><p class="sm">Take numbers and panels away, add others, and put them where you want them${isPhone() ? '' : ', by the arrows or by dragging'}. Nothing changes before you keep it.</p></div><span class="gap"></span>${p.overview.own ? html`<button type="button" class="btn" onclick=${back}>${p.overview.all ? 'Back to the layout of all projects' : 'Back to Evoflock’s layout'}</button>` : ''}${p.overview.own || p.overview.all ? html`<button type="button" class="btn" ?disabled=${!same(a, p.overview)} data-tip=${same(a, p.overview) ? null : 'Keep your changes first'} onclick=${() => forAll(p.overview.own ? 'all' : 'all-off')}>${p.overview.own ? 'Use for all my projects' : 'Evoflock’s layout for all again'}</button>` : ''}<button type="button" class="btn qt" onclick=${() => cx.set({ arr: null })}>Never mind</button><button type="button" class="btn pri" ?disabled=${same(a, p.overview)} onclick=${keep}>Keep it</button></div>
 <div class="pon_ ed">${a.numbers.map((id, i) => html`<div key=${id} class="poe" draggable=${can ? 'true' : null} ondragstart=${grab({ kind: 'n', i, name: NUMBERS[id] })} ondragend=${can ? clear : null} ondragover=${over('n')} ondragleave=${out} ondrop=${dropN(i)}>${numberOf(p, id)}<span class="pot_">${b(`${NUMBERS[id]}: to the left`, left, () => swap(a.numbers, i, i - 1), i === 0)}${b(`${NUMBERS[id]}: to the right`, 'next', () => swap(a.numbers, i, i + 1), i === a.numbers.length - 1)}${b(`${NUMBERS[id]}: take away`, 'close', () => { a.numbers.splice(i, 1); draw() })}</span></div>`)}${free.length && a.numbers.length < MAX_NUMBERS ? html`<div class="poe add">${pick({ value: '', label: 'Add a number', options: [{ value: '', label: 'Add a number' }, ...free.map((id) => ({ value: id, label: NUMBERS[id] }))], onchange: (v) => { if (v) { a.numbers.push(v); draw() } } })}</div>` : ''}</div>
-<div class="poc ed">${a.panels.map((col, c) => { const l = toAdd(p, a)
+<div class="poc ed">${a.panels.map((col, c) => { const l = toAdd(cx, p, a)
     return html`<div key=${c} class="pod" role="group" aria-label=${`Column ${c + 1} of 3`} ondragover=${over('p')} ondragleave=${out} ondrop=${dropP(c, null)}>${col.map((x, i) => html`<div class="pox" ondragover=${over('p')} ondragleave=${out} ondrop=${dropP(c, i)}><div class="pot_" draggable=${can ? 'true' : null} ondragstart=${grab({ kind: 'p', c, i, name: panelName(p, x) })} ondragend=${can ? clear : null}><b class="el">${panelName(p, x)}</b><span class="gap"></span>${b(`${panelName(p, x)}: one column to the left`, left, () => to(c, i, -1), c === 0)}${b(`${panelName(p, x)}: up`, up, () => swap(col, i, i - 1), i === 0)}${b(`${panelName(p, x)}: down`, down, () => swap(col, i, i + 1), i === col.length - 1)}${b(`${panelName(p, x)}: one column to the right`, 'next', () => to(c, i, 1), c === 2)}${b(`${panelName(p, x)}: take away`, 'close', () => { col.splice(i, 1); draw() })}</div>${x.kind === 'note' ? html`<label class="vh" for=${`pon${c}${i}`}>The words of the note</label><textarea id=${`pon${c}${i}`} class="fd" rows="3" maxlength="600" placeholder="What everybody should see here" value=${x.text} oninput=${(_e, t) => { x.text = t.value }}></textarea>` : ''}</div>`)}
 ${col.length < MAX_PANELS ? pick({ value: '', label: `Add a panel to column ${c + 1}`, options: [{ value: '', label: 'Add a panel' }, ...l.map((x, i) => ({ value: String(i), label: panelName(p, x) }))], onchange: (v) => { if (v !== '') { col.push({ ...l[Number(v)] }); draw() } } }) : ''}</div>` })}</div>`
 }

@@ -281,6 +281,20 @@ test('tickets of a connected Linear stand on the board to read, in the column of
   // they are not somebody's of the team: a choice of one hides them
   await choose(page, 'Whose tickets', 'Moss')
   await expect(late).toHaveCount(0)
+  // a part of Linear's panel can stand on the Overview as a panel of its own, and stays, dashed, when Linear is gone
+  await open(page, at(''))
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  await choose(page, 'Add a panel to column 1', 'Issues, Linear')
+  await page.getByRole('button', { name: 'Keep it', exact: true }).click()
+  const issues = page.getByRole('region', { name: 'Issues, Linear' })
+  await expect(issues.getByRole('link', { name: 'Clock is one hour late' })).toHaveAttribute('href', 'https://linear.app/tide/issue/TID-7')
+  await expect(issues).toContainText('In Progress')
+  await page.unroute('**/api/extension-strips**')
+  await page.route('**/api/extension-strips**', (route) => route.fulfill({ json: { strips: [] } }))
+  await page.evaluate(async () => { const at = '/lib/extension-strip.js'; (await import(at)).forgetStrips() })
+  await open(page, at('/board')); await open(page, at(''))
+  await expect(issues).toContainText('Linear is not connected any more')
+  await expect(issues.getByRole('link', { name: 'Connect Linear again' })).toBeVisible()
   expect(wrong).toEqual([])
 })
 

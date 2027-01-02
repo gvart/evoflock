@@ -300,3 +300,19 @@ test('its person makes one Overview the layout of all projects, without what bel
   all.change(b.id, { overview: 'all-off' })
   assert.deepEqual([ov(b.id).all, ov(b.id).numbers, ov(a.id).numbers], [false, OVERVIEW.numbers, ['open', 'came']])
 })
+
+test('a panel of an extension names the extension and one part of its panel, and nothing else', () => {
+  const from = (x: unknown) => overviewFrom({ panels: [[x], [], []] }, OVERVIEW, TEAM_COLUMNS, [1, 2]).panels[0]
+  assert.deepEqual(from({ kind: 'extension', extension: 'linear', part: ' Issues ' }), [{ kind: 'extension', extension: 'linear', part: 'Issues' }])
+  const bad = (x: unknown, m: RegExp) => assert.throws(() => from(x), m)
+  bad({ kind: 'extension', part: 'Issues' }, /by its id/)
+  bad({ kind: 'extension', extension: '../x', part: 'Issues' }, /by its id/)
+  bad({ kind: 'extension', extension: 'linear' }, /one part of its panel/)
+  bad({ kind: 'extension', extension: 'linear', part: 'x'.repeat(61) }, /one part of its panel/)
+  bad({ kind: 'extension', extension: 'linear', part: 'Issues', text: 'more' }, /takes nothing else/)
+  bad({ kind: 'note', text: 'Words', extension: 'linear' }, /only a panel of an extension/)
+  // two parts of one extension may stand, the same part twice not; the older kinds are checked as before
+  assert.equal(overviewFrom({ panels: [[{ kind: 'extension', extension: 'linear', part: 'Issues' }, { kind: 'extension', extension: 'linear', part: 'Cycle' }], [{ kind: 'tickets', column: 'done' }], [{ kind: 'bars', number: 'came' }]] }, OVERVIEW, TEAM_COLUMNS, [1, 2]).panels[0]!.length, 2)
+  assert.throws(() => overviewFrom({ panels: [[{ kind: 'extension', extension: 'linear', part: 'Issues' }], [{ kind: 'extension', extension: 'linear', part: 'Issues' }], []] }, OVERVIEW, TEAM_COLUMNS, [1, 2]), /only once/)
+  assert.throws(() => from({ kind: 'team', who: 1 }), /takes nothing else/)
+})

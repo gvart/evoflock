@@ -80,12 +80,12 @@ export const NUMBERS = ['done', 'pace', 'sentBack', 'plan', 'waiting', 'open', '
 export type NumberId = typeof NUMBERS[number]
 /** `value` and `than` are counted in the same way: `than` is the seven days before, or what it is a part of. `unit`: how the page writes them. */
 export type NumberView = { id: NumberId; value: number | null; than: number | null; unit: 'count' | 'ms' | 'share' | 'usd'; against: 'before' | 'of' | 'limit' }
-export const PANELS = ['waits', 'board', 'lately', 'team', 'runs', 'tickets', 'bars', 'note', 'limits', 'files'] as const
+export const PANELS = ['waits', 'board', 'lately', 'team', 'runs', 'tickets', 'bars', 'note', 'limits', 'files', 'extension'] as const
 export type PanelKind = typeof PANELS[number]
-/** `tickets`: those of one column or one of the team. `bars`: one number, day by day. `note`: words. */
-export type Panel = { kind: PanelKind; column?: string; who?: number; number?: NumberId; text?: string }
+/** `tickets`: those of one column or one of the team. `bars`: one number, day by day. `note`: words. `extension`: one part of the panel a connected extension brings to a project, by the extension's id and the part's name. */
+export type Panel = { kind: PanelKind; column?: string; who?: number; number?: NumberId; text?: string; extension?: string; part?: string }
 export type Overview = { numbers: NumberId[]; panels: Panel[][] }
-const MAX_NUMBERS = 6, COLS = 3, MAX_PANELS = 8, MAX_NOTE = 600
+const MAX_NUMBERS = 6, COLS = 3, MAX_PANELS = 8, MAX_NOTE = 600, MAX_PART = 60
 export const OVERVIEW: Overview = { numbers: ['done', 'pace', 'sentBack', 'plan'], panels: [[{ kind: 'waits' }], [{ kind: 'board' }, { kind: 'lately' }], [{ kind: 'team' }, { kind: 'runs' }]] }
 export const overviewOf = (own: string | null): Overview => (own === null ? OVERVIEW : JSON.parse(own) as Overview)
 /** A layout for every project of a home: what belongs to one project alone is left out (its notes, the tickets of one of its team). */
@@ -106,7 +106,7 @@ export function overviewFrom(v: unknown, had: Overview, cols: Column[], team: nu
     if (!Array.isArray(panels) || panels.length !== COLS || panels.some((c) => !Array.isArray(c) || c.length > MAX_PANELS)) throw new No(`panels are ${COLS} columns with up to ${MAX_PANELS} panels each`)
     p = (panels as unknown[][]).map((col) => col.map((x) => {
       if (typeof x !== 'object' || x === null) throw new No('a panel has a kind')
-      const { kind, column, who, number, text, ...rest } = x as Record<string, unknown>
+      const { kind, column, who, number, text, extension, part, ...rest } = x as Record<string, unknown>
       if (Object.keys(rest).length) throw new No(`unexpected fields in a panel: ${Object.keys(rest).join(', ')}`)
       if (!PANELS.includes(kind as PanelKind)) throw new No(`the kind of a panel is one of ${PANELS.join(', ')}`)
       const out: Panel = { kind: kind as PanelKind }
@@ -120,10 +120,18 @@ export function overviewFrom(v: unknown, had: Overview, cols: Column[], team: nu
       } else if (kind === 'note') {
         if (typeof text !== 'string' || !text.trim() || text.length > MAX_NOTE) throw new No(`a note has up to ${MAX_NOTE} letters`)
         out.text = text.trim()
-      } else if (column !== undefined || who !== undefined || number !== undefined || text !== undefined) throw new No(`a panel of the kind ${String(kind)} takes nothing else`)
+      } else if (kind === 'extension') {
+        if (typeof extension !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(extension)) throw new No('a panel of an extension names the extension by its id')
+        if (typeof part !== 'string' || !part.trim() || part.length > MAX_PART || /[\u0000-\u001f]/.test(part)) throw new No(`a panel of an extension names one part of its panel, up to ${MAX_PART} letters`)
+        out.extension = extension; out.part = part.trim()
+      }
+      if (kind !== 'extension' && (extension !== undefined || part !== undefined)) throw new No('only a panel of an extension names an extension and a part')
+      if (kind === 'extension') {
+        if (column !== undefined || who !== undefined || number !== undefined || text !== undefined) throw new No('a panel of the kind extension takes nothing else')
+      } else if (!['tickets', 'bars', 'note'].includes(kind as string) && (column !== undefined || who !== undefined || number !== undefined || text !== undefined)) throw new No(`a panel of the kind ${String(kind)} takes nothing else`)
       return out
     }))
-    const once = p.flat().filter((x) => x.kind !== 'tickets' && x.kind !== 'note' && x.kind !== 'bars').map((x) => x.kind)
+    const once = p.flat().filter((x) => x.kind !== 'tickets' && x.kind !== 'note' && x.kind !== 'bars').map((x) => (x.kind === 'extension' ? `extension ${x.extension} ${x.part}` : x.kind))
     if (new Set(once).size !== once.length) throw new No('a panel of this kind stands only once')
   }
   return { numbers: n, panels: p }
