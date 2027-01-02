@@ -8,7 +8,7 @@ import { frame } from './app-frame.js'
 import { large } from './backup-parts.js'
 
 const AT = '/packages'
-export const SOURCE = { npm: 'npm', python: 'PyPI', browser: 'Debian' }
+export const SOURCE = { npm: 'npm', python: 'PyPI', browser: 'Debian', voice: 'Hugging Face' }
 const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 const take = (cx, id, words) => did(() => del(`${AT}/${id}`), words).then((r) => { if (r) { cx.data = r; cx.draw() } })
 async function remove(cx, s) {
@@ -22,7 +22,7 @@ const row = (cx, s) => { const names = and(s.top.map((t) => t.name)), who = s.by
 <span class="pkf">${who.length ? who.map((c) => html`<a key=${c.id} href=${cx.href('now', { c: c.id })} title=${nameOf(c)} aria-label=${nameOf(c)}>${creature(c, 28, { awake: true })}</a>`) : html`<span class="sm">Nobody now</span>`}</span>
 <button type="button" class="tx" aria-label=${`Remove ${names}`} onclick=${() => void remove(cx, s)}>Remove</button></li>` }
 
-const RULES = [['From npm and PyPI only.', 'The browser comes from Debian, and only after your yes.'], ['The same for everybody.', 'Exact versions, each checked by its checksum.'], ['Nothing runs while it is fetched.', 'Scripts for the installation are left out.'], ['Read only.', 'No agent can change what another one uses.'], ['Not the very newest.', 'Versions younger than three days are passed over, as a stolen package is mostly found by then.']]
+const RULES = [['From npm and PyPI only.', 'The browser comes from Debian and a voice from Hugging Face, and only after your yes.'], ['The same for everybody.', 'Exact versions, each checked by its checksum.'], ['Nothing runs while it is fetched.', 'Scripts for the installation are left out.'], ['Read only.', 'No agent can change what another one uses.'], ['Not the very newest.', 'Versions younger than three days are passed over, as a stolen package is mostly found by then.']]
 
 export default {
   css: true, every: 5000,

@@ -115,6 +115,8 @@ export const NEWS: readonly New[] = [
     text: "A step can say what it costs your person of their own money, such as a hall or a ticket for a train: whoever is in charge notes it with project_board (do ticket, cost), and paid once your person paid it. Your person sees what is paid, what is promised and what is left of what the project may cost them. It only keeps count: nothing is paid by it." },
   { id: "started-once", from: [595], when: (h) => h.inProject && connected(h, /^github/i), tools: [],
     text: "When you send things out in a team at GitHub, the same workflow is not started twice at the same commit by mistake, so a wake that was cut off cannot deploy twice. You are told when it was started: look how it went, and give again when it should run once more. Taking back a pull request goes on with the one that is open for that already." },
+  { id: "speak", from: [617], when: (h) => h.commands && h.person, tools: ["speak"],
+    text: "speak has a text read aloud by a free voice on this computer, in English, German or Russian, when you live in a container: for a film or a message, without an account or a cost. Your person chooses the voice once, for the whole home. You get the sound and the time of each word, which timeline_file takes for subtitles." },
 ];
 
 /** state: the ids of what it was told, as a list */
