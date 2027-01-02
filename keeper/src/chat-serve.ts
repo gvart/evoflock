@@ -1,5 +1,6 @@
 import { readWants } from './wants.ts'
 import { readRoom } from './room.ts'
+import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -47,14 +48,18 @@ export function talkIn(db: BrainDb, count: number, before: number): BrainWord[] 
 
 /** So much more than it may send is read, and dropped. */
 const READ_ON = 400 * 1024 * 1024
+/** From this size on the same content is kept once. */
+const ONCE_FROM = 64 * 1024
 /** Takes the body of a request as one file. */
 export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null, name: string | null): Promise<FileRef> {
   const { most: room, why } = chat.roomFor(by)
   const tooBig = () => new No(why, 413)
   const id = chat.newFileId(), part = `${chat.fileAt(id)}.part`
   let size = 0
+  const sum = createHash('blake2b512')
   const count = new Transform({ transform(b: Buffer, _e, done) {
     size += b.length
+    if (size <= room) sum.update(b)
     // one that is too big is read on and dropped, so whoever sends it hears why; but not for ever
     if (size > Math.max(0, room) + READ_ON) return done(tooBig())
     done(null, size > room ? undefined : b)
@@ -64,7 +69,9 @@ export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null
     if (size > room) throw tooBig()
     if (size === 0) throw new No('the file is empty')
     renameSync(part, chat.fileAt(id))
-    return chat.keep(id, by, name, size)
+    const kept = chat.keep(id, by, name, size)
+    if (size >= ONCE_FROM) chat.once(id, sum.digest('hex'))
+    return kept
   } catch (err) { rmSync(part, { force: true }); throw err }
 }
 

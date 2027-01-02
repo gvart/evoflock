@@ -2,7 +2,7 @@ import { statements } from './statements.ts'
 import type { Wants } from './wants.ts'
 import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { oneLine } from './board.ts'
@@ -154,6 +154,9 @@ CREATE TRIGGER IF NOT EXISTS words_ad AFTER DELETE ON words BEGIN INSERT INTO wo
 CREATE TRIGGER IF NOT EXISTS words_au AFTER UPDATE OF text ON words BEGIN
   INSERT INTO words_fts(words_fts, rowid, text) VALUES ('delete', old.id, old.text); INSERT INTO words_fts(rowid, text) VALUES (new.id, new.text); END;
 CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL);
+/* what is in a large file, so that the same one is on the disk once */
+CREATE TABLE IF NOT EXISTS file_sums (id TEXT PRIMARY KEY, sum TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS file_sums_sum ON file_sums(sum);
 CREATE TABLE IF NOT EXISTS word_files (word_id INTEGER NOT NULL REFERENCES words(id), pos INTEGER NOT NULL, file_id TEXT NOT NULL REFERENCES files(id), name TEXT NOT NULL, PRIMARY KEY (word_id, pos));
 CREATE INDEX IF NOT EXISTS word_files_file ON word_files(file_id);
 CREATE TABLE IF NOT EXISTS faces (word_id INTEGER NOT NULL REFERENCES words(id), creature INTEGER NOT NULL, face TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (word_id, creature, face));
@@ -885,10 +888,18 @@ export class Chat {
     this.sweep()
     return { id, name: n, type, size }
   }
+  /** A film goes through several hands, and each hands it on as a file of its own: the same content takes the room on the disk
+   *  once. Each name goes by itself, and the last one takes the content along. Nothing writes into a file that is kept. */
+  once(id: string, sum: string): void {
+    const twin = this.all('SELECT id FROM file_sums WHERE sum = ? AND id <> ?', sum, id).map((r) => this.fileAt(r.id as string)).find((f) => existsSync(f)), at = this.fileAt(id)
+    this.run('INSERT OR REPLACE INTO file_sums VALUES (?, ?)', id, sum)
+    if (twin) try { linkSync(twin, `${at}.part`); renameSync(`${at}.part`, at) } catch { rmSync(`${at}.part`, { force: true }) /* a disk that can't: then it is there twice */ }
+  }
   /** Files in no message a day after they came. Those of a creature wait longer: what it said to its owner alone is read from its brain, whenever that is. */
   private sweep(): void {
     for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files) AND id NOT IN (SELECT file_id FROM held)', this.now() - DAY, this.now() - 30 * DAY)) {
       this.run('DELETE FROM files WHERE id = ?', f.id as string)
+      this.run('DELETE FROM file_sums WHERE id = ?', f.id as string)
       rmSync(this.fileAt(f.id as string), { force: true })
     }
   }
