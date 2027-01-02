@@ -2404,6 +2404,11 @@ extension's file (`evoflock-extension.json`) that has a `look`:
 - **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
   Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
   handles the key itself, so nothing inside the page can stand in its way.
+- **After an update of Evoflock.** The home checks every kept extension again each time the app asks for them, against
+  the app's colours and rules of that version. One that no longer fits (its text would be hard to read on the new
+  colours, or its file holds what this version does not know) is off on every device, stays under "Your app" with a
+  dashed border and why, and can be removed there. Nothing is thrown away by itself. A look that was switched off on
+  another device is also gone from this one at its next start.
 - **It can arrange the app too.** The same file may have `arrange`, with or without a look: `menu` with `order`, `hide` and
   `names` for Home (`front`), Everything (`work`), `projects`, `agents` and How it works (`guide`); `home` with `order` and
   `hide` for the kinds of tiles (`waits`, `agents`, `projects`, `trainings`, `better`, `planned`, `extensions`); and `first`,

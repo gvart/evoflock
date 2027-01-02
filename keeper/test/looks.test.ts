@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -258,4 +258,40 @@ test('an extension from a repository that changes the app: its look, arrangement
   assert.deepEqual([s.list.length, s.list[0]!.name, s.list[0]!.look], [1, 'Morning round 2', {}])
   assert.deepEqual(keepFrom(dir, base, { id: e.id, name: e.name }, 'dana/morning-round', 7), { kept: false })
   assert.equal(readLooks(dir).list.length, 0)
+})
+
+test('after an update of the app a kept look that no longer reads well, or a kept file of another shape, is off and says why, and can be removed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'looks-')), said: [number, any][] = []
+  let css = CSS
+  const make = () => lookPages({ dir, tokens: () => css, now: () => 5, json: (_r: unknown, s: number, b: unknown) => void said.push([s, b]), readBody: async (req: any) => req.body, log: () => {} } as any)
+  let route = make()
+  const call = async (method: string, path: string, body?: unknown) => { assert.equal(await route({ method, headers: {}, body } as any, {} as any, path), true); return said.at(-1)! }
+  // a look that sets only the dark ground, with an arrangement: it reads well on the app's text of today
+  const [, a] = await call('POST', '/api/looks', { name: 'Ink', look: { dark: { bg: '#101418', surface: '#161B21', raised: '#1E252D' } }, arrange: { menu: { order: ['work', 'front'], hide: ['guide'] }, first: 'work' } })
+  const [, on] = await call('PUT', '/api/looks/on', { id: a.added })
+  assert.deepEqual([on.on, on.list[0].unfit], [a.added, undefined], 'what was just checked fits')
+
+  // the app is updated and its own dark text is another: on that ground nobody could read it
+  css = CSS.replace(/(--t1:\s*)#[0-9A-Fa-f]{6}/g, '$1#15181D').replace(/(--t2:\s*)#[0-9A-Fa-f]{6}/g, '$1#1B2027').replace(/(--t3:\s*)#[0-9A-Fa-f]{6}/g, '$1#222831')
+  route = make()
+  const [, after] = await call('GET', '/api/looks')
+  assert.equal(after.on, null, 'the app is not left with a look nobody can read')
+  assert.deepEqual([after.list[0].id, after.list[0].name, after.list[0].look, after.list[0].arrange, after.list[0].facts], [a.added, 'Ink', {}, undefined, null])
+  assert.match(after.list[0].unfit[0], /4\.5|read/i)
+  assert.equal((await call('PUT', '/api/looks/on', { id: a.added }))[0], 409)
+  // nothing was thrown away: with the colours it was made for it is on again
+  css = CSS; route = make()
+  assert.equal((await call('GET', '/api/looks'))[1].on, a.added)
+
+  // a kept file that holds what this version cannot read: each is answered, off, and the rest of the list stands
+  const good = readLooks(dir).list[0]!, other = { ...good, id: 'b'.repeat(16), name: 'Other' }
+  for (const bad of [{ ...good, screens: { a: 1 } }, { ...good, screens: [{ id: 'x' }] }, { id: good.id, name: 'Ink' }, { ...good, look: null }, { ...good, arrange: { menu: 'all', first: 7 } }, { ...good, look: { dark: { bg: 'url(x)' } } }]) {
+    writeFileSync(join(dir, 'app-looks.json'), JSON.stringify({ list: [bad, 'a word', null, other], on: good.id }))
+    const [status, got] = await call('GET', '/api/looks')
+    assert.equal(status, 200); assert.equal(got.on, null, JSON.stringify(bad))
+    assert.deepEqual(got.list.map((x: any) => [x.id, !!x.unfit]), [[good.id, true], [other.id, false]], JSON.stringify(bad))
+  }
+  // and it can be removed
+  assert.equal((await call('DELETE', `/api/looks/${good.id}`))[0], 200)
+  assert.deepEqual((await call('GET', '/api/looks'))[1].list.map((x: any) => x.id), [other.id])
 })

@@ -12,7 +12,7 @@ const NAME = /^[a-z0-9-]{1,12}$/, VALUE = /^(#[0-9a-fA-F]{6}|\d{1,2}px)$/
 /** How long a look is tried before it goes back by itself. */
 export const TRY_MS = 30_000
 const listeners = new Set()
-let set = [] // the names that are set now
+let set = null // the names that are set now; at first those that theme.js set from what this device remembered
 let known = { list: [], on: null }
 let trying = null // { it, until, timer }
 let bar = null
@@ -54,7 +54,12 @@ export const onOwnLook = (fn) => { listeners.add(fn); return () => listeners.del
 const tell = () => { paint(); drawBar(); for (const fn of listeners) fn() }
 
 function paint() {
-  const side = seen()?.look?.[el.dataset.theme] ?? {}
+  // until the home has answered, the look is the one this device remembered, as theme.js began with it; after that, what
+  // the home says: so a look that was switched off on another device, or no longer fits, is taken back here too
+  let was = {}
+  try { was = JSON.parse(mem(localStorage, 'own-look') ?? 'null') ?? {} } catch { /* nothing remembered */ }
+  set ??= Object.values(was).flatMap((side) => Object.keys(side ?? {})).filter((n) => NAME.test(n))
+  const side = (known.loaded || trying || plain() ? seen()?.look : was)?.[el.dataset.theme] ?? {}
   for (const n of set) if (!(n in side)) el.style.removeProperty(`--${n}`)
   set = Object.keys(side).filter((n) => NAME.test(n) && VALUE.test(side[n]))
   for (const n of set) el.style.setProperty(`--${n}`, side[n])
