@@ -43,5 +43,5 @@ would show from the answers, which card a link becomes, and what each button wou
 ## In a home
 
 Push the folder to a public repository and add it under Extensions, Find more. Before or after that, the person
-connects the tool server itself under Extensions, Services ("A tool server", by signing in) at exactly the address in
+connects the tool server itself under Extensions, Services ("Tool server (MCP)", by signing in) at exactly the address in
 `connect.at`: the extension works with that connection and has none of its own.
