@@ -286,6 +286,11 @@ for (const [width, theme] of LOOKS) test(`a draft is published from the app, cha
     await page.getByLabel('What is it good at?').fill('Music for scenes')
     await expect(page.getByRole('radiogroup', { name: 'Where people find it' }).getByRole('radio')).toHaveCount(13)
     await page.getByRole('radio', { name: 'Music and sound' }).click()
+    // the arrows go along and choose nothing on the way; Space or Enter does
+    const kinds = page.getByRole('radiogroup', { name: 'Where people find it' }).getByRole('radio'), chosen = page.getByRole('radio', { name: 'Music and sound' })
+    const i = await kinds.evaluateAll((l) => l.indexOf(document.activeElement as HTMLElement))
+    await page.keyboard.press('ArrowRight'); await expect(kinds.nth((i + 1) % 13)).toBeFocused(); await expect(chosen).toBeChecked()
+    await page.keyboard.press('ArrowLeft'); await expect(chosen).toBeFocused()
     await expect(page.getByRole('link', { name: 'Read the licence CC BY-SA 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by-sa/4.0/')
     await page.getByRole('radio', { name: /^CC0 1\.0/ }).click()
     await page.getByLabel('About it', { exact: true }).fill('Tell it the length.')

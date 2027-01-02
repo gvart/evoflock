@@ -28,9 +28,9 @@ test('when its long sleep starts and your part in it are kept', async ({ page })
   await page.getByRole('option', { name: '01:00' }).click()
   await expect(page.getByRole('combobox', { name: 'Long sleep starts: 01:00' })).toBeEnabled()
   expect((await api(page, '/c/3/settings')).settings).toMatchObject({ nightStartHour: 1 })
-  await page.getByRole('radio', { name: 'You only watch' }).click()
+  await page.getByRole('button', { name: 'You only watch' }).click()
   await expect(page.getByText('It lives on its own')).toBeVisible()
-  await page.getByRole('radio', { name: 'You can talk to it' }).click()
+  await page.getByRole('button', { name: 'You can talk to it' }).click()
   await expect(page.getByText('Your messages wake it early')).toBeVisible()
 })
 
@@ -39,8 +39,8 @@ test('which of its plan’s models it uses is chosen on its page Model, and said
   const wrong = await enter(house, page, '#/c/3')
   await page.getByRole('link', { name: /^Thinks with Claude, .*, change it$/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'What Pip thinks with' })).toBeVisible()
-  const every = page.getByRole('radiogroup', { name: 'Everyday wakes' })
-  for (const name of ['Haiku', 'Sonnet']) { await every.getByRole('radio', { name }).click(); await expect(every.getByRole('radio', { name })).toHaveAttribute('aria-checked', 'true'); await expect(every.getByRole('radio', { name })).toBeEnabled() }
+  const every = page.getByRole('group', { name: 'Everyday wakes' })
+  for (const name of ['Haiku', 'Sonnet']) { await every.getByRole('button', { name }).click(); await expect(every.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true'); await expect(every.getByRole('button', { name })).toBeEnabled() }
   expect((await api(page, '/c/3/settings')).settings.models).toMatchObject({ routine: 'sonnet', deep: 'opus' })
   expect(wrong).toEqual([])
 })

@@ -402,7 +402,7 @@ test('one agent takes another model on its own page, and goes back to Claude the
     const list = page.getByRole('radiogroup', { name: 'What Wren thinks with' }), one = (name: RegExp) => list.getByRole('radio', { name })
     await expect(one(/^Claude/)).toHaveAttribute('aria-checked', 'true')
     await expect(one(/^Claude/)).toContainText('In use')
-    await expect(page.getByRole('radiogroup', { name: 'Everyday wakes' }).getByRole('radio')).toHaveText(['Sonnet', 'Opus', 'Haiku'])
+    await expect(page.getByRole('group', { name: 'Everyday wakes' }).getByRole('button')).toHaveText(['Sonnet', 'Opus', 'Haiku'])
     await one(/^Cellar/).click()
     const box = page.getByRole('dialog')
     await expect(box.getByRole('heading')).toHaveText('Wren thinks with Cellar')

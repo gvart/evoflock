@@ -6,3 +6,4 @@
 .asg > section > .tg { margin-top: var(--sp-3) }
 .phn { margin-top: var(--sp-4) }
 .phc { margin: var(--sp-1) 0; font-size: var(--fs-5); font-weight: var(--fw-3); letter-spacing: .06em; font-variant-numeric: tabular-nums; user-select: all }
+.phs p a { text-decoration: underline; text-underline-offset: 3px }
