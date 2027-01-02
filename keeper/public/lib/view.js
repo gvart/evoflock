@@ -11,7 +11,11 @@
 // - style="..." works, though the server's rules forbid it in a page: it is set by code
 class Html { constructor(strings, values) { this.strings = strings; this.values = values } }
 class Raw { constructor(text) { this.text = text } }
+class Still { constructor(what) { this.what = what } }
 export const html = (strings, ...values) => new Html(strings, values)
+/** One element with a key, of a long list that is drawn often: while its markup is the same it isn't looked at again, which is much
+ *  faster, and only what it does when it is pressed is the newest. */
+export const still = (what) => new Still(what)
 /** Markup made by our own code, such as a drawing. Never for words from anywhere else. */
 export const raw = (text) => new Raw(text)
 export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
@@ -24,6 +28,10 @@ function flat(v, fns) {
   if (v === null || v === undefined || v === false || v === true) return ''
   if (Array.isArray(v)) return v.map((x) => flat(x, fns)).join('')
   if (v instanceof Raw) return styled(v.text)
+  if (v instanceof Still) {
+    const own = [], s = flat(v.what, own), key = /^\s*<[\w-]+[^>]*?\skey="([^"]*)"/.exec(s)?.[1]
+    return key === undefined ? flat(v.what, fns) : `<x-still key="${key}" data-at="${fns.push({ s, own }) - 1}"></x-still>`
+  }
   if (!(v instanceof Html)) return esc(v)
   const p = partsOf(v.strings)
   let out = ''
@@ -60,8 +68,15 @@ function dress(el, from, fns) {
   for (const [n, v] of Object.entries(now)) { if (n.startsWith('data-on-')) handle(el, n, fns[Number(v)]); else if (was[n] !== v) setAttr(el, n, v) }
   el[LIVE].attrs = now
 }
+/** What is in a still one: its element as it was written, and what it does, which is always the newest. */
+function opened(piece) {
+  const t = document.createElement('template')
+  t.innerHTML = piece.s.trimStart()
+  return [t.content.firstChild, piece.own.map((_f, i) => (...a) => piece.own[i](...a))]
+}
 function make(from, fns) {
   if (from.nodeType !== 1) return document.importNode(from, false)
+  if (from.localName === 'x-still') { const piece = fns[Number(from.getAttribute('data-at'))], n = make(...opened(piece)); n[LIVE].still = piece; return n }
   const el = document.createElementNS(from.namespaceURI, from.localName)
   // a select needs its options, a field its type, before it takes a value
   for (const k of from.childNodes) el.append(make(k, fns))
@@ -70,6 +85,16 @@ function make(from, fns) {
 }
 const keyOf = (n) => (n.nodeType === 1 ? (n[LIVE]?.attrs?.key ?? n.getAttribute('key')) : null)
 const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName.toLowerCase() === b.nodeName.toLowerCase()
+/** Puts a node where it belongs. What is taken out and put in again loses the focus, a film stops and a frame loads anew:
+ *  one that has any of it stays, and what stands before it goes behind it. */
+function place(el, n, spot) {
+  const here = document.activeElement, holds = (x) => x.contains(here) && here !== document.body, runs = (x) => x.nodeType === 1 && (x.matches('video, audio, iframe') || !!x.querySelector('video, audio, iframe'))
+  if (n.parentNode !== el || !spot || !(holds(n) || runs(n))) return void el.insertBefore(n, spot)
+  const before = []
+  for (let x = spot; x && x !== n; x = x.nextSibling) before.push(x)
+  if (!holds(n) && before.some((x) => holds(x) || runs(x))) return void el.insertBefore(n, spot)
+  n.after(...before)
+}
 function kids(el, from, fns) {
   const keyed = new Map(), wanted = new Set([...from.childNodes].map(keyOf).filter((k) => k !== null))
   // what code put there itself (a layer, a hint) was never drawn, and is not ours to take away
@@ -78,15 +103,28 @@ function kids(el, from, fns) {
   const free = ours.filter((n) => keyOf(n) === null)
   for (const [k, n] of keyed) if (!wanted.has(k)) n.remove()
   let after = null
-  for (const f of from.childNodes) {
-    const k = keyOf(f)
-    let n
+  for (const f_ of from.childNodes) {
+    const k = keyOf(f_)
+    let n, f = f_, piece = null, does = fns
+    if (f.localName === 'x-still') {
+      piece = fns[Number(f.getAttribute('data-at'))]
+      const was = keyed.get(k), had = was?.[LIVE]?.still
+      if (had?.s === piece.s) {
+        had.own = piece.own
+        const spot = after ? after.nextSibling : el.firstChild
+        if (was !== spot) place(el, was, spot)
+        after = was; continue
+      }
+      ;[f, does] = opened(piece)
+    }
     if (k !== null) n = keyed.get(k)
     else { const i = free.findIndex((x) => alike(x, f)); if (i >= 0) { for (const x of free.splice(0, i)) x.remove(); n = free.shift() } }
     if (n && !alike(n, f)) { n.remove(); n = undefined }
-    if (n) patch(n, f, fns); else n = make(f, fns)
+    if (n) patch(n, f, does); else n = make(f, does)
+    if (piece) n[LIVE].still = piece
+    else if (n.nodeType === 1 && n[LIVE].still) n[LIVE].still = null
     const spot = after ? after.nextSibling : el.firstChild
-    if (n !== spot) el.insertBefore(n, spot)
+    if (n !== spot) place(el, n, spot)
     after = n
   }
   for (const n of free) n.remove()

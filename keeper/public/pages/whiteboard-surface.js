@@ -8,7 +8,7 @@ import { inline } from '../lib/rich.js'
 import { namesIn } from '../lib/suggest.js'
 import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
-import { html } from '../lib/view.js'
+import { html, still as calm } from '../lib/view.js'
 import { closes, load as frameIn } from './canvas-live.js'
 import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, leaving, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
 
@@ -464,7 +464,7 @@ export function view(cx) {
   return html`<div class=${`wb${now ? '' : ' was'}${S.drag ? ' drg' : ''}`}>
 <div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)}>
 <div class="wbw" style=${`transform:translate(${S.x}px,${S.y}px) scale(${S.z})`}>
-${all.filter((i) => i.kind === 'section').map((i) => thing(cx, i))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => thing(cx, i))}
+${all.filter((i) => i.kind === 'section').map((i) => calm(thing(cx, i)))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => calm(thing(cx, i)))}
 </div>
 ${!all.length && now && !b.closed ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${names(b.members)} below, or put a note with the tools on the left.` : 'Put a note with the tools on the left, or put agents on this whiteboard to work with you.'}</p></div>` : ''}
 ${now ? here.filter((h) => h.x !== null).map((h) => html`<div class="wbcur" key=${`c${h.creature}`} style=${`left:${h.x * S.z + S.x}px;top:${h.y * S.z + S.y}px;--k:${tint(h)}`}><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M3 2l22 16-11 2-5 11z"/></svg><b>${who(h)}</b></div>`) : ''}

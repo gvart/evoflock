@@ -2,12 +2,25 @@
 export const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000
 let zone
 export const setZone = (z) => { if (z) zone = z }
-const as = (o, ms) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, ...o }).format(new Date(ms))
-const parts = (ms) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]))
+// A form of a date takes long to make and little to use, and a long conversation asks for the same minutes at every letter that is
+// typed: each form is made once, and what came of a minute is kept.
+const forms = new Map(), minutes = new Map(), MOST = 20_000
+const form = (z, o) => { const k = `${z ?? ''} ${JSON.stringify(o)}`; let f = forms.get(k); if (!f) forms.set(k, f = new Intl.DateTimeFormat('en-GB', { ...(z ? { timeZone: z } : {}), ...o })); return f }
+const as = (o, ms) => form(zone, o).format(new Date(ms))
+const FULL = { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
+function parts(ms) {
+  const k = `${zone ?? ''} ${Math.floor(ms / MIN)}`
+  let p = minutes.get(k)
+  if (!p) {
+    if (minutes.size >= MOST) minutes.clear()
+    minutes.set(k, p = Object.fromEntries(form(zone, FULL).formatToParts(new Date(ms)).map((x) => [x.type, x.value])))
+  }
+  return p
+}
 /** "16:41" */
 export const clock = (ms) => { if (!Number.isFinite(ms)) return '–'; const p = parts(ms); return `${p.hour}:${p.minute}` }
 /** Minutes since midnight. */
-export const minuteOf = (ms) => { const p = parts(ms); return Number(p.hour) * 60 + Number(p.minute) + Number(p.second) / 60 }
+export const minuteOf = (ms) => { const p = parts(ms); return Number(p.hour) * 60 + Number(p.minute) + Math.floor((((ms % MIN) + MIN) % MIN) / 1000) / 60 }
 export const midnight = (ms) => ms - Math.round(minuteOf(ms) * MIN) - (ms % 1000)
 export const dayKey = (ms) => { const p = parts(ms); return `${p.year}-${p.month}-${p.day}` }
 /** "24 Dec" */
@@ -32,7 +45,7 @@ export const ago = (ms, now = Date.now()) => (now - ms < 90_000 ? 'just now' : `
 export const morning = (days) => midnight(midnight(Date.now()) + days * DAY + 12 * 60 * MIN) + 7 * 60 * MIN
 
 // The owner's own clock, where it matters when they can do something: the clock of this browser.
-const hereAs = (o, ms, z) => new Intl.DateTimeFormat('en-GB', { ...(z ? { timeZone: z } : {}), ...o }).format(new Date(ms))
+const hereAs = (o, ms, z) => form(z, o).format(new Date(ms))
 const HM = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, YMD = { year: 'numeric', month: '2-digit', day: '2-digit' }
 export const myClock = (ms) => hereAs(HM, ms)
 /** Whether the rest of the app shows another time than the clock here. */

@@ -26,8 +26,14 @@ export function ticketsLike(text, room, projects) {
   const rank = (x) => (String(x.project.room) === String(room) ? 0 : 2) + (x.step.state === 'done' ? 1 : 0)
   return l.sort((a, b) => rank(a) - rank(b) || b.step.since - a.step.since).slice(0, OFFERED)
 }
-/** The text with what was typed after "#" replaced by the key of a ticket. */
-export const withTicket = (text, key) => `${String(text).replace(/#[\w-]*$/, '')}${key} `
+const MOST_TITLE = 120, MOST_ABOUT = 2000
+/** What was said, as a ticket: its first sentence is what is to do, all of it what matters in it. `flat`: the same in one line,
+ *  without marks (lib/rich.js). `files`: their names, which the ticket only tells. */
+export function ticketFrom(text, flat, files = []) {
+  const one = flat(text), first = /^.+?[.!?](?=\s|$)/.exec(one)?.[0] ?? one, title = (first.length > MOST_TITLE ? `${first.slice(0, MOST_TITLE - 1).replace(/\s+\S*$/, '')}…` : first).replace(/[.:]$/, '')
+  const whole = one === first && first.length <= MOST_TITLE, along = files.length ? `Came with it: ${files.join(', ')}` : '', all = [whole ? '' : text.trim(), along].filter(Boolean).join('\n\n')
+  return { title, about: all.length > MOST_ABOUT ? `${all.slice(0, MOST_ABOUT - 1)}…` : all }
+}
 /** How a ticket stands, in a word, and whether that needs its person. */
 export function standsAs(p, s) {
   const col = p.columns?.find((c) => c.id === s.column)?.name ?? ''

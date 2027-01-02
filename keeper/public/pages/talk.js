@@ -28,7 +28,7 @@ import { placeOf } from '../lib/places.js'
 import { stays } from '../lib/stay.js'
 import { clock, date, dayKey, DAY, weekday, when } from '../lib/time.js'
 import { did, icon, isPhone, say } from '../lib/ui.js'
-import { html } from '../lib/view.js'
+import { html, still } from '../lib/view.js'
 import { href } from '../routes.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
 import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-cards.js'
@@ -39,7 +39,7 @@ import { answer as answerWait } from './home-needs.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 import { linkCards } from '../lib/link-cards.js'
-import { projectStrip, ticketCards, ticketList } from '../lib/ticket-cards.js'
+import { makeTicket, projectStrip, takesTicket, ticketCards } from '../lib/ticket-cards.js'
 import { answersLine, toWhom } from '../lib/whom.js'
 import { sign } from './connections-brands.js'
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
@@ -157,6 +157,7 @@ const write = (cx) => { if (chat.write === null) return; chat.write = null; setT
 const besides = (cx, m) => { go(cx, m.id); cx.state.asideOf = m.id; cx.draw(); setTimeout(() => cx.el.querySelector('#tas')?.focus(), 0) }
 const more = (cx, m) => [
   { icon: 'talk', text: 'Say something aside', key: 'd', do: () => besides(cx, m) }, { icon: 'next', text: 'Pass it on', key: 'p', do: () => { cx.state.menu = ''; cx.draw(); void passOn(m) } },
+  ...(m.text && takesTicket(m.room) ? [{ icon: 'jobs', text: 'Make it a ticket', key: 'm', do: () => { cx.state.menu = ''; makeTicket(takesTicket(m.room), m) } }] : []),
   ...(m.creature === null ? [{ icon: 'pen', text: 'Say it better', key: 'b', do: () => better(cx, m) }, { icon: 'undo', text: 'Take it back', key: 't', bad: true, do: () => { cx.state.menu = ''; cx.draw(); void take(m) } }] : []),
 ]
 const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(); if (cx.state.menu) cx.el.querySelector('.flo button')?.focus({ preventScroll: true }) }
@@ -190,7 +191,7 @@ function acts(cx, S, m, up, small) {
   const b = (text, pic, go_, o = {}) => html`<button type="button" class=${`acb${o.on ? ' on' : ''}`} aria-label=${text} data-tip=${small ? text : null} aria-pressed=${o.pressed ?? null} aria-expanded=${o.open ?? null} onclick=${go_}>${icon(pic, 18, o.thick)}${small || o.bare ? '' : text}</button>`
   return html`<div class="tac">${b('Answer', 'undo', () => answer(cx, m))}${b('Feel', 'smile', () => open(cx, 'feel'), { open: String(S.menu === 'feel') })}${b(m.pinned ? 'Kept' : 'Keep', 'star', () => keep(m), { pressed: String(m.pinned), on: m.pinned })}${b('More', 'more', () => open(cx, 'more'), { open: String(S.menu === 'more'), bare: true, thick: 2.4 })}
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
-${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${more(cx, m).map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`
+${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${[...(m.text ? [{ icon: 'copy', text: 'Copy the words', do: () => { cx.state.menu = ''; cx.draw(); void copyText(m.text) } }] : []), ...more(cx, m)].map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`
 }
 /** What they felt, each with its number, to press. */
 const feltBy = (cx, m, w) => (m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((x) => (x === 0 ? 'you' : nameOf(byId(x)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, w)}<span>${f.who.length}</span></button></li>` })}</ul>` : '')
@@ -234,13 +235,13 @@ function list(cx, S, M) {
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
   if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it || x.job).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
-  return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m) })}</ol>`
+  return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return still(moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m)) })}</ol>`
 }
 
 /** A command that was done just now, for those who hear the page. */
 const lately = (S) => { const m = chat.words.get(S.room)?.at(-1); return m?.kind === 'did' && Date.now() - m.at < 8000 ? `${m.did.whole ? '' : `${m.text}: `}${m.did.project ? 'it is a project now' : m.did.say ?? (m.did.ok ? 'done' : 'it did not work for all')}` : '' }
 const about = (r) => (r.kind === 'one' ? `Only you and ${roomName(r)}` : r.members.length > 6 ? `${r.members.length} of them and you` : `${all([...r.members.map((m) => m.name), 'you'])}`)
-async function find(cx) { const m = await findDialog(); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
+async function find(cx, here) { const m = await findDialog(here); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
 const change = async (cx, r) => { const a = await roomDialog(r); if (a === 'closed') { cx.state.room = null; cx.go('talk') } }
 
 /** Whom you write to, beside the words. */
@@ -254,7 +255,7 @@ function composer(cx, S, r) {
   const key = (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) endEdit(r.id); else Object.assign(d, { answers: null, about: '', only: null }); cx.draw() } }
   const bring = (pic, text, kind) => html`<button type="button" class="mi" onclick=${() => { S.menu = ''; cx.draw(); pickFiles(r.id, kind) }}>${icon(pic)}${text}</button>`
   const plus = html`<button type="button" class="rnd" key="plus" aria-label="Add something" data-tip="Add something" aria-expanded=${String(S.menu === 'plus')} ?disabled=${!!d.edit} onclick=${() => open(cx, 'plus')}>${icon('plus', 21)}</button>`
-  return html`<div class="tcm" key=${`c${r.id}`}>${d.edit ? '' : fromFirst(S, r.id, (id) => void jump(cx, id))}${r.kind === 'one' ? staysSoon(r.creature, () => cx.draw()) : ''}${r.kind === 'one' && !phone ? liveView(chat.words.get(r.id) ?? [], { sign: who(r.creature, 22), name: roomName(r), draw: () => cx.draw(), beside: (f, files) => void openFile(f, files) }) : ''}${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${B.html}${suggestions(r.id)}${ticketList(r.id, again)}
+  return html`<div class="tcm" key=${`c${r.id}`}>${d.edit ? '' : fromFirst(S, r.id, (id) => void jump(cx, id))}${r.kind === 'one' ? staysSoon(r.creature, () => cx.draw()) : ''}${r.kind === 'one' && !phone ? liveView(chat.words.get(r.id) ?? [], { sign: who(r.creature, 22), name: roomName(r), draw: () => cx.draw(), beside: (f, files) => void openFile(f, files) }) : ''}${chatState(r, { wake: true })}<form class="cmp" onsubmit=${(e) => { e.preventDefault(); void go_() }}>${B.html}${suggestions(r.id)}
 ${S.menu === 'plus' ? html`<div class="flo up tmm" key="plus" role="group" aria-label="Add something">${bring(PIC, 'Pictures', 'picture')}${bring(FILM, 'Videos', 'film')}${bring('play', 'Sounds', 'sound')}${bring('file', 'Any files', '')}<hr>${r.kind === 'room' ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; S.poll = { q: '', at: ['', ''], busy: false }; cx.draw(); setTimeout(() => cx.el.querySelector('#tq')?.focus(), 0) }}>${icon('ask')}Ask everyone</button>${r.members.length > 1 ? html`<button type="button" class="mi" onclick=${() => { S.menu = ''; open(cx, 'only') }}>${icon('eye')}Say it to only one</button>` : ''}` : ''}<button type="button" class="mi" onclick=${() => { S.menu = ''; d.text = '/'; again() }}>${icon('house')}Ask the house for something</button></div>` : ''}
 ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-label="Who alone gets it">${r.members.map((m) => html`<button type="button" class="mi" key=${m.creature} ?disabled=${m.takesOnly === false} onclick=${() => { S.menu = ''; d.only = m.creature; again() }}>${who(m.creature, 28)}<span>${m.name}${m.takesOnly === false ? html`<span class="sm">Not until it is updated</span>` : ''}</span></button>`)}</div>` : ''}
 ${answersLine(r)}${d.answers && !B.ours ? answering(re, (id) => void jump(cx, id), () => { d.answers = null; again() }) : ''}
@@ -349,7 +350,7 @@ function keys(cx) {
 }
 const drops = (cx) => {
   const S = cx.state, has = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
-  return { over: (e) => { if (!has(e)) return; e.preventDefault(); if (!S.drag) cx.set({ drag: true }) }, leave: (e, el) => { if (S.drag && !el.contains(e.relatedTarget)) cx.set({ drag: false }) }, drop: (e) => { if (!has(e)) return; e.preventDefault(); S.drag = false; void bringFiles(S.room, e.dataTransfer.files); cx.draw() } }
+  return { over: (e) => { if (!has(e)) return; e.preventDefault(); if (!S.drag) cx.set({ drag: true }) }, leave: (e, el) => { if (S.drag && !el.contains(e.relatedTarget)) cx.set({ drag: false }) }, drop: (e) => { if (!has(e)) return; e.preventDefault(); S.drag = false; void bringFiles(S.room, e.dataTransfer.files); cx.draw(); if (!isPhone()) box(cx) } }
 }
 
 /** On a phone all chats are a list of their own too, those with something that waits first. */
@@ -365,7 +366,7 @@ function tools_(cx) {
   const S = cx.state, r = S.room && !S.app && !S.gone && !S.list ? roomOf(S.room) : null, phone = isPhone()
   if (!r) return ''
   const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, b = (name, pic, go_) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} onclick=${go_}>${icon(pic, 21)}</button>`
-  return html`${canCatch ? phone ? b('Catch me up', 'lines', () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon('lines', 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx))}`
+  return html`${canCatch ? phone ? b('Catch me up', 'lines', () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon('lines', 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx, r))}`
 }
 /** What waits and belongs to no agent, in a home that nobody looks after: a chat without words. */
 function itself(cx, S, phone) {

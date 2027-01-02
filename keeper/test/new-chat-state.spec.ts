@@ -20,7 +20,7 @@ async function enter(page: Page, hash: string) {
   await page.locator('#page h1').waitFor()
 }
 const alone = (page: Page, id: number) => page.evaluate(async (c) => { const m = await import('/lib/chat.js' as string); await m.loadChat(); const r = m.roomWith(c).id; location.hash = `#/talk/${r}`; return r as number }, id)
-const write = async (page: Page, text: string) => { const w = page.locator('.body:not([inert]) #tw'); await w.fill(text); await w.press('Enter'); await expect(w).toHaveValue('') }
+const write = async (page: Page, text: string) => { const w = page.locator('.body:not([inert]) #tw'); await w.fill(text); const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/messages$/.test(r.url())); await w.press('Enter'); await sent; await expect(w).toHaveValue('') }
 const line = (page: Page) => page.locator('.body:not([inert]) .cst')
 const again = (page: Page) => page.evaluate(() => import('/lib/house.js' as string).then((m) => m.refresh()))
 

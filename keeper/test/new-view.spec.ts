@@ -37,3 +37,38 @@ test('a listener is the newest one, and is gone when it is left out', async ({ p
   })
   expect(out).toEqual([1, 2])
 })
+
+test('what is in use stays where it is when something before it goes: the focus, and a frame that runs', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html } = await import('/lib/view.js' as string), el = document.createElement('div')
+    document.body.append(el)
+    const view = (tray: boolean) => html`${tray ? html`<ul key="tray"><li>one</li></ul><p>on its way</p>` : ''}<div key="box"><textarea></textarea></div><div key="frame"><iframe srcdoc="x"></iframe></div>`
+    draw(el, view(true))
+    const t = el.querySelector('textarea')!, f = el.querySelector('iframe')!
+    await new Promise((r) => { f.onload = r })
+    let loads = 0, left = 0
+    f.onload = () => { loads++ }; t.focus(); t.onblur = () => { left++ }
+    for (const on of [false, true, false]) draw(el, view(on))
+    await new Promise((r) => setTimeout(r, 200))
+    return { focused: document.activeElement === t, left, loads, order: [...el.children].map((x) => x.localName + (x.firstElementChild?.localName ?? '')) }
+  })
+  expect(out).toEqual({ focused: true, left: 0, loads: 0, order: ['divtextarea', 'diviframe'] })
+})
+
+test('a still one is left alone while it is the same, does the newest thing when pressed, and changes and moves like any other', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html, still } = await import('/lib/view.js' as string), el = document.createElement('div'), got: string[] = []
+    const view = (l: [string, string][], n: number) => html`<ol>${l.map(([k, t]) => still(html`<li key=${k} title=${t}><button onclick=${() => got.push(`${k}${n}`)}>${t}</button></li>`))}</ol><p>${n}</p>`
+    const seen = () => [...el.querySelectorAll('li')].map((x) => `${x.title}:${x.textContent}`), press = (i: number) => el.querySelectorAll('button')[i]!.click()
+    draw(el, view([['a', 'A'], ['b', 'B<i>']], 1))
+    const a = el.querySelector('li')!, first = seen()
+    // what code did to it stays while nothing of it changes
+    a.dataset.by = 'code'; press(0)
+    draw(el, view([['b', 'B<i>'], ['a', 'A'], ['c', 'C']], 2))
+    const second = seen(), same = el.querySelectorAll('li')[1] === a && a.dataset.by === 'code'; press(1); press(2)
+    draw(el, view([['a', 'A2'], ['c', 'C']], 3))
+    const third = seen(), kept = el.querySelector('li') === a; press(0)
+    return { first, second, same, third, kept, got, n: el.querySelector('p')!.textContent }
+  })
+  expect(out).toEqual({ first: ['A:A', 'B<i>:B<i>'], second: ['B<i>:B<i>', 'A:A', 'C:C'], same: true, third: ['A2:A2', 'C:C'], kept: true, got: ['a1', 'a2', 'c2', 'a3'], n: '3' })
+})

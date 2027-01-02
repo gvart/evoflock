@@ -1,8 +1,8 @@
 // The parts of the box where words are written, the same on the page Talk and in the small chat: what comes along, how the
 // words look, and the row of buttons under them.
-import { draftOf, fileUrl, pasted, pickFiles, typed } from './chat.js'
+import { draftOf, fileUrl, keepDrafts, pasted, pickFiles, typed } from './chat.js'
 import { isText, openText } from './artifact.js'
-import { sort, weight } from './media.js'
+import { lost, seenOf, sort, srcOf, weight } from './media.js'
 import { rich } from './rich.js'
 import { byId, house, living, nameOf } from './house.js'
 import { colourOf } from './creature.js'
@@ -17,10 +17,10 @@ export const PIC = 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 4M12.500 7.50
 export function tray(room, draw) {
   const d = draftOf(room)
   if (!d.files.length && !d.going.length) return ''
-  const see = (f) => (sort(f) === 'pic' ? html`<span class="tyi"><img src=${fileUrl(f.id)} alt=${f.name}></span>` : sort(f) === 'film' ? html`<span class="tyi"><video src=${fileUrl(f.id)} preload="metadata" muted aria-label=${f.name}></video>${icon('play', 20, 2)}</span>`
+  const see = (f) => (sort(f) === 'pic' && !seenOf(f).bad ? html`<span class="tyi"><img src=${srcOf(f)} alt=${f.name} onerror=${() => void lost(f)}></span>` : sort(f) === 'film' ? html`<span class="tyi"><video src=${fileUrl(f.id)} preload="metadata" muted aria-label=${f.name}></video>${icon('play', 20, 2)}</span>`
     : f.head ? html`<button type="button" class="tyh" aria-label=${`Open ${f.name}`} onclick=${() => openText({ name: f.name, url: fileUrl(f.id) })}><span>${f.head}</span><b>Pasted</b></button>`
-      : html`<span class="tyf"><b class="el">${f.name}</b><small>${sort(f) === 'snd' ? 'Sound' : isText(f.name) ? 'Text' : 'File'}, ${weight(f.size)}</small></span>`)
-  return html`<ul class="tyr" key="tray" aria-label="What comes along">${d.files.map((f, i) => html`<li key=${f.id} data-tip=${f.name}>${see(f)}<button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}${d.going.map((f, i) => html`<li key=${`g${i}`}><span class="tyf"><b class="el">${f.name}</b><small>${f.part ? `${Math.round(f.part * 100)}%` : 'On its way'}</small><i style=${`width:${Math.round(f.part * 100)}%`}></i></span><button type="button" class="tyx" aria-label=${`Stop ${f.name}`} onclick=${() => f.drop?.()}>${icon('close', 12, 2.6)}</button></li>`)}</ul><p class="vh" role="status">${d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files`}</p>`
+      : html`<span class="tyf"><b class="el">${f.name}</b><small>${sort(f) === 'snd' ? 'Sound' : sort(f) === 'pic' ? 'Picture' : isText(f.name) ? 'Text' : 'File'}, ${weight(f.size)}</small></span>`)
+  return html`<ul class="tyr" key="tray" aria-label="What comes along">${d.files.map((f, i) => html`<li key=${f.id} data-tip=${f.name}>${see(f)}<button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); keepDrafts(); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}${d.going.map((f, i) => html`<li key=${`g${i}`}><span class="tyf"><b class="el">${f.name}</b><small>${f.part ? `${Math.round(f.part * 100)}%` : 'On its way'}</small><i style=${`width:${Math.round(f.part * 100)}%`}></i></span><button type="button" class="tyx" aria-label=${`Stop ${f.name}`} onclick=${() => f.drop?.()}>${icon('close', 12, 2.6)}</button></li>`)}</ul><p class=${d.soon ? 'tys' : 'vh'} role="status">${d.soon ? 'It goes out when the files are here' : d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files`}</p>`
 }
 
 // ---- form. It is typed as marks (**bold**), so agents and the person see the same; the buttons only put the marks there
@@ -81,5 +81,5 @@ export function strands(S, r) {
 /** The buttons beside it. `before`: what the page adds at the left; `few`: files are brought by that. */
 export function tools({ S, room, draw, before = '', few = false }) {
   const d = draftOf(room), off = !!d.edit, b = (name, pic, kind, cls = '') => html`<button type="button" class=${`rnd${cls}`} key=${name} aria-label=${name} data-tip=${name} ?disabled=${off} onclick=${() => pickFiles(room, kind)}>${icon(pic, 20)}</button>`
-  return html`<div class="tls" key="tools">${before}${few ? '' : html`${b('Add pictures', PIC, 'picture')}${b('Add videos', FILM, 'film', ' wdo')}${b('Add files', CLIP, '')}`}<button type="button" class="rnd aa" key="form" aria-label="Form of the words" data-tip="Bold, lists, code" aria-expanded=${String(!!S.form)} onclick=${() => { S.form = !S.form; S.seen = false; draw() }}>Aa</button><span class="gap"></span>${off ? '' : micButton(S, room)}<button type="submit" class="rnd snb" key="send" aria-label="Send" data-tip="Send, Enter" ?disabled=${d.sending || !!d.coming || !(d.text.trim() || d.files.length)}>${icon('up', 20, 2)}</button></div>`
+  return html`<div class="tls" key="tools">${before}${few ? '' : html`${b('Add pictures', PIC, 'picture')}${b('Add videos', FILM, 'film', ' wdo')}${b('Add files', CLIP, '')}`}<button type="button" class="rnd aa" key="form" aria-label="Form of the words" data-tip="Bold, lists, code" aria-expanded=${String(!!S.form)} onclick=${() => { S.form = !S.form; S.seen = false; draw() }}>Aa</button><span class="gap"></span>${off ? '' : micButton(S, room)}<button type="submit" class="rnd snb" key="send" aria-label="Send" data-tip="Send, Enter" ?disabled=${d.sending || !!d.soon || !(d.text.trim() || d.files.length || d.coming)}>${icon('up', 20, 2)}</button></div>`
 }

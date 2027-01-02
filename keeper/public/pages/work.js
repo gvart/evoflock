@@ -37,7 +37,7 @@ function forYou(cx, r) {
   return html`<li key=${r.key}><a class=${`wyc ${r.s}`} data-cx=${m['data-cx']} data-id=${m['data-id']} href=${cx.href(...r.to)}><span class="wyf">${whoIs(r.who[0] ?? null, 64)}${icon(r.s === 'w' ? 'ask' : 'eye', 24)}</span><b>${r.how}</b><span class="wyt">${r.title}</span><span class="sm">${[namesOf(r), r.when].filter(Boolean).join(', ')}</span></a></li>`
 }
 /** What is asked in a chat and is no work: it is answered there. */
-const HOW_ = { stops: 'Your answer', calm: 'When you have a moment', look: 'Look at it', know: 'Good to know' }
+const HOW_ = { stops: 'Your answer', calm: 'When you can', look: 'Look at it', know: 'Good to know' }
 const asked = ({ e, room }) => html`<li key=${`e${e.key}`}><a class=${`wyc ${e.part === 'stops' ? 'w' : 'r'}`} href=${linkTo(e)}><span class="wyf">${e.items[0].id === null ? appMark(54) : faceOf(e.items[0], 64)}${icon(e.part === 'look' ? 'eye' : 'ask', 24)}</span><b>${e.items[0].kind === 'failed' ? 'Can’t work' : HOW_[e.part]}</b><span class="wyt">${titleOf(e)}</span><span class="sm">${[nameOfRoom(room), e.at ? ago(e.at) : ''].filter(Boolean).join(', ')}</span></a></li>`
 const OVER = ['done', 'ended'], LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5
 /** So many projects are cards; the rest are lines below them. */

@@ -1,5 +1,5 @@
 // How it is with the last thing you wrote: a line above the place where you write, in the small chat and on the page Talk.
-import { chat } from './chat.js'
+import { chat, draftOf } from './chat.js'
 import { canWake, wakeNow } from './chat-parts.js'
 import { byId, hearsAt, house, nameOf } from './house.js'
 import { myClock, myTime } from './time.js'
@@ -58,5 +58,6 @@ const calm = (c, lost) => (lost ? 'need' : c?.awake ? 'on' : ['signin', 'model']
 /** The line itself; '' when there is nothing to say. `wake`: with a button to wake it, where there is none elsewhere. */
 export function chatState(room, { wake = false } = {}) {
   const l = room.closed ? [] : lines(room)
-  return html`<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c?.id ?? 'all'}><i class=${calm(x.c, x.lost)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
+  const out = draftOf(room.id).out
+  return html`${out ? html`<div class="cgo" key="cgo" role="status"><p>${out.text || out.files.map((f) => f.name).join(', ')}</p><small><i></i>Goes out</small></div>` : ''}<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c?.id ?? 'all'}><i class=${calm(x.c, x.lost)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
 }
