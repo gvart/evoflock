@@ -106,6 +106,19 @@ test('all training can be held, stopped for one draft, and given other limits; t
   await expect.poll(() => sent).toEqual([['PUT', '/api/training', { paused: true }], ['PUT', '/api/training', { limits: { atOnce: 1, plan: 25, heat: 78 } }], ['POST', '/api/training/aaaaaaaaaaaa/stop', {}]])
 })
 
+test('with no draft yet the lab names one who can write it, and the chat opens with what it is about', async ({ page }) => {
+  await mocked(page, { ...TRAINING, lines: [] }); await change(page, '/drafts', () => ({ ok: true, drafts: [], away: [], broken: [] }))
+  await enter(page, house.base, '#/untried', { width: 1280, height: 860 })
+  await expect(here(page).getByRole('heading', { name: 'No drafts' })).toBeVisible()
+  await here(page).getByRole('button', { name: /^Ask \w+ to write one$/ }).click()
+  await expect(page.getByLabel('Your words')).toBeFocused()
+  await expect(page.locator('.ldc')).toContainText('A draft of a new agent')
+  await shot(page, 'lab-no-drafts')
+  await page.evaluate(() => { location.hash = '#/untried' })
+  await here(page).getByRole('link', { name: 'bring a file' }).click()
+  await expect(here(page).getByText('Drop a .genome file here')).toBeVisible()
+})
+
 test('a draft that nobody trains yet is given to the agent that wrote it, in Talk', async ({ page }) => {
   await enter(page, house.base, '#/untried', { width: 1440, height: 900 })
   await here(page).getByRole('button', { name: 'Train Juno' }).click()

@@ -1,6 +1,7 @@
 // Training, the first page of the lab: which drafts are trained right now, by whom and on what, who comes next, and how each
 // draft stands against the model alone. An agent trains its own drafts (keeper/src/trainings.ts); this page only looks and holds.
 import { get, put } from '../lib/api.js'
+import { caretaker, could } from '../lib/caretaker.js'
 import { roomWith } from '../lib/chat.js'
 import { creature, drafted } from '../lib/creature.js'
 import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/house.js'
@@ -13,7 +14,7 @@ import { dialog, did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { inRow } from '../lib/works.js'
 import { askToTrain, inShort, madeBy } from './draft-parts.js'
-import { EMPTY } from './drafts.js'
+import { waysIn } from './drafts.js'
 import { trainingCard } from './lab-cards.js'
 import { around, labPage, note } from './lab-parts.js'
 import { changeLimits } from './training-limits.js'
@@ -32,6 +33,12 @@ function row(cx, d, l) {
 }
 /** Which draft: the ones whose writer lives here come first, as that one trains it. */
 const choose = (cx, l) => dialog({ label: 'Train a draft', view: (close) => html`<h2 class="dlh">Train a draft</h2><p class="dlt">Which one?</p><div class="tr-ch">${l.map((d) => html`<button type="button" class="tn" key=${d.id} onclick=${() => { close(); void did(() => askToTrain(cx, d)) }}>${drafted(d.name, 36)}<span class="sdnn"><b class="el">${d.name}</b><span class="sm el">${inShort(d.about, d.name) || madeBy(d)}</span></span></button>`)}</div><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` })
+
+/** With no draft yet: the nearest way to one. Whoever looks after the home is asked, else the first who can be written to. */
+function first(cx) {
+  const who = caretaker() ?? could()[0]
+  return who ? html`<button type="button" class="btn pri" onclick=${() => cx.talkTo({ creature: who.id, about: 'A draft of a new agent' })}>Ask ${nameOf(who)} to write one</button>` : html`<a class="btn pri" href=${cx.href('new')}>${icon('plus', 18)}New agent</a>`
+}
 
 export default {
   css: true, around: around('untried'), every: 3000,
@@ -54,7 +61,7 @@ export default {
     const limits = t && (t.warmth !== null || lines.length) ? html`<button type="button" class="tx tr-li" onclick=${() => void changeLimits().then((x) => x && cx.reload())}>${t.warmth === null ? '' : `${Math.round(t.warmth)} °C, `}at most ${t.limits.atOnce} at once, ${usedOf(t)}% of today’s part of your plan used</button>` : ''
     return labPage(cx, 'untried', [
       house.labWaits ? note(`${many(house.labWaits, 'practice', 'practices')} of those who live here ${house.labWaits === 1 ? 'waits' : 'wait'} for your decision.`, html`<a class="btn" href=${cx.href('train')}>Decide</a>`) : '',
-      !cx.data ? '' : r === null ? empty('This house can’t list drafts yet', 'It is older than this app. Update it, then they stand here.', html`<a class="btn" href=${cx.href('computers')}>Look at its version</a>`) : !l.length && !lines.length ? empty('No drafts', EMPTY) : [
+      !cx.data ? '' : r === null ? empty('This house can’t list drafts yet', 'It is older than this app. Update it, then they stand here.', html`<a class="btn" href=${cx.href('computers')}>Look at its version</a>`) : !l.length && !lines.length ? empty('No drafts', waysIn(cx), first(cx)) : [
         html`<h2 class="vh">Drafts in training</h2>`,
         HOLDS[t?.holds] ? note(HOLDS[t.holds], t.holds === 'paused' ? html`<button type="button" class="btn" onclick=${() => void pauseAll(cx, false)}>Go on</button>` : html`<button type="button" class="btn" onclick=${() => void changeLimits().then((x) => x && cx.reload())}>Change the limits</button>`) : '',
         !t?.holds && t?.shut ? note(`The Lab has used its part of your plan, and leaves the rest to your agents. Training goes on by itself ${goesOn(t.shut)}.`) : '',

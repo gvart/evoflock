@@ -13,7 +13,7 @@ import { bring, colourFor, drafted, inShort, madeBy } from './draft-parts.js'
 import { letIt } from './on-task.js'
 
 const FEW = 6
-export const EMPTY = 'Ask an agent to write one for you, let one practise in the lab, or bring a file.'
+export const waysIn = (cx) => html`Ask an agent to write one for you, let one practise in the lab, or <a class="tx" href=${cx.href('genome', { sub: 'bring' })}>bring a file</a>.`
 /** What stands out about it: what it can't do without comes first. */
 export function chipOf(d) {
   const n = d.needs ?? {}
@@ -59,7 +59,7 @@ export function draftsView(cx) {
   const away = d.away.length ? html`<p class="sm" role="status">${`The drafts of ${d.away.join(', ')} could not be read just now.`}</p>` : ''
   // a file that was written by hand may lack something; whoever wrote it can write it again
   const broken = d.broken?.length ? html`<section class="dr-g"><h2>Can’t be read as drafts</h2><p class="sm">Ask whoever wrote them to write them again with the tool for drafts.</p><ul class="dr-l" aria-label="Can’t be read as drafts">${d.broken.map((b) => html`<li key=${b.name} class="dr-br"><b>${b.name}</b><span class="sm">${b.by ? `From ${b.by}. ` : ''}${b.why[0].toUpperCase()}${b.why.slice(1)}.</span></li>`)}</ul></section>` : ''
-  if (!d.drafts.length) return html`${empty('No drafts', `An agent that was written and not woken yet stands here. ${EMPTY}`, html`<a class="btn" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`)}${broken}${away}`
+  if (!d.drafts.length) return html`${empty('No drafts', html`An agent that was written and not woken yet stands here. ${waysIn(cx)}`, html`<a class="btn" href=${cx.href('birth')}>${icon('plus', 18)}New agent</a>`)}${broken}${away}`
   const q = (s.find ?? '').trim().toLowerCase(), l = d.drafts.filter((x) => !q || `${x.name} ${x.about ?? ''}`.toLowerCase().includes(q)), on = l.filter((x) => s.ticks.has(x.id))
   const groups = new Map()
   for (const x of l) groups.set(madeBy(x), [...(groups.get(madeBy(x)) ?? []), x])
