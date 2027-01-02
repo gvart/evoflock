@@ -5,7 +5,7 @@ import { byId, house, living, nameOf, reachWords, stateOf, waitsIn } from '../li
 import { head, live, num, segs, whose } from '../lib/parts.js'
 import { OVER, shared } from '../lib/places.js'
 import { chat, roomWith } from '../lib/chat.js'
-import { bare } from '../lib/rich.js'
+import { flat } from '../lib/rich.js'
 import { allWaiting, linkTo } from '../lib/waiting.js'
 import { atWork, doing } from '../lib/trainings.js'
 import { has } from '../lib/features.js'
@@ -30,9 +30,9 @@ const waitsNow = () => (has('talk') && chat.loaded ? allWaiting().length : waits
 /** What one says or asks, short, in its own voice. */
 const voice = (text) => html`<span class="fr-v sf">${text}</span>`
 /** How what was said begins: its first paragraph, without a table or code that follows. */
-const opening = (text) => bare(text.trim().split(/\n\s*\n|\n(?=\s*(?:\||```))/)[0]).replace(/\s+/g, ' ').trim()
+const opening = (text) => flat(text.trim().split(/\n\s*\n|\n(?=\s*(?:\||```))/)[0])
 /** The question itself, without the words that say what it is about. */
-const asked = (w) => { const t = bare(w?.text ?? '').replace(/\s+/g, ' ').trim(), q = w?.project && w.what === 'question' ? /^It asks about “[^”]*” for “[^”]*”: (.+)$/.exec(t) : null; return q ? q[1] : t }
+const asked = (w) => { const t = flat(w?.text ?? ''), q = w?.project && w.what === 'question' ? /^It asks about “[^”]*” for “[^”]*”: (.+)$/.exec(t) : null; return q ? q[1] : t }
 const firstOf = (row) => { const x = row?.reasons.find((y) => y.kind === 'asks') ?? row?.reasons[0]; return x?.waits?.[0] ?? x }
 
 /** What waits: the count, and who asks first. */

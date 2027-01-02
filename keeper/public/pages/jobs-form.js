@@ -42,7 +42,15 @@ function fits(cx) {
     cx.draw()
   }, 450)
 }
-const choose = (cx, w) => { D.who = w; if (w === TEAM) D.teamOwn = D.lead = null; cx.draw(); fits(cx) }
+/** Whether the box asks for more than one line: who is in the team. Then it stands at the top of the page, as at its foot it would lie over everything. */
+export const spreads = () => [TEAM, SEVERAL].includes(who())
+const choose = (cx, w) => {
+  const was = spreads()
+  D.who = w; if (w === TEAM) D.teamOwn = D.lead = null
+  cx.draw(); fits(cx)
+  // it went from the foot to the top, or back: the page and the words go along
+  if (was !== spreads() && cx.sub[0] !== 'new') { if (spreads()) cx.el.scrollTop = 0; cx.el.querySelector('#jq')?.focus({ preventScroll: true }) }
+}
 
 function whoPick(cx) {
   const l = able()
