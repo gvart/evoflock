@@ -73,7 +73,7 @@ test('the house is restarted under the open app: the page says that it is away, 
   assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
 })
 
-test('the house comes back as a newer version on the same folder: the same one question, then the page works, and the app says once that the house is newer', async () => {
+test('the house comes back as a newer version on the same folder: the app says once that the house is newer as soon as it answers again, and after the one question the page works', async () => {
   const p = await page(base)
   const newer = join(tmp, 'newer')
   for (const part of ['src', 'public', 'extensions']) cpSync(join(KEEPER, part), join(newer, part), { recursive: true })
@@ -82,13 +82,13 @@ test('the house comes back as a newer version on the same folder: the same one q
   await says(p, true)
   await start(newer)
   assert.equal((await fetch(`${base}/`)).headers.get('x-evoflock-version'), NEWER)
+  // the app knows that its house is newer than itself as soon as the house answers the window again: before anybody signs in, and without being started again
+  const told = () => (JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')) as { toldAhead?: string }).toldAhead
+  for (let i = 0; i < 450 && !told(); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.match(String(told()), new RegExp(NEWER.replaceAll('.', '\\.')))
   await asksAgain(p)
   await signIn(p)
   await says(p, false)
   assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
   await shot(p, 'upgrade-back')
-  // the app knows that its house is newer than itself without being started again
-  const told = () => (JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')) as { toldAhead?: string }).toldAhead
-  for (let i = 0; i < 300 && !told(); i++) await new Promise((r) => setTimeout(r, 100))
-  assert.match(String(told()), new RegExp(NEWER.replaceAll('.', '\\.')))
 })

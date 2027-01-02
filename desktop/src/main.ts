@@ -773,13 +773,18 @@ async function start(): Promise<void> {
   screen.on('display-metrics-changed', placeEdge)
   // what the page sends to the house and has no answer to yet (see before-quit)
   const toHouse = (url: string) => sameOrigin(url, settings.now.origin)
+  let unanswered = false
   net.webRequest.onBeforeRequest((d, go) => { if (toHouse(d.url)) onTheWay.began(d.id, d.method); go({}) })
   net.webRequest.onCompleted((d) => {
     onTheWay.ended(d.id)
-    // somebody had to sign in again in the open window: the house was started again meanwhile, perhaps as a newer version
-    if (d.method === 'POST' && d.statusCode === 200 && toHouse(d.url) && new URL(d.url).pathname === '/login') void houseAhead(settings.now.origin)
+    if (!toHouse(d.url)) return
+    // the house answers the window again after it did not, or somebody had to sign in again there: it was started again
+    // meanwhile, perhaps as a newer version
+    const back = unanswered && d.statusCode < 500
+    if (back) unanswered = false
+    if (back || (d.method === 'POST' && d.statusCode === 200 && new URL(d.url).pathname === '/login')) void houseAhead(settings.now.origin)
   })
-  net.webRequest.onErrorOccurred((d) => onTheWay.ended(d.id))
+  net.webRequest.onErrorOccurred((d) => { onTheWay.ended(d.id); if (toHouse(d.url) && !/ERR_ABORTED|ERR_CACHE/.test(d.error)) unanswered = true })
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
   // the computer woke up, or was unlocked: what the bar and the panel say is from before, so the house is looked at now
