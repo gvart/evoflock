@@ -27,7 +27,7 @@ import { hereNow } from '../lib/parts.js'
 import { placeOf } from '../lib/places.js'
 import { stays } from '../lib/stay.js'
 import { clock, date, dayKey, DAY, weekday, when } from '../lib/time.js'
-import { did, icon, isPhone, say } from '../lib/ui.js'
+import { did, icon, isPhone, say, whole } from '../lib/ui.js'
 import { html, still } from '../lib/view.js'
 import { href } from '../routes.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
@@ -233,7 +233,7 @@ function hello(S) {
   return c?.home ? html`<div class="thi">${who(c.id, 54)}<div><b>${nameOf(c)}</b><p>What do you want to get done${me ? `, ${me}` : ''}?</p><p class="sm">Small things I do myself. For more I find who can, and show you the team first.</p></div></div>` : html`<p class="tbg">Nobody has said anything yet.</p>`
 }
 function list(cx, S, M) {
-  if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
+  if (S.lost && !M) return html`<div class="tno" role="alert"><p>${whole(S.lost)}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
   if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it || x.job).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
   // a letter in the box changes nothing that was said: with a thousand messages on the page it would be felt

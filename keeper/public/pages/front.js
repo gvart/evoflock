@@ -102,7 +102,7 @@ export default {
     // also those that one agent does alone, which the menu lists with that agent
     const projects = [...shared(), ...(house.projects ?? []).filter((p) => p.alone && !OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p }))], lines = has('lab') ? (house.training?.lines ?? []).filter(atWork) : []
     const waits = waitsNow(), awake = all.filter((c) => c.awake).length
-    const line = `${waits ? `${many(waits, 'thing')} wait${waits === 1 ? 's' : ''} for you` : 'Nothing waits for you'}. ${many(all.length, 'agent')}, ${awake ? `${awake} awake` : 'none awake'}.`
+    const line = `${waits ? `${many(waits, 'thing')} wait${waits === 1 ? 's' : ''} for you. ` : house.needs ? 'Nothing waits for you. ' : house.loaded ? 'What waits for you can’t be read now. ' : ''}${many(all.length, 'agent')}, ${awake ? `${awake} awake` : 'none awake'}.`
     const more = (n, to, word) => (n > SOME ? html`<a class="fr-m" href=${to}>All ${n} ${word}${icon('next', 16)}</a>` : '')
     const team = cx.data?.team, few = (list) => (list ?? []).filter((r) => byId(r.creature)?.alive).slice(0, 3)
     const home = arranged()?.home, kinds = inOrder(KINDS, home)

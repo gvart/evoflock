@@ -139,10 +139,11 @@ export default {
     const room = cx.sub[0] === 'in' ? cx.sub[1] : null, its = room === null ? null : placeOf(room)?.creature ?? null, d = room === null ? withOld(cx) : inPlace(withOld(cx), room), p = partsOf(d), asks = room === null && has('talk') ? others(p.you) : [], h1 = html`<h1 class="vh">Work</h1>`
     if (room !== null && !its) return html`<div class="none"><h1>No work of its own</h1><p>${roomOf(room) ? 'Work belongs to an agent or to a project. Here they only talk.' : 'There is no such place any more. What was said there is kept.'}</p><a class="btn pri" href=${roomOf(room) && has('talk') ? cx.href('talk', { sub: room }) : cx.href('work')}>${roomOf(room) && has('talk') ? 'Go to their talk' : 'See everything'}</a></div>`
     const can = its ? able().some((c) => c.id === its.id) : able().length > 0, any = p.any || asks.length > 0
+    const lost = [...(house.loaded && !house.needs ? ['things that wait for you'] : []), ...d.missing]
     if (!can && !any) return html`<div class="none">${hill(4)}<h1>Work</h1><p>${its ? `${nameOf(its)} can’t take a job now.` : house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p>${its ? '' : html`<a class="btn pri" href=${cx.href('birth')}>Wake one</a>`}</div>`
     const box = can ? form(cx, !p.any, its?.id ?? null) : '', new_ = cx.sub[0] === 'new' || (!its && spreads())
     // the box stands at the foot as in Talk; over it, while there is nothing yet or a job is being written with a team, there is room
     return html`<div class="mainx jbp wk">${h1}${any && !new_ ? '' : box}
-${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks, its) : its ? html`${partIn(cx, its)}${HOW}` : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
+${lost.length ? html`<p class="sm" role="status">The ${lost.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks, its) : its ? html`${partIn(cx, its)}${HOW}` : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
   },
 }

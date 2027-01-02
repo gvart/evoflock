@@ -10,7 +10,7 @@ import { byId, nameOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { date } from '../lib/time.js'
-import { icon, pick, say } from '../lib/ui.js'
+import { icon, pick, say, whole } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { answerOf } from './genome-card.js'
 import { askShared, bring, colourFor, measure, partsIn, readAll } from './draft-parts.js'
@@ -279,7 +279,7 @@ ${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}<button typ
 /** What is still missing before anything can be shown: an account, or this computer's yes. */
 function gate(cx) {
   const { account, desk: v, who } = cx.data, s = cx.state, card = (title, text, action) => html`<section class="k-card pb-gate"><h2>${title}</h2><p>${text}</p>${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}<div class="tg">${action}</div></section>`
-  if (cx.data.away) return card('evoflock.com can’t be asked now', cx.data.away, html`<button type="button" class="btn pri" onclick=${() => void cx.reload()}>Try again</button>`)
+  if (cx.data.away) return card('evoflock.com can’t be asked now', whole(cx.data.away), html`<button type="button" class="btn pri" onclick=${() => void cx.reload()}>Try again</button>`)
   if (account.state !== 'in') return card('Sign in to evoflock.com first', 'An agent is published under your name there. Signing in takes a minute, and you come back here.', html`<a class="btn pri" href=${cx.href('account', { sub: ['then', location.hash] })}>Sign in</a>`)
   if (!v) return s.review ? card('It lies on evoflock.com now', 'Only you can see it. Read it there once more, then publish it.', html`<a class="btn pri" href=${s.review} target="_blank" rel="noopener">Read and publish it</a>`)
     : card('Here you can only send it', 'Publishing from the app needs the Evoflock app on your computer, because the key for it lies there. From here the file goes to evoflock.com, where only you see it until you read and publish it.', html`<button type="button" class="btn pri" ?disabled=${s.busy} onclick=${() => void begin(cx)}>${s.busy ? 'Sending it…' : 'Send it there'}</button>`)

@@ -5,7 +5,7 @@
 import { get } from '../lib/api.js'
 import { creature, GONE } from '../lib/creature.js'
 import { empty, mark } from '../lib/parts.js'
-import { icon, pick, say } from '../lib/ui.js'
+import { icon, pick, say, whole } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { around, head, labPage } from './lab-parts.js'
 
@@ -40,7 +40,7 @@ export default {
     const find = html`<form class="shf" role="search" onsubmit=${(e) => { e.preventDefault(); goTo(cx, { q: (cx.state.q ?? w.q).trim() }) }}><label class="vh" for="shq">What should it be good at?</label><input id="shq" class="fd" type="search" maxlength="100" autocomplete="off" placeholder="What should it be good at?" value=${cx.state.q ?? w.q} oninput=${(_e, f) => cx.set({ q: f.value })}><button type="submit" class="btn">Find</button>${pick({ value: w.sort, label: 'Order', options: SORTS, onchange: (sort) => goTo(cx, { sort }) })}</form>`
     const tags = d?.tags.length ? html`<div class="tg sht_" role="group" aria-label="Subjects">${[...new Set([...(w.tag ? [w.tag] : []), ...d.tags])].map((t) => html`<button type="button" class="ch" key=${t} aria-pressed=${String(t === w.tag)} onclick=${() => goTo(cx, { tag: t === w.tag ? '' : t })}>${t}</button>`)}</div>` : ''
     return labPage(cx, 'shared', html`${head({ title: 'Take one home', line: 'Agents that people share on evoflock.com. You read one before it comes in, and it wakes only when you say so.', right: html`<a class="btn" href=${cx.href('account')}>Your account there</a>` })}${find}${tags}
-${!d ? '' : d.none ? empty('They can’t be looked at now', d.none, html`<button type="button" class="btn" onclick=${() => void cx.reload()}>Try again</button>`)
+${!d ? '' : d.none ? empty('They can’t be looked at now', whole(d.none), html`<button type="button" class="btn" onclick=${() => void cx.reload()}>Try again</button>`)
     : !d.agents.length ? (w.q || w.tag ? empty('Nobody like that yet', 'Try fewer or other words.', html`<a class="btn" href=${cx.href('shared')}>See everybody</a>`) : empty('Nobody was shared yet', 'You could be the first: open the genome of one of yours, then “Give it away”.'))
       : html`<ul class="shg">${d.agents.map((a) => one(cx, a, here))}</ul>${d.more ? html`<p class="shm"><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${() => void more(cx)}>Show more</button></p>` : ''}`}`)
   },
