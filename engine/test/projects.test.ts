@@ -195,3 +195,17 @@ test("a panel of an extension reaches the home whole: the board tool takes its e
   const read = z.object(shape).parse({ do: "overview", project: 1, panels: [[panel], [], []] });
   assert.deepEqual(read.panels, [[panel], [], []]);
 });
+
+test("with several projects, what is ready beside the step it is at is not told as to do now, and a stuck step is not nothing", () => {
+  const step = (n: number, title: string, who: string, state: string, more: object = {}) => ({ step: n, title, who, state, after: [], ...more });
+  const p = (n: number, name: string, inCharge: string, steps: object[]) => ({ project: n, name, about: "", state: "running", inCharge, team: ["Pip"], steps });
+  const busy = projectLines({ working: true, projects: [p(1, "A shop", "Alba", [step(1, "Cart", "you", "working"), step(2, "Pay", "you", "ready")]), p(2, "The newsletter", "Alba", [step(1, "Write it", "you", "ready")])] } as never)!;
+  assert.match(busy, /You are at: step 1, "Cart"/);
+  assert.match(busy, /Yours to do after the step you are at: step 2, "Pay"/);
+  assert.match(busy, /Yours to do after the step you are at: step 1, "Write it"/);
+  assert.doesNotMatch(busy, /Yours to do now/);
+  const free = projectLines({ working: false, projects: [p(1, "A shop", "you", [step(1, "Cart", "Moss", "stuck", { said: "No key." }), step(2, "Pay", "you", "ready")]), p(2, "Bird guide", "you", [step(1, "List", "Moss", "stuck")])] } as never)!;
+  assert.match(free, /Yours to do now: step 2, "Pay"/);
+  assert.match(free, /"Moss" is stuck with step 1, "List"/);
+  assert.doesNotMatch(free, /Nothing in it waits for you now/);
+});

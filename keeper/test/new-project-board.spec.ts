@@ -405,3 +405,23 @@ test('what the team’s only checker built does not look checked: the board and 
   await card.click()
   await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip built it, and nobody else in the team checks.')
 })
+
+test('a team that lost its checker says so once on the Overview, with a way to name another or to leave it so', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Tide table', about: 'A table', team: [1, 2, 3], lead: 1, most: 10, show: 'end', roles: { 2: 'builder' }, steps: [{ title: 'Read the gauge', who: 2, after: [] }, { title: 'Print it', who: 1, after: [0] }] }).id
+  P.start(id)
+  work.lost(id, null, 'Pip')
+  await enter(house, page, `#/projects/${id}`, { width: 1440, height: 900 })
+  const note = page.getByRole('region', { name: 'Who the team lost' })
+  await expect(note).toContainText('Pip was the one who checked and is gone: work goes on without a check.')
+  await note.getByRole('button', { name: 'Leave it so' }).click()
+  await expect(note).toHaveCount(0)
+  expect(P.get(id).lost).toBe(null)
+  // named instead: whoever is picked checks from now on
+  work.lost(id, null, 'Pip')
+  await page.reload()
+  await page.getByRole('region', { name: 'Who the team lost' }).getByRole('combobox', { name: /^Who checks/ }).click()
+  await page.getByRole('option', { name: 'Moss' }).click()
+  await expect(page.getByRole('region', { name: 'Who the team lost' })).toHaveCount(0)
+  expect(P.get(id).roles.map((r) => [r.who.name, r.role])).toContainEqual(['Moss', 'checker'])
+})

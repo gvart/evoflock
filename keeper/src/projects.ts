@@ -60,7 +60,7 @@ export type ProjectView = {
   /** the letters before the number of its tickets, */ code: string; /** the columns of its board, */ columns: Column[]; /** whether they are its own, */ ownColumns: boolean
   /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** its person chose one layout for all projects (a project with `own` keeps its own), */ all: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
   /** every number the home counts of it, */ numbers: NumberView[]; /** and what was done and came in on each of the last seven days, the oldest first */ days: { done: number[]; came: number[] }
-  id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]; /** who has which role; without a checker nothing is checked by another one */ roles: { who: Who; role: Role }[]
+  id: number; name: string; about: string; /** whoever was in charge, or the last one who checked, is gone, and its person has not yet named another or said that it stays so; names as they were */ lost: { lead: string | null; checker: string | null; at: number } | null; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]; /** who has which role; without a checker nothing is checked by another one */ roles: { who: Who; role: Role }[]
   /** of a team with roles: what it did in the last seven days, or in this week of one without an end */ work: TeamWork | null
   /** what the looks after the last sending out found */ runs: { looking: number; last: { what: 'held' | 'does not answer'; at: number; step: number | null } | null }
   /** the team is told and not asked: the plan begins by itself and no result waits for a yes. Only what `involve` names comes to the owner, in their own words, */ /** how the thing it looks after works; null: nobody wrote that down */ page: Page | null; handsOff: boolean; involve: string[]; /** and what it decided without them, the newest first */ decided: { id: number; at: number; by: Who | null; step: number | null; text: string }[]
@@ -148,14 +148,14 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'most_week', 'REAL'], ['projects', 'most_hours', 'REAL'], ['works', 'week', 'REAL NOT NULL DEFAULT 0'], ['works', 'awake', 'INTEGER NOT NULL DEFAULT 0'],
   /* what the task took, kept here as it is forgotten there one day; and whether it is to be called off: 1 for good, 2 and the step is called for again later, 0 once that is seen to */ ['step_calls', 'usd', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'week', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'awake', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'settled', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'off', 'INTEGER NOT NULL DEFAULT 0'],
   /* it has no end: when it is taken up, as JSON, and when that is next */ ['projects', 'endless', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'rhythm', 'TEXT'], ['projects', 'turn_at', 'INTEGER'], ['projects', 'report_at', 'INTEGER'], ['projects', 'week_from', 'INTEGER NOT NULL DEFAULT 0'],
-  /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'],
+  /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], /* who the team lost, as JSON {lead, checker, at}, until its person has seen to it */ ['projects', 'lost', 'TEXT'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'],
   /* its person wants to be asked before one of the team arranges the Overview, and what one of them would like it to show */ ['projects', 'overview_asks', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'overview_want', 'TEXT'], ['projects', 'want_by', 'INTEGER'], ['projects', 'want_life', 'INTEGER'], ['projects', 'want_at', 'INTEGER'],
   ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   /* it looks whether a way back worked: who is told if not; null: whoever sent it out */ ['looks', 'back_by', 'INTEGER'], ['looks', 'back_life', 'INTEGER'], /* how often somebody was told that it does not answer */ ['looks', 'told', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
-type Project = { overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
+type Project = { lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
 type Step = { priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
@@ -469,7 +469,7 @@ export class Projects {
     const unchecked = new Set(this.all<{ step: number }>("SELECT DISTINCT step FROM log WHERE project = ? AND what = 'no check' AND step IS NOT NULL", p.id).map((r) => r.step))
     return {
       code, columns: cols, ownColumns: p.columns !== null, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
-      id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
+      id: p.id, name: p.name, about: p.about, lost: p.lost === null ? null : JSON.parse(p.lost) as { lead: string | null; checker: string | null; at: number }, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
@@ -756,6 +756,7 @@ export class Projects {
     const others = station === 'out' && made ? can.filter((l) => !same(l, made)) : can
     return (others.length ? others : can).sort((a, b) => load(a) - load(b) || a.creature - b.creature)[0] ?? null
   }
+  private checksNow(p: Project): boolean { return this.one("SELECT 1 AS x FROM team WHERE project = ? AND left_at IS NULL AND role = 'checker' LIMIT 1", p.id) !== undefined }
   /** Work is checked in this team: somebody has the role, or had it when it went. One whose role was taken away does not count. */
   private checks(p: Project): boolean { return this.one("SELECT 1 AS x FROM team WHERE project = ? AND role = 'checker' LIMIT 1", p.id) !== undefined }
   /** A step goes to whoever looks at it next. False: nobody in the team can, and it goes on as in a team without roles. */
@@ -1244,7 +1245,7 @@ export class Projects {
   }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks', 'lost'])
     return this.tx(() => {
       let p = this.openOne(id)
       const name = v.name === undefined ? p.name : line(v.name, 'what they should make', MAX_NAME), about = v.about === undefined ? p.about : text(v.about, 'what it is about', MAX_ABOUT)
@@ -1288,6 +1289,13 @@ export class Projects {
       }
       for (const l of gone) this.leave(p, l)
       this.rolesFrom(p, v.roles)
+      // its person named another, or said that it stays so: the line about who is gone has done its work
+      if (v.lost !== undefined && v.lost !== null) throw new No('lost can only be set to null')
+      if (was.lost !== null) {
+        const had = JSON.parse(was.lost) as { lead: string | null; checker: string | null; at: number }
+        const left = v.lost === null ? null : { ...had, lead: lead.creature ? null : had.lead, checker: this.checksNow(p) ? null : had.checker }
+        this.run('UPDATE projects SET lost = ? WHERE id = ?', left && (left.lead || left.checker) ? JSON.stringify(left) : null, p.id)
+      }
       this.involveFrom(p, v)
       if (v.page !== undefined) this.setPage(p, v.page, OWNER)
       if (v.code !== undefined) this.run('UPDATE projects SET code = ? WHERE id = ?', v.code === null ? codeFor(this.project(p.id)?.name ?? p.name) : codeFrom(v.code), p.id)
@@ -2020,7 +2028,12 @@ export class Projects {
           // whoever was stuck asked the one who is gone
           this.run("UPDATE steps SET up = 1 WHERE project = ? AND state = 'stuck'", p.id)
         }
+        const led = left.find((l) => same(l, leadOf(p))), checked = left.filter((l) => this.roleOf(p, l) === 'checker')
         for (const l of left) { this.note(p, null, 'gone', null, l.name); this.leave(this.project(p.id), l) }
+        // said once to its person, who may name another: one without an end asks for that by itself
+        const had = p.lost === null ? { lead: null, checker: null } : JSON.parse(p.lost) as { lead: string | null; checker: string | null }
+        const lost = { lead: led && !p.endless ? this.nameIn(p, led) : had.lead, checker: checked.length && !this.checksNow(p) ? this.nameIn(p, checked[0]!) : had.checker, at: this.now() }
+        if (lost.lead !== had.lead || lost.checker !== had.checker) this.run('UPDATE projects SET lost = ? WHERE id = ?', JSON.stringify(lost), p.id)
       })
     }
     this.flush()

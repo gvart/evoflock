@@ -1373,3 +1373,24 @@ test('a stuck step that whoever is in charge lets lie for a day comes to the per
   act(1, 'give', { step: 1, who: 'Moss', text: 'The key is in the notes.' })
   assert.deepEqual(all.waiting().map((x) => x.kind), [])
 })
+
+test('a team that loses whoever is in charge or its only checker says so once, until its person names another or leaves it so', () => {
+  const { all, who, now } = world()
+  const p = all.start(all.create({ ...SHOP, lead: 3 }).id)
+  assert.equal(p.lost, null)
+  who.get(3)!.dead = true
+  now.t += MIN
+  all.settle()
+  assert.deepEqual([all.get(p.id).lost?.lead, all.get(p.id).lost?.checker, all.get(p.id).state], ['Pip', 'Pip', 'running'], 'said, and nothing stops')
+  assert.deepEqual([all.change(p.id, { lead: 1 }).lost?.lead, all.get(p.id).lost?.checker], [null, 'Pip'], 'another one is in charge: only the check is still missed')
+  assert.equal(all.change(p.id, { roles: { 4: 'checker' } }).lost, null)
+  // left as it is: said no more, also when nobody was named
+  const q = all.start(all.create({ ...SHOP, name: 'Another shop', team: [1, 2, 4], roles: { 2: 'builder', 4: 'operator' } }).id)
+  who.get(4)!.dead = true
+  all.settle()
+  assert.equal(all.get(q.id).lost, null, 'an operator that goes is no such loss')
+  who.get(1)!.dead = true
+  all.settle()
+  assert.deepEqual([all.get(q.id).lost?.lead, all.get(q.id).lost?.checker], ['Alba', null])
+  assert.equal(all.change(q.id, { lost: null }).lost, null)
+})
