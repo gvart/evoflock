@@ -46,7 +46,7 @@ export function daybar(events, { from = 8, to = 18, now = null } = {}) {
 /** A number that matters, large, with what it is and how it compares: `tone` 'ok', 'need' or '' for the comparison. */
 export const num = (name, value, than = '', tone = '') => html`<div class="k-fig"><span>${name}</span><b class="k-num">${value}</b>${than ? html`<small class=${tone}>${than}</small>` : ''}</div>`
 /** What an agent says about it, in its own voice: `who` is its face, drawn by the caller. */
-export const says = (who, name, words) => html`<p class="k-says">${who}<span><b>${name}</b> <span class="k-vo">${words}</span></span></p>`
+export const says = (who, name, words) => html`<p class="k-says">${who}<span><b>${name}:</b> <span class="k-vo">${words}</span></span></p>`
 /** One thing of a list of things to do. */
 export const tick = (words, done) => html`<li class=${done ? 'k-tick done' : 'k-tick'}><i aria-hidden="true">${done ? TICK : ''}</i><span>${words}</span><span class="k-sr">${done ? ', done' : ', open'}</span></li>`
 /** A face without a picture: the first letter on a colour. */

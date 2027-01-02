@@ -35,7 +35,7 @@ import { chatRoutes } from './web-chat.ts'
 import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import type { Tested } from './job-fit.ts'
-import { holdsOf, reachOf } from './reach.ts'
+import { holdsOf, reachOf, silent } from './reach.ts'
 import { searchRoutes, type Memory } from './web-search.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { whiteboardRoutes, type WhiteboardRoutes } from './web-whiteboards.ts'
@@ -2599,7 +2599,7 @@ function makeSite(o: SiteOptions) {
       pays: paysNow(db),
       self: (db.prepare('SELECT substr(text, 1, 400) AS text FROM identity ORDER BY version DESC LIMIT 1').get() as { text: string } | undefined)?.text ?? null,
     }))
-    const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone
+    const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone && !silent(b?.aliveAt ?? null, now())
     return {
       name: c?.name ?? null, /** its name as a draft, where whoever woke it chose another */ ...(() => { const was = c && c.state !== 'dead' ? draftNameOf(c.lifeId) : null; return was && was !== c!.name ? { draft: was } : {} })(), /** what one without a name goes by */ ...(() => { const role = setupData && c && !c.name && c.state !== 'dead' ? roleNameOf(setupData, o.siteId ?? 1, c.lifeId) : null; return role ? { role } : {} })(), lifeId: c?.lifeId ?? null, ...(o.purposes ? { /** what it is for */ category: o.purposes.ofAgent(o.siteId ?? 1, c?.lifeId ?? null, c?.name ?? null, b?.self ?? null) } : {}), alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null, /** temporary helpers it started in this wake */ helpers: awake ? helpersSince(last.startedAt as number) : 0,

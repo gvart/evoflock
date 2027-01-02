@@ -114,7 +114,7 @@ test('a project is a card that shows how it stands, whose words are the newest, 
   await expect(card.getByRole('link', { name: 'Look at it: Tide film' })).toHaveAttribute('href', `#/projects/${id}`)
   work.projects.answer(work.projects.waiting().find((x) => x.project === id)!.id, true, undefined)
   await expect(card.locator('.k-steps > .ok')).toHaveText('Script', { timeout: 12_000 })
-  await expect(card.locator('.k-says')).toHaveText('Alba It opens on the moon, and takes six minutes.')
+  await expect(card.locator('.k-says')).toHaveText('Alba: It opens on the moon, and takes six minutes.')
   await expect(card.locator('.k-tag')).toHaveText('Script')
   await card.getByRole('button', { name: 'Pause' }).click()
   await expect(card).toContainText('On pause')

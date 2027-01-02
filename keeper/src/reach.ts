@@ -21,6 +21,8 @@ export function holdsOf(text: string): Holds | null {
   } catch { return null }
 }
 const DAY = 24 * 3_600_000, STOPPED_AFTER = 20 * 60_000
+/** Its program says once a minute that it runs: whether it has been silent for too long, whatever it was at then. */
+export const silent = (aliveAt: number | null, now: number): boolean => aliveAt !== null && now - aliveAt > STOPPED_AFTER
 const awake = (p: Day['parts'][number]) => p.profile !== 'asleep'
 
 export function reachOf(c: { /** null: its hours can't be read */ day: Day | null; onCall: boolean; /** its engine wakes for its owner's words in its hours for sleep too */ night?: boolean; alone: boolean; /** its program last said that it runs */ aliveAt: number | null }, now: number): Reach | null {
@@ -29,7 +31,7 @@ export function reachOf(c: { /** null: its hours can't be read */ day: Day | nul
   const plan: Day = c.onCall || c.night ? { ...c.day, parts: [], pause: null } : { ...c.day, pause: null }, pause = c.day.pause
   const from = (t: number) => openTimes(plan, t, awake, DAY), times = from(now), first = times[0], open = first?.from === now
   const is = (why: Reach['why'], until: number | null): Reach => ({ now: why === null, why, until, times, onCall: c.onCall })
-  if (c.aliveAt !== null && now - c.aliveAt > STOPPED_AFTER) return is('stopped', null)
+  if (silent(c.aliveAt, now)) return is('stopped', null)
   // the pause may end in its hours for sleep
   if (pause) return is('pause', pause.until === null ? null : from(Math.max(now, pause.until))[0]?.from ?? null)
   if (!open) return is('sleep', first?.from ?? null)

@@ -108,3 +108,25 @@ test('a home with many agents opens on Home too', async ({ page }) => {
   await expect(page).toHaveURL(/#\/front$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
 })
+
+test('agents that all stopped are one tile, and one that stopped alone has its own', async ({ page }) => {
+  let all = true
+  await page.route('**/api/needs', async (r) => {
+    const a = await r.fetch(), v = await a.json(), at = Date.now() - 60_000
+    const row = (id: number, name: string, reasons: object[]) => ({ id, name, host: null, level: 'danger', at, reasons }), off = (id: number, name: string) => row(id, name, [{ kind: 'failed', what: 'stopped', level: 'danger', at, text: 'Its program does not run.', name, id }])
+    v.creatures = [off(1, 'Alba'), off(2, 'Moss'), ...(all ? [off(3, 'Pip')] : [])]
+    await r.fulfill({ response: a, json: v })
+  })
+  await enter(page, '#/front')
+  const tiles = page.getByRole('list', { name: 'Your home now' }).getByRole('link'), one = tiles.filter({ hasText: '3 agents have stopped' })
+  await expect(one).toHaveCount(1)
+  await expect(one).toContainText('Start them again on the page Everything')
+  await expect(tiles.filter({ hasText: 'Can’t work' })).toHaveCount(0)
+  await one.click()
+  await expect(page).toHaveURL(/#\/work$/)
+  all = false
+  await page.goto(`${house.base}/#/front`); await page.reload()
+  await expect(tiles.filter({ hasText: 'Can’t work' })).toHaveCount(2)
+  await expect(one).toHaveCount(0)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
