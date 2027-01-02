@@ -2465,6 +2465,9 @@ With MinIO, use the address for programs (often port 9000), not the one of its w
   as a list or a board. The card in your talk says what the screen shows and reads. "Try it for 30 seconds" puts it
   into the app in this window, "Keep it" on every device, and it stands under Your app as made by that agent. An agent
   writes no code for it, and can't propose a page of its own or a screen in place of one of the app's.
+- **And an arrangement.** With its tool `propose_arrangement` an agent proposes what comes first or is hidden in the
+  side menu and on Home, and the page the app opens on. The card says what moves; you try it for 30 seconds, keep it
+  or leave it, as with a look. Nothing is removed by it, and what waits for you and App settings can't be hidden.
 - **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
   tried again every hour, and after 30 hours without a copy it stands under what needs you.
 - **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.
