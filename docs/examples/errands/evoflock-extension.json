@@ -1,0 +1,35 @@
+{
+  "extension": 1,
+  "id": "errands",
+  "name": "Errands",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "A to-do list you sign in to: a card for an errand, with buttons that change it.",
+  "connect": { "sign": "mcp", "at": "https://errands.example/mcp" },
+  "reaches": ["errands.example"],
+  "guide": "# What it is\nYour person's errands: what is open, who does it, by when.\n\n# How to use it\n- list_errands gives the open ones; get_errand gives one by its id.\n- finish_errand and hand_over change an errand: your person is asked first.",
+  "reads": {
+    "mine": { "tool": "list_errands", "input": { "state": "open" }, "items": "errands", "pick": { "id": "id", "title": "title", "state": "state", "link": "link" }, "every": "10m" },
+    "errand": { "tool": "get_errand", "input": { "id": "{id}" }, "pick": { "title": "title", "state": "state", "owner": "owner", "due": "due", "open": "open" } }
+  },
+  "cards": [
+    {
+      "link": "https://errands.example/e/{id}",
+      "read": "errand",
+      "show": [
+        { "title": "{title}" },
+        { "chip": "{state}" },
+        { "person": "{owner}", "name": "Does it" },
+        { "time": "{due}", "name": "Due" }
+      ],
+      "buttons": [
+        { "name": "Done", "tool": "finish_errand", "input": { "id": "{id}" }, "if": "open" },
+        { "name": "Give to an agent", "job": "Do the errand “{title}”: {link}" },
+        { "name": "Open in Errands", "open": "{link}" }
+      ]
+    }
+  ],
+  "widget": { "name": "Errands", "read": "mine", "show": "count", "by": "state", "empty": "Nothing to do." },
+  "first": { "read": "mine", "try": ["Which errand should I do first?"] },
+  "leave": { "page": "https://errands.example/settings/apps" }
+}
