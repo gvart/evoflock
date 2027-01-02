@@ -16,6 +16,19 @@ function agents() {
 }
 const send = (page: import('@playwright/test').Page, method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]) => (await fetch(`/api${p}`, { method: m as string, headers: { 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) })).json(), [method, path, body] as const)
 
+test('the empty whiteboards of many agents are one line, and open from there', async ({ page }) => {
+  await page.route('**/api/creatures', async (r) => { const a = await r.fetch(), v = await a.json(); if (v.creatures) v.creatures = [...v.creatures, ...['Ada', 'Bo', 'Cy', 'Di'].map((name, i) => ({ ...v.creatures[0], id: 90 + i, name, home: false }))]; await r.fulfill({ response: a, json: v }) })
+  await page.route(/\/api\/whiteboards\?/, async (r) => { const a = await r.fetch(), v = await a.json(); if (v.agents) v.agents = [...v.agents, ...[90, 91, 92, 93].map((id) => ({ ...v.agents[0], id }))]; await r.fulfill({ response: a, json: v }) })
+  await enter(house, page, '#/whiteboards')
+  const own = page.getByRole('list', { name: 'Each agent’s own whiteboard' }), all = own.getByRole('button', { name: /Nothing on them yet/ })
+  await expect(all).toContainText(/All \d|\d more/)
+  await expect(own.getByRole('button', { name: /Ada’s own/ })).toHaveCount(0)
+  await all.press('Enter')
+  await expect(own.getByRole('button', { name: /Ada’s own/ })).toBeVisible()
+  await expect(all).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent ?? '')).toMatch(/’s own/)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
 test('the list: nothing yet, a new whiteboard with agents on it, and each agent’s own', async ({ page }) => {
   const wrong = await enter(house, page, '#/whiteboards')
   await expect(page.getByRole('heading', { name: 'Whiteboards', level: 1 })).toBeVisible()

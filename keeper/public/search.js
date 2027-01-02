@@ -132,8 +132,11 @@ export function openSearch() {
       there.splice(there[0]?.id === 'agents' ? 1 : 0, 0, { id: 'tickets', rows: named_ })
     }
     const waits = waiting(words); if (waits.length) there.splice(there[0]?.id === 'agents' ? 1 : 0, 0, { id: 'waits', rows: waits })
+    // agents found only by what they work on stand below the work that is called so
+    const who = there[0]?.id === 'agents' ? there[0] : null, called = !!who?.rows.some((r) => has(r.title, words))
+    if (who && !called) { const last = there.findLastIndex((p) => ['tickets', 'work', 'boards'].includes(p.id) && p.rows.some((r) => has(r.title, words))); if (last > 0) { there.shift(); there.splice(last, 0, who) } }
     // whoever writes the name of a page wants to go there, unless somebody is called that
-    const go = S.a?.parts[0]?.part !== 'agents' && here.some((p) => named(p.rows[0]))
+    const go = !called && here.some((p) => named(p.rows[0]))
     const l = (go ? [...here.sort((a, b) => named(b.rows[0]) - named(a.rows[0])), ...there] : [...there, ...here]).map((p) => ({ name: NAMES[p.id], ...p, rows: p.found > p.rows.length ? [...p.rows, { key: `all-${p.id}`, all: p.id, pic: 'more', title: p.more ? `Show the first ${p.found}` : `Show all ${p.found}`, line: '', right: '' }] : p.rows }))
     const text = S.q.trim()
     if (living().length) l.push({ id: 'do', name: 'Do', rows: [{ key: 'do', to: href('work', { sub: ['new', 'fit', text] }), pic: 'plus', title: `Give a job: “${text}”`, line: 'To whoever fits best', right: '' }] })

@@ -104,6 +104,7 @@ button.wbchip { min-height: var(--ctl); cursor: pointer } .wbchip.warn { color: 
 .wbls { margin: 0; padding: 0; list-style: none } .wbls > li + li { border-top: 1px solid var(--line) }
 .wbrl { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: none; color: var(--t1); font: var(--fw-1) var(--fs-1)/1.4 var(--f-text); text-align: left; text-decoration: none; cursor: pointer } .wbrl:hover { background: var(--surface); color: var(--t1) }
 .wbrl > b { flex: 0 1 auto; min-width: 0; font-size: var(--fs-2); font-weight: var(--fw-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .wbrl > b + span { flex: 1; min-width: 0; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .wbrl > .ic { flex: none; color: var(--t3) }
+.wbrf { display: flex; flex: none } .wbrf > * + * { margin-left: -8px }
 .m .wbrl { flex-wrap: wrap; min-height: 52px } .m .wbrl > b { flex: 1 } .m .wbrl > b + span { order: 1; flex: 1 0 100% } .m .wbrl > .k-live { order: 2 }
 .wbmo { position: absolute; right: 16px; top: 16px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--t1); cursor: pointer } .wbmo:hover { background: var(--bg) } .wbl > .k-seg { align-self: flex-start }
 /* what to do with a whole whiteboard */
