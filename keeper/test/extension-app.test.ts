@@ -48,5 +48,5 @@ test('another person adds the example from a repository, a later push changes no
   // removing it: the app's changes go with it
   assert.deepEqual(await call('DELETE', '/api/extensions/morning-round'), [200, { ok: true }])
   assert.equal(readLooks(dir).list.length, 0)
-  assert.deepEqual(asked, ['connection-extension-add', 'connection-extension-add', 'connection-extension-remove'])
+  assert.deepEqual(asked, ['connection-extension-fit', 'connection-extension-add', 'connection-extension-fit', 'connection-extension-add', 'connection-extension-remove'])
 })

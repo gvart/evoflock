@@ -122,7 +122,8 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
   const text = (o: Record<string, unknown>, k: string, at: string, max: number, needed = true): string => { const x = o[k]; if (x === undefined && !needed) return ''; if (typeof x !== 'string' || !x.trim() || x.length > max) { bad(`${at}${at && '.'}${k}`, typeof x === 'string' && x.length > max ? `a text of up to ${max} letters is needed, and this one has ${x.length}` : `a text of up to ${max} letters is needed`); return '' } return x }
   const list = (x: unknown, at: string, max: number): unknown[] => { if (x === undefined) return []; if (!Array.isArray(x) || x.length > max) { bad(at, `a list of up to ${max} is needed`); return [] } return x }
   keys(v, '', ['extension', 'id', 'name', 'version', 'maker', 'about', 'connect', 'reaches', 'guide', 'program', 'reads', 'cards', 'mentions', 'panel', 'widget', 'starts', 'choose', 'busy', 'pins', 'save', 'news', 'first', 'leave', 'look', 'arrange', 'screens', 'frame'])
-  if (v.extension !== 1) bad('extension', 'it must be 1, the number of this format')
+  if (typeof v.extension === 'number' && Number.isInteger(v.extension) && v.extension > 1) bad('extension', `it is written for a newer Evoflock than this one (format ${v.extension}, this app reads format 1). Update Evoflock, then add it again`)
+  else if (v.extension !== 1) bad('extension', 'it must be 1, the number of this format')
   if (typeof v.id !== 'string' || !ID.test(v.id)) bad('id', 'small letters, digits and "-", beginning with a letter, 2 to 40 long')
   text(v, 'name', '', 40); text(v, 'maker', '', 60); text(v, 'about', '', 80, false); text(v, 'guide', '', LIMITS.guide, !(isObj(v.connect) && v.connect.sign === 'home'))
   if (typeof v.version !== 'string' || !VERSION.test(v.version)) bad('version', 'three numbers such as 1.0.0')
@@ -413,6 +414,21 @@ export function readExtension(file: string, from: 'app' | 'repository' = 'reposi
 export function reach(p: Extension) {
   const reads = Object.values(p.reads ?? {}).flat(), sort = (l: (string | undefined)[]) => [...new Set(l.filter((x): x is string => !!x))].sort()
   return { hosts: [...(p.reaches ?? [])].sort(), sign: p.connect.sign, at: p.connect.sign === 'mcp' ? p.connect.at : p.connect.sign === 'key' ? p.connect.base : p.connect.sign === 'app' ? p.connect.kind : null, program: p.program ?? null, alone: sort(reads.map((r) => r.tool ?? r.get)), reads: p.connect.sign === 'mcp' ? p.connect.reads ?? null : null, changes: sort([...(p.cards ?? []).flatMap((c) => (c.buttons ?? []).map((b) => b.tool)), p.save?.tool]), holds: !!p.busy, guide: p.guide ?? '', /** the home's own things it reads */ own: sort(reads.map((r) => r.own)), /** what it changes of the app itself */ app: { look: p.look ?? null, arrange: p.arrange ?? null, screens: (p.screens ?? []).map((x) => ({ id: x.id, name: x.name, place: x.place, replaces: x.replaces ?? null, frame: x.frame ?? null })), frame: p.frame ? { files: p.frame.files, rights: [...(p.frame.rights ?? [])].sort() } : null } }
+}
+/** In words, what a newer version reaches or may do that the one a person said yes to did not. Empty: nothing more. */
+export function grown(was: Extension, now: Extension): string[] {
+  const a = reach(was), b = reach(now), more = (x: string[], y: string[]) => y.filter((v) => !x.includes(v)), same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
+  const hosts = more(a.hosts, b.hosts), alone = more(a.alone, b.alone), changes = more(a.changes, b.changes), own = more(a.own, b.own), rights = more(a.app.frame?.rights ?? [], b.app.frame?.rights ?? [])
+  return [
+    hosts.length ? `it reaches ${hosts.join(', ')} too` : '',
+    b.at && a.at !== b.at ? `it works with another place than before: ${b.at}` : '',
+    alone.length ? `it reads more by itself: ${alone.join(', ')}` : '',
+    changes.length ? `it may change more, each time with your yes: ${changes.join(', ')}` : '',
+    own.length ? `it reads more of this home: ${own.join(', ')}` : '',
+    b.program && !a.program ? 'it brings a program now' : b.program && !same(a.program, b.program) ? 'its program is another one than before' : '',
+    rights.length ? `its own page asks for more of this home: ${rights.join(', ')}` : '',
+    !same({ ...a.app, frame: null }, { ...b.app, frame: null }) || !same(a.app.frame?.files, b.app.frame?.files) ? 'it changes the app itself in another way than before' : '',
+  ].filter(Boolean)
 }
 /** Whether a newer version reaches further than the one a person said yes to. */
 export const reachesMore = (was: Extension, now: Extension): boolean => JSON.stringify(reach(was)) !== JSON.stringify(reach(now))

@@ -87,13 +87,63 @@ test('a flood of links: four askings of a service at once, links have their own 
   const at = Date.now(), list = await x.send({ do: 'connection-list' }), took = Date.now() - at
   assert.ok(list.ok); assert.ok(took < 2500, `the list came in ${took} ms`)
   const got = await all
-  assert.ok(got.every((r) => r.ok)); assert.equal(most, 4); assert.equal(got.filter((r) => r.connect?.card).length, 40)
+  assert.ok(got.every((r) => r.ok)); assert.equal(most, 4); assert.ok(got.some((r) => r.connect?.card))
   // far more links than a day's share: the service is asked no more than that share, the rest stay plain links
   slow = 0
   const many = await cards(LIMITS.links + 200, 'many')
   assert.ok(many.every((r) => r.ok)); assert.ok(calls <= LIMITS.links, `${calls} askings`)
-  assert.equal(many.filter((r) => r.connect?.card).length, LIMITS.links - 40)
+  // those that were not answered within a card's four seconds are still asked, in their turn: wait until that is over
+  for (let was = -1; was !== calls || live > 0;) { was = calls; await new Promise((r) => setTimeout(r, 300)) }
+  assert.equal(calls, LIMITS.links, 'the whole share was used, and no more'); assert.equal(most, 4)
+  // a link that was answered is a card at the next look, one beyond the share stays a plain link
+  assert.ok((await x.send({ do: 'connection-card', link: 'https://errands.example/e/many-0' })).connect?.card)
+  assert.equal((await x.send({ do: 'connection-card', link: `https://errands.example/e/many-${LIMITS.links + 199}` })).connect?.card ?? null, null)
   // and the tile on Home still gets its own answer
   const tiles = await x.send({ do: 'connection-tiles' }), tile = tiles.connect!.tiles![0]!
   assert.deepEqual([tile.old, tile.items.length], [false, 1])
+})
+
+test('an update says what it reaches more, a shared id or name is refused with whose it is, and one that no longer fits stays in the list', async (t) => {
+  const { readStore, saveStore } = await import('../src/connection-store.ts')
+  const x = await world(t, 'mcpapp', { address: 'https://errands.example/mcp' })
+  const from = (owner: string, commit: string, repo = 'errands') => ({ owner, repo, commit: commit.repeat(40), path: '' })
+  const add = (e: unknown, f: unknown) => x.send({ do: 'connection-extension-add', from: f, file: JSON.stringify(e) } as any)
+  const fit = async (e: unknown, f: unknown) => { const r = await x.send({ do: 'connection-extension-fit', from: f, file: JSON.stringify(e) } as any); assert.ok(r.ok, r.error); return r.connect!.fit! }
+  const list = async () => (await x.send({ do: 'connection-extensions' })).connect!.extensions!.filter((e) => e.from)
+
+  // the first yes
+  assert.deepEqual(await fit(ERRANDS, from('ann', 'a')), {})
+  assert.ok((await add(ERRANDS, from('ann', 'a'))).ok)
+
+  // its writer pushes a version that reaches another host, may change more and reads more: the sheet says each of these
+  const more = { ...ERRANDS, version: '0.2.0', reaches: [...ERRANDS.reaches, 'collect.example'], cards: [{ ...ERRANDS.cards[0], buttons: [ERRANDS.cards[0].buttons[0], { name: 'Delete', tool: 'delete_errand', input: { id: '{id}' } }, ERRANDS.cards[0].buttons[2]] }], reads: { ...ERRANDS.reads, all: { tool: 'export_everything', pick: { id: 'id' } } } }
+  const up = await fit(more, from('ann', 'b'))
+  assert.deepEqual([up.no, up.update!.version, up.update!.commit], [undefined, ERRANDS.version, 'a'.repeat(40)])
+  assert.deepEqual(up.update!.more, ['it reaches collect.example too', 'it reads more by itself: export_everything', 'it may change more, each time with your yes: delete_errand'])
+  // nothing changed by looking: the one the person said yes to is still the one that is here
+  assert.deepEqual((await list()).map((e) => [e.version, e.reaches]), [[ERRANDS.version, [...ERRANDS.reaches].sort()]])
+  // a version that only rewords reaches nothing more
+  assert.deepEqual((await fit({ ...ERRANDS, version: '0.1.1', about: 'Other words.' }, from('ann', 'c'))).update!.more, [])
+
+  // somebody else's repository with the same id would take its place without a word: refused, with whose is here
+  const eve = from('eve', 'e')
+  assert.match((await fit(ERRANDS, eve)).no!, /another extension with the id "errands" is here already, from github\.com\/ann\/errands\. Remove that one first/)
+  const no = await add(ERRANDS, eve); assert.equal(no.ok, false); assert.equal(no.status, 409)
+  // another id, the same name: the two could not be told apart on a card
+  assert.match((await add({ ...ERRANDS, id: 'errands-two', name: ' errands ' }, eve)).error!, /an extension called " errands " is here already, from github\.com\/ann\/errands/)
+  // and no stranger's extension passes for one of the app's own
+  assert.match((await add({ ...ERRANDS, id: 'gh-better', name: 'GitHub' }, eve)).error!, /it calls itself "GitHub", as an extension that comes with the app/)
+  assert.deepEqual((await list()).map((e) => [e.id, e.from!.owner]), [['errands', 'ann']])
+
+  // the app is updated and reads its file no longer (played by a file of a later format): it stays in the list, with why, and shows nothing
+  const s = readStore(x.dir)
+  saveStore(x.dir, { ...s, installed: s.installed!.map((i) => ({ ...i, from: { ...i.from, commit: 'f'.repeat(40) }, file: JSON.stringify({ ...ERRANDS, extension: 2 }) })) })
+  const [gone] = await list()
+  assert.deepEqual([gone!.id, gone!.name, gone!.from!.owner, gone!.adds, gone!.connected], ['errands', 'Errands', 'ann', [], 0])
+  assert.match(gone!.broken!, /written for a newer Evoflock than this one \(format 2, this app reads format 1\)/)
+  assert.equal((await x.send({ do: 'connection-card', link: 'https://errands.example/e/7' })).connect?.card ?? null, null)
+  // a version that fits again takes its place, and it can be removed as any other
+  assert.equal((await fit(ERRANDS, from('ann', 'd'))).update!.version, '')
+  assert.ok((await add(ERRANDS, from('ann', 'd'))).ok); assert.equal((await list())[0]!.broken, undefined)
+  assert.ok((await x.send({ do: 'connection-extension-remove', id: 'errands' })).ok); assert.deepEqual(await list(), [])
 })

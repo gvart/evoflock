@@ -85,6 +85,9 @@
 .cnrf { display: flex; gap: var(--sp-2); max-width: 36rem } .cnrf > .fd { flex: 1; min-width: 0 }
 .cnrl { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none } .cnrl > li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--line) } .cnrl > li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px }
 .cnrs { display: flex; flex-direction: column; gap: var(--sp-3); margin: var(--sp-3) 0 } .cnrr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--sp-3) } .cnrr > dt { color: var(--t3); font-size: var(--fs-1) } .cnrr > dd { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-2) } .cnrr .sm { display: block }
+/* one that no longer fits this app stays, quietly; what an update reaches more is said in a box */
+.cnrl > li.cnrg { flex-wrap: wrap; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--line); border-radius: var(--r-2) } .cnrl > li.cnrg > span { flex: 1 1 100% } .cnrl > li.cnrg .el { white-space: normal; overflow-wrap: anywhere } .cnrl > li.cnrg b { color: var(--t2) }
+.cnup { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-2); background: var(--raised) } .cnup ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); color: var(--warn) } .cnup li span, .cnup li { font-size: var(--fs-2) }
 .cnrs .k-mono, .cnrl .k-mono, .cnrp .k-mono { padding: 1px 6px; border-radius: var(--r-1); background: var(--raised); font-size: var(--fs-1) } .cnrp { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-2) }
 /* a sign-in that ended: the line carries its own button */
 .cnout { align-items: center; flex-wrap: wrap } .cnout > span { flex: 1; min-width: 24ch } .cnout > .btn { flex: none }

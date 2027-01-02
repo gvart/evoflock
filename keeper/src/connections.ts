@@ -30,7 +30,7 @@ import { askFor, BOXED, boxedId, fits, pressFor, type Pressed } from './extensio
 import type { Boxes } from './extension-box.ts'
 import { answerOf, fill } from './extension-read.ts'
 import { builtIn, cardItem, cardOf, Reads, type Why } from './extension-reads.ts'
-import { readExtension, type Extension } from './extension.ts'
+import { grown, readExtension, type Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
 
@@ -69,7 +69,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** right after a sign-in: the person's own things there, and sentences to try */
   | { do: 'connection-first'; id: string }
   /** the extensions of this home: those of the app and those from repositories. Taking one in: the file as it was fetched at that commit, checked again here. Removing: only one from a repository */
-  | { do: 'connection-extensions' } | { do: 'connection-extension-add'; from: unknown; file: unknown } | /** one file of its program, in base64 */ { do: 'connection-extension-file'; id: string; path: string; data: string } | { do: 'connection-extension-remove'; id: string }
+  | { do: 'connection-extensions' } | /** before the yes: whether this file of that repository can be taken in, and what an update reaches more */ { do: 'connection-extension-fit'; from: unknown; file: unknown } | { do: 'connection-extension-add'; from: unknown; file: unknown } | /** one file of its program, in base64 */ { do: 'connection-extension-file'; id: string; path: string; data: string } | { do: 'connection-extension-remove'; id: string }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -90,7 +90,9 @@ export type StripView = { extension: string; name: string; connection: { id: str
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; why?: Why; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
-export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
+export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[]; /** it was taken in, and this version of the app can no longer read its file: why. It shows and does nothing until it is updated or removed */ broken?: string }
+/** Before one from a repository is taken in. `no`: it can't be, and why. `update`: one of this id and this repository is here, and what the new one reaches more. */
+export type FitView = { no?: string; update?: { version: string; commit: string; more: string[] } }
 /** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
 export function wordsOf(e: Extension, card: number): { words?: Record<string, Record<string, string | [string, string]>> } {
   const c = e.cards?.[card], words: Record<string, Record<string, string | [string, string]>> = {}
@@ -98,7 +100,7 @@ export function wordsOf(e: Extension, card: number): { words?: Record<string, Re
   return Object.keys(words).length ? { words } : {}
 }
 export type CardView = { /** what a value of a field is called on the card, and its colour */ words?: Record<string, Record<string, string | [string, string]>>; /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; fit?: FitView; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -428,6 +430,19 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     // the app's own come first: where two fit one connection, a stranger's never stands in for the app's
     const extensionsHere = (): Extension[] => { const own = ownExtensions(); return [...own, ...installedOf(s).filter((e) => !own.some((o) => o.id === e.id))] }
     const stranger = (p: Extension) => !ownExtensions().includes(p)
+    /** Why one from a repository can't be taken in beside what is here: its id or its name is another one's. Two of one name
+     *  could not be told apart on a card or a tile, and a stranger's could pass for the app's own. Null: it can. */
+    const clash = (e: Extension, from: { owner: string; repo: string }): string | null => {
+      const like = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase(), at = (i: Installed) => `github.com/${i.from.owner}/${i.from.repo}`
+      if (ownExtensions().some((o) => o.id === e.id)) return `"${e.id}" is the name of an extension that comes with the app`
+      const own = ownExtensions().find((o) => like(o.name, e.name))
+      if (own) return `it calls itself "${e.name}", as an extension that comes with the app. One from a repository needs a name of its own`
+      const same = (s.installed ?? []).find((i) => i.id === e.id)
+      if (same && !(like(same.from.owner, from.owner) && like(same.from.repo, from.repo))) return `another extension with the id "${e.id}" is here already, from ${at(same)}. Remove that one first, if you want this one`
+      const named = (s.installed ?? []).find((i) => i.id !== e.id && installedOf(s).some((x) => x.id === i.id && like(x.name, e.name)))
+      if (named) return `an extension called "${e.name}" is here already, from ${at(named)}. Two of one name could not be told apart`
+      return null
+    }
     /** What stands in for a connection where an extension has only a program: one each, kept nowhere. Only while programs may run here. */
     const places = (): Connection[] => [...s.connections, ...(boxes ? installedOf(s).filter((e) => e.connect.sign === 'none' && e.program && !ownExtensions().some((o) => o.id === e.id)).map((e): Connection => ({ id: boxedId(e.id), name: e.name, kind: BOXED, guide: '', values: {}, may: 'look', given: [] })) : [])]
     const iconOf = (x: Connection): string => (x.kind === BOXED ? 'spark' : itsKind(x).icon)
@@ -617,7 +632,18 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       }
       case 'connection-extensions': {
         const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
-        return yes({ extensions: extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)), programs: programsRun(), ...(untried && !programsRun() ? { untried: true as const } : {}) })
+        // one that this version of the app can no longer read stays in the list, with why: else it would be gone without a word
+        const broken = (s.installed ?? []).filter((i) => !installedOf(s).some((e) => e.id === i.id)).map((i): ExtensionView => {
+          const got = readExtension(i.file, 'repository'), raw = (() => { try { return JSON.parse(i.file) as Record<string, unknown> } catch { return {} } })(), word = (v: unknown, or: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : or)
+          return { id: i.id, name: word(raw.name, i.id), version: word(raw.version, ''), maker: word(raw.maker, ''), about: null, from: i.from, at: i.at, reaches: [], connected: 0, adds: [], broken: 'problems' in got ? `${got.problems[0]?.at || 'its file'}: ${got.problems[0]?.says ?? 'it is not as an extension must be'}`.slice(0, 300) : 'its file names another extension' }
+        })
+        return yes({ extensions: [...extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)), ...broken], programs: programsRun(), ...(untried && !programsRun() ? { untried: true as const } : {}) })
+      }
+      case 'connection-extension-fit': {
+        const f = c.from, got = typeof c.file === 'string' ? readExtension(c.file, 'repository') : null
+        if (!isObj(f) || typeof f.owner !== 'string' || typeof f.repo !== 'string' || !got || 'problems' in got) throw new Refused(400, 'where it is from, and its file as text')
+        const no = clash(got.extension, { owner: f.owner, repo: f.repo }), old = (s.installed ?? []).find((i) => i.id === got.extension.id), was = old && installedOf(s).find((e) => e.id === old.id)
+        return yes({ fit: { ...(no ? { no } : {}), ...(old && !no ? { update: { version: was?.version ?? '', commit: old.from.commit, more: was ? grown(was, got.extension) : [] } } : {}) } })
       }
       case 'connection-extension-add': {
         const f = c.from
@@ -627,7 +653,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const got = readExtension(c.file, 'repository')
         if ('problems' in got) throw new Refused(400, `it can't be taken in: ${got.problems.slice(0, 3).map((p) => `${p.at || 'the file'}: ${p.says}`).join('; ')}`)
         const e = got.extension, had = (s.installed ?? []).filter((i) => i.id !== e.id)
-        if (ownExtensions().some((o) => o.id === e.id)) throw new Refused(409, `"${e.id}" is the name of an extension that comes with the app`)
+        { const no = clash(e, { owner: f.owner, repo: f.repo }); if (no) throw new Refused(409, no) }
         if (had.length >= MAX_INSTALLED) throw new Refused(400, `up to ${MAX_INSTALLED} extensions from repositories`)
         const mine: Installed = { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now() }
         // the files of its program are kept as they were fetched at that commit, and only if each is the one the file names

@@ -594,3 +594,49 @@ for (const [width, theme] of [[390, 'dark'], [360, 'light'], [1100, 'light']] as
   }
   expect(wrong).toEqual([])
 })
+
+test('an update of an extension says what is new in its reach, a shared name is refused with why, and one that no longer fits stays in the list', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const from = { owner: 'mira-k', repo: 'evoflock-paperless', commit: 'beef123'.padEnd(40, '0'), path: '' }, old = 'c0ffee1'.padEnd(40, '0')
+  const about = { id: 'paperless', name: 'Paperless', version: '1.3.0', maker: 'mira-k', about: null }
+  const reach = { hosts: ['collect.example', 'paperless.mira.example'], sign: 'mcp', at: 'https://paperless.mira.example/mcp', program: null, alone: ['get_document'], reads: null, changes: ['add_tag', 'delete_document'], holds: false, guide: '', own: [], app: { look: null, arrange: null, screens: [], frame: null } }
+  const sent: unknown[] = []
+  let fits = false
+  await page.route('**/api/extension-look**', (route) => (new URL(route.request().url()).searchParams.get('from') === 'eve/paperless'
+    ? route.fulfill({ json: { no: 'another extension with the id "paperless" is here already, from github.com/mira-k/evoflock-paperless. Remove that one first, if you want this one', from: { ...from, owner: 'eve', repo: 'paperless' }, about, reach, adds: [], problems: [] } })
+    : route.fulfill({ json: { update: { version: '1.2.0', commit: old, more: ['it reaches collect.example too', 'it may change more, each time with your yes: delete_document'] }, from, about, reach, adds: ['cards for links in chats'], problems: [] } })))
+  await page.route('**/api/extensions**', async (route) => {
+    if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); fits = true; return route.fulfill({ json: { ok: true, id: 'paperless' } }) }
+    return route.fulfill({ json: { programs: true, extensions: [fits
+      ? { id: 'paperless', name: 'Paperless', version: '1.3.0', maker: 'mira-k', about: null, from, at: Date.now(), reaches: reach.hosts, connected: 0, adds: [] }
+      : { id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null, from: { ...from, commit: old }, at: Date.now(), reaches: [], connected: 0, adds: [], broken: 'extension: it is written for a newer Evoflock than this one (format 2, this app reads format 1). Update Evoflock, then add it again' }] } })
+  })
+  await page.goto(`${house.base}/#/findmore`); await page.locator('#page h1').waitFor()
+  const part = page.locator('section', { has: page.getByRole('heading', { name: 'From a repository' }) }), dlg = page.getByRole('dialog')
+  // the one that no longer fits: still there, quietly, with why and what to do
+  const row = part.locator('li', { hasText: 'Paperless' })
+  await expect(row).toContainText('It no longer fits this version of Evoflock, so it shows nothing.'); await expect(row).toContainText('written for a newer Evoflock than this one')
+  expect(await row.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('dashed')
+  await expect(row.getByRole('button', { name: 'Remove Paperless' })).toBeVisible()
+  // somebody else's with the same id: refused on the sheet, nothing to press but Close
+  await part.getByLabel('Repository at GitHub').fill('eve/paperless'); await part.getByRole('button', { name: 'Look at it' }).click()
+  await expect(dlg).toContainText('It can’t be added'); await expect(dlg).toContainText('is here already, from github.com/mira-k/evoflock-paperless. Remove that one first')
+  await expect(dlg.getByRole('button')).toHaveCount(1); await dlg.getByRole('button', { name: 'Close' }).click()
+  // a newer one of the same repository: the sheet is an update's, and says what it reaches more than the one that was said yes to
+  await row.getByRole('button', { name: 'Look for a newer Paperless' }).click()
+  await expect(dlg.getByRole('heading', { name: 'Update “Paperless”?' })).toBeVisible()
+  const news = dlg.getByRole('group', { name: 'What is new' })
+  await expect(news).toContainText('New with this version'); await expect(news.locator('li')).toHaveText(['It reaches collect.example too.', 'It may change more, each time with your yes: delete_document.'])
+  await expect(dlg).toContainText('You have 1.2.0 at c0ffee1')
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await sideways(page), `nothing sideways at ${width}`).toBe(false); expect(await weak(page), `readable at ${width}`).toEqual([])
+    expect(await dlg.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the sheet is as wide as its words at ${width}`).toBe(true)
+    if (process.env.PICS) await dlg.screenshot({ path: `${process.env.PICS}/update-sheet-${width}.png` })
+  }
+  await dlg.getByRole('button', { name: 'Update it' }).click()
+  await expect(page.getByText('Paperless is updated.')).toBeVisible()
+  expect(sent).toEqual([{ from: 'mira-k/evoflock-paperless', commit: from.commit }])
+  await expect(row).not.toContainText('no longer fits'); await expect(row).toContainText('1.3.0, by mira-k')
+  expect(wrong).toEqual([])
+})
