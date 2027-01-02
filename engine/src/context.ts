@@ -233,6 +233,7 @@ export function buildPrompt(i: {
   lifespan?: string; // how long it lives, and whether this is its last wake
   asleepMs: number;
   interrupted: boolean;
+  didLast?: string; // what the wake that was cut off did last
   notice: string | null;
   mind?: string; // what it thinks with, when that is new to it
   canvas?: string; // its canvas, when that is new to it
@@ -251,6 +252,7 @@ export function buildPrompt(i: {
   head.push(`It is ${localStamp(i.now, i.zone)} (${i.zone}). ${i.fresh ? "" : `You slept for ${duration(i.asleepMs)}. `}You woke because of: ${i.reason}.`);
   if (i.notice) head.push(`Notice: ${i.notice}`);
   if (i.interrupted) head.push(`Your last wake was cut off before you could rest. You were unconscious for about ${duration(i.asleepMs)}.`);
+  if (i.interrupted && i.didLast) head.push(i.didLast, { name: "what you did last", least: 600, rank: 8 });
   // what its person said comes before everything else, and is always told whole
   const unread = brain.unread();
   if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);

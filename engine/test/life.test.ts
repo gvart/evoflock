@@ -217,6 +217,30 @@ test("recover closes an open wake as interrupted and tells it how long it was ou
   assert.match(s.requests[0]!.prompt, /cut off|unconscious/i);
 });
 
+test("a wake that was cut off hears what it did last in it, and what it cannot know of; one that only looked hears nothing", async () => {
+  const s = setup([() => []]);
+  s.brain.setState("born", "1");
+  const call = (w: number, id: string, name: string, input: object, result?: { isError: boolean }) => { s.journal.write("model-tool_call", w, { type: "tool_call", id, name, input }); if (result) s.journal.write("model-tool_result", w, { type: "tool_result", id, output: "a long answer", ...result }); };
+  const before = s.brain.startWake("alarm", "sonnet").id;
+  call(before, "1", "mcp__self__say", { text: "of another wake" }, { isError: false });
+  s.brain.endWake(before, { status: "rested", costUsd: 0, weekDelta: 0 });
+  const w = s.brain.startWake("alarm", "sonnet").id;
+  call(w, "1", "Read", { file_path: "a.md" }, { isError: false });
+  call(w, "2", "mcp__self__connection_tool", { tool: "send_mail", inputs: { to: "ann@example.org", text: "x".repeat(900) } }, { isError: false });
+  call(w, "3", "Bash", { command: "git push" }, { isError: true });
+  call(w, "4", "mcp__self__connection_tool", { tool: "start_workflow" });
+  s.clock.advance(HOUR);
+  s.life.recover();
+  await s.step();
+  const p = s.requests[0]!.prompt;
+  assert.match(p, /What you did last in it[^\n]*\n- connection_tool \{"tool":"send_mail","inputs":\{"to":"ann@example\.org","text":"x{50,200}…: answered\n- Bash \{"command":"git push"\}: went wrong\n- connection_tool \{"tool":"start_workflow"\}: no answer came: it may have been done, or not/);
+  assert.doesNotMatch(p, /of another wake|a\.md|a long answer/);
+  // the next one was not cut off
+  s.clock.advance(12 * HOUR);
+  await s.step();
+  assert.doesNotMatch(s.requests.at(-1)!.prompt, /What you did last in it/);
+});
+
 test("pause aborts the current wake and holds; removing it resumes", async () => {
   const s = setup(blocking);
   await s.life.tick();
