@@ -88,6 +88,10 @@ export type Overview = { numbers: NumberId[]; panels: Panel[][] }
 const MAX_NUMBERS = 6, COLS = 3, MAX_PANELS = 8, MAX_NOTE = 600
 export const OVERVIEW: Overview = { numbers: ['done', 'pace', 'sentBack', 'plan'], panels: [[{ kind: 'waits' }], [{ kind: 'board' }, { kind: 'lately' }], [{ kind: 'team' }, { kind: 'runs' }]] }
 export const overviewOf = (own: string | null): Overview => (own === null ? OVERVIEW : JSON.parse(own) as Overview)
+/** A layout for every project of a home: what belongs to one project alone is left out (its notes, the tickets of one of its team). */
+export const forAll = (o: Overview): Overview => ({ numbers: [...o.numbers], panels: o.panels.map((col) => col.filter((x) => x.kind !== 'note' && !(x.kind === 'tickets' && x.who !== undefined && x.who !== 0)).map((x) => ({ ...x }))) })
+/** Such a layout in one project: without the columns its board does not have. */
+export const fitted = (o: Overview, cols: Column[]): Overview => ({ numbers: o.numbers, panels: o.panels.map((col) => col.filter((x) => x.column === undefined || cols.some((c) => c.id === x.column))) })
 /** The Overview as it was sent; what is left out stays as it was. */
 export function overviewFrom(v: unknown, had: Overview, cols: Column[], team: number[]): Overview {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new No('an overview has numbers, panels or both')

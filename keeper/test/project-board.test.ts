@@ -277,3 +277,26 @@ test('its person can ask to be asked first: then one of the team suggests an Ove
   assert.match(String(act(1, 'overview', { overview: { numbers: ['open'] } }).say), /shows it now/)
   assert.deepEqual([ov().numbers, ov().asks], [['open'], false])
 })
+
+test('its person makes one Overview the layout of all projects, without what belongs to one project alone', () => {
+  const { all, act } = world()
+  const a = all.start(all.create(GUIDE).id), ov = (id: number) => all.get(id).overview
+  no(() => act(1, 'overview', { overview: 'all' }), /give numbers, panels or both/)
+  const b = all.create({ ...GUIDE, name: 'Another guide' })
+  all.change(a.id, { columns: [{ name: 'Ideas', kind: 'todo' }, { name: 'Doing', kind: 'doing', id: 'doing' }, { name: 'Done', kind: 'done', id: 'done' }] })
+  all.change(a.id, { overview: { numbers: ['open', 'came'], panels: [[{ kind: 'waits' }, { kind: 'note', text: 'Friday.' }], [{ kind: 'tickets', column: 'ideas' }, { kind: 'tickets', column: 'done' }, { kind: 'tickets', who: 2 }, { kind: 'tickets', who: 0 }], [{ kind: 'bars', number: 'done' }]] } })
+  assert.deepEqual([ov(b.id).all, ov(b.id).numbers], [false, OVERVIEW.numbers])
+  all.change(a.id, { overview: 'all' })
+  // the other project shows it, without the note, the tickets of Moss, and the column it does not have; it is not its own
+  assert.deepEqual([ov(b.id).all, ov(b.id).own, ov(b.id).numbers, ov(b.id).panels], [true, false, ['open', 'came'], [[{ kind: 'waits' }], [{ kind: 'tickets', column: 'done' }, { kind: 'tickets', who: 0 }], [{ kind: 'bars', number: 'done' }]]])
+  // this one keeps its own, with all of it; a new project begins with the layout of all
+  assert.deepEqual([ov(a.id).own, ov(a.id).panels[0]!.length, ov(all.create({ ...GUIDE, name: 'A third' }).id).numbers], [true, 2, ['open', 'came']])
+  // one that arranges its own keeps that; back from it leads to the layout of all
+  all.change(b.id, { overview: { numbers: ['done'] } })
+  assert.deepEqual([ov(b.id).own, ov(b.id).numbers, ov(b.id).panels[2]], [true, ['done'], [{ kind: 'bars', number: 'done' }]])
+  all.change(b.id, { overview: null })
+  assert.deepEqual(ov(b.id).numbers, ['open', 'came'])
+  // and Evoflock's for all again
+  all.change(b.id, { overview: 'all-off' })
+  assert.deepEqual([ov(b.id).all, ov(b.id).numbers, ov(a.id).numbers], [false, OVERVIEW.numbers, ['open', 'came']])
+})
