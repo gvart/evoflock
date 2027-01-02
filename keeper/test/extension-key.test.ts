@@ -88,8 +88,12 @@ test('the whole way in a home: nothing shows without the key, then tile and card
   // the service refuses the key: nothing new is shown as if it were fresh
   assert.ok((await setKey('wk_live_wrong-key-0000')).ok)
   assert.equal(await card('https://weather.example/h/kiel'), null)
+  // the tile says why it is silent, with nothing of what the other key showed
+  assert.deepEqual((await tiles()).map((v) => [v.why, v.items.length]), [['refused', 0]])
+  assert.equal((await mine()).key!.refused, true, 'its row says that the service refused the key')
   assert.ok((await setKey(KEY)).ok)
   assert.equal((await card('https://weather.example/h/kiel'))!.item.title, 'Kiel')
+  assert.equal((await mine()).key!.refused, undefined)
 
   // an update that sends the key to the same address keeps it; one that names another address, or another way, does not get it
   assert.ok((await add({ ...weather, version: '1.0.1' })).ok)

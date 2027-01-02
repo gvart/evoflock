@@ -183,3 +183,20 @@ test('what a home does with a key, and what it does not use yet (mentions, start
   v.leave = 'https://greenhouse.example/settings'; delete v.news; writeFileSync(file, JSON.stringify(v))
   assert.match(check(dir).lines.join('\n'), /leave: the page where a person removes Evoflock at the service, as \{ "page": "https:\/\/…" \}/)
 })
+
+test('the example for a service with a key (docs/examples/harbour-weather) is in order, and its run fills tile and card from answers by path', async () => {
+  const at = join(import.meta.dirname, '../../docs/examples/harbour-weather')
+  const r = await tryProgram(at), all = r.lines.join('\n')
+  assert.equal(r.ok, true, all)
+  assert.match(all, /Tried with answers\.json, not with the service: \/harbours\/now, \/harbours\/\{id\}\. In a home each is a GET below the address, with the person’s key\./)
+  assert.match(all, /reads\.now: 2 items/)
+  assert.match(all, /widget “Wind now”: 2 lines, the first says "Kiel"/)
+  assert.match(all, /cards\.0: the link https:\/\/weather\.example\/h\/kiel gives .*"id":"kiel".*its card is filled from \{"title":"Kiel","value":14,"state":"gale from 18:00"\}/)
+  assert.match(all, /“Explain it to me”: writes into the chat box: Explain the weather at Kiel\./)
+  // without answers it says how to write them for paths; an answer that is missing is named by its path
+  const dir = mkdtempSync(join(tmpdir(), 'ext-')); cpSync(join(at, 'evoflock-extension.json'), join(dir, 'evoflock-extension.json'))
+  assert.match((await tryProgram(dir)).lines.join('\n'), /write answers\.json beside it: \{ "<path of a read>": <what the service answers there> \}/)
+  writeFileSync(join(dir, 'answers.json'), JSON.stringify({ '/harbours/today': {} }))
+  const bad = await tryProgram(dir)
+  assert.equal(bad.ok, false); assert.match(bad.lines.join('\n'), /reads\.now\.get: answers\.json has no answer for "\/harbours\/now"\. It has: \/harbours\/today/)
+})

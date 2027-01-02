@@ -1156,7 +1156,7 @@ A feature that is switched off takes its view, or the flask, with it. `public/li
 ## Search
 
 Press Search in the menu, or `Ctrl K` (`Cmd K` on a Mac) on any page; on a phone it is at the top of More. It finds agents, work, whiteboards and files, what was said in Talk and on the boards, what
-they remember, what waits for your answer, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
+they remember, what waits for your answer, and pages, settings, connections and models. A whiteboard is also found by the comments on it, and a project by what stands on its steps and tickets: what they are about, what came of them, and what was asked and commented; each opens at that place. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
 
 | | |
 |---|---|

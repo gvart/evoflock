@@ -57,6 +57,27 @@ test('an agent is found by its name and by what it works on', async () => {
   assert.deepEqual((await search('moss')).agents, [{ id: 2, name: 'Moss', alive: true, why: null }])
   assert.deepEqual((await search('garden')).agents, [{ id: 2, name: 'Moss', alive: true, why: { kind: 'goal', text: 'Sort the garden notes' } }])
 })
+test('a whiteboard is found by what was said on it, and a project by what was written on a ticket, with the place', async () => {
+  const wb = (await api('/whiteboards', { title: 'Harbour', about: '', team: [1] })).body.whiteboard
+  const it = (await api(`/whiteboards/${wb.id}/items`, { kind: 'note', text: 'Quay wall', x: 0, y: 0 })).body.item
+  const th = (await api(`/whiteboards/${wb.id}/comments`, { item: it.id, text: 'Can the zeppelin land here?' })).body.thread
+  const of = async (q: string) => (await search(q)).boards?.map((x) => [x.title, x.text, x.on])
+  assert.deepEqual(await of('zeppelin'), [['Harbour', 'Can the zeppelin land here?', { thread: th.id, by: { creature: null, name: null } }]])
+  assert.deepEqual(await of('quay'), [['Harbour', 'Quay wall', { thing: it.id }]])
+  assert.equal((await api(`/whiteboards/${wb.id}/threads/${th.id}`, { done: true })).status, 200)
+  assert.equal((await of('zeppelin'))?.length, 1, 'also when it is settled')
+  assert.equal((await fetch(`${house.base}/api/whiteboards/${wb.id}/items/${it.id}`, { method: 'DELETE', headers: { cookie, origin: house.base } })).status, 200)
+  assert.equal(await of('zeppelin'), undefined, 'not when the thing it was on is gone')
+
+  const p = (await api('/team-projects', { name: 'Pier', about: 'Build it', team: [1, 2], lead: 1, most: 5 })).body.project
+  assert.equal((await api(`/team-projects/${p.id}/steps`, { title: 'Draw it', about: 'With a lantern', who: 1 })).status, 200)
+  const s = (await api('/team-projects')).body.projects.find((x: { id: number }) => x.id === p.id).steps[0]
+  assert.equal((await api(`/team-projects/${p.id}/steps/${s.id}/comments`, { text: 'Think of the walrus' })).status, 200)
+  const step = async (q: string) => (await search(q)).work?.map((x) => x.step)
+  assert.deepEqual(await step('walrus'), [{ id: s.id, title: 'Draw it', text: 'Think of the walrus' }])
+  assert.deepEqual(await step('lantern'), [{ id: s.id, title: 'Draw it', text: 'With a lantern' }])
+  assert.deepEqual(await step('draw'), [{ id: s.id, title: 'Draw it' }])
+})
 test('work, whiteboards, files, rooms, posts and memories are found, and nothing from a closed room', async () => {
   const job = await api('/jobs', { text: 'Buy marzipan for Friday', who: 1 })
   assert.equal(job.status, 200)

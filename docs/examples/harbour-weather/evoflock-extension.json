@@ -1,0 +1,19 @@
+{
+  "extension": 1,
+  "id": "harbour-weather",
+  "name": "Harbour weather",
+  "version": "0.1.0",
+  "maker": "mira-k",
+  "about": "Wind and waves where you sail.",
+  "connect": { "sign": "key", "base": "https://api.weather.example/v1", "how": "header", "header": "X-Api-Key",
+               "hint": "Under Account, API keys, at weather.example." },
+  "reaches": ["api.weather.example"],
+  "guide": "Weather of the harbours the person follows.",
+  "reads": {
+    "now": { "get": "/harbours/now", "items": "harbours", "pick": { "title": "name", "value": "wind", "link": "link" }, "every": "15m" },
+    "one": { "get": "/harbours/{id}", "pick": { "title": "name", "value": "wind", "state": "warning" } }
+  },
+  "widget": { "name": "Wind now", "read": "now", "show": "list", "empty": "No harbour yet." },
+  "cards": [{ "link": "https://weather.example/h/{id}", "read": "one", "show": [{ "title": "{title}" }, { "number": "{value}", "name": "Wind, knots" }],
+              "buttons": [{ "name": "Explain it to me", "job": "Explain the weather at {title}." }, { "name": "Open", "open": "https://weather.example/h/{id}" }] }]
+}

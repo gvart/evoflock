@@ -12,7 +12,7 @@ import { Boxes } from './extension-box.ts'
 import { answerOf, at as atPath, fill, linked, shape, type Item, type Vars } from './extension-read.ts'
 
 /** The names in braces that a read's input wants to be given. */
-const wants = (r: Read): string[] => { const out = new Set<string>(), walk = (v: unknown): void => { if (typeof v === 'string') for (const m of v.matchAll(/\{(\w+)\}/g)) out.add(m[1]!); else if (v && typeof v === 'object') Object.values(v).forEach(walk) }; walk(r.input); return [...out] }
+const wants = (r: Read): string[] => { const out = new Set<string>(), walk = (v: unknown): void => { if (typeof v === 'string') for (const m of v.matchAll(/\{(\w+)\}/g)) out.add(m[1]!); else if (v && typeof v === 'object') Object.values(v).forEach(walk) }; walk(r.input); walk(r.get); return [...out] }
 import { arrangeProblems } from './arrange-rules.ts'
 import { screenProblems } from './screen-rules.ts'
 
@@ -68,11 +68,14 @@ async function tryWith(e: Extension, tools: Tool[], use: (tool: string, input: u
   const lines: string[] = [], wrong: string[] = [], short = (v: unknown) => { const t = JSON.stringify(v); return t.length > 160 ? `${t.slice(0, 160)}…` : t }
   const links: string[] = []
   const ask = async (name: string, r: Read, vars: Vars): Promise<Item[] | null> => {
-    const tool = tools.find((t) => t.name === r.tool)
+    // a read by path (a service with a key) is answered under the path as it is asked, or as the read writes it
+    const path = r.get === undefined ? undefined : String(fill(r.get, vars))
+    const tool = path === undefined ? tools.find((t) => t.name === r.tool) : tools.find((t) => t.name === path) ?? tools.find((t) => t.name === r.get)
+    if (!tool && path !== undefined) { wrong.push(`reads.${name}.get: ${who} has no answer for "${path}"${path === r.get ? '' : ` or "${r.get}"`}. It has: ${tools.map((t) => t.name).join(', ')}`); return null }
     if (!tool) { wrong.push(`reads.${name}.tool: ${who} has no tool "${r.tool}". It has: ${tools.map((t) => t.name).join(', ')}`); return null }
     if (!tool.reads) { wrong.push(`reads.${name}.tool: "${r.tool}" does not say that it only reads, so a home will not ask it by itself. In tools/list give it "annotations": { "readOnlyHint": true }`); return null }
     let got: unknown
-    try { got = answerOf(await use(r.tool!, fill(r.input ?? {}, vars))) } catch (err) { wrong.push(`reads.${name}: ${who} answered with an error: ${(err as Error).message}`); return null }
+    try { got = path === undefined ? answerOf(await use(r.tool!, fill(r.input ?? {}, vars))) : await use(tool.name, {}) } catch (err) { wrong.push(`reads.${name}: ${who} answered with an error: ${(err as Error).message}`); return null }
     const { items } = shape(r, got)
     if (!items.length) { wrong.push(`reads.${name}: nothing came of it. ${who[0]!.toUpperCase()}${who.slice(1)} answered ${short(got)}${r.items && r.items !== '.' ? `, and "items" looks for a list at "${r.items}"` : ''}`); return items }
     for (const [k, path] of Object.entries(r.pick)) if (!items.some((x) => x[k] !== undefined)) wrong.push(`reads.${name}.pick.${k}: no item has "${path}". An item has: ${Object.keys((Array.isArray(r.items && r.items !== '.' ? atPath(got, r.items) : got) ? (r.items && r.items !== '.' ? atPath(got, r.items) as unknown[] : got as unknown[])[0] : got) as object ?? {}).join(', ')}`)
@@ -84,7 +87,7 @@ async function tryWith(e: Extension, tools: Tool[], use: (tool: string, input: u
   const readOf = (name: string) => { const ways = (e.reads ?? {})[name]; return (Array.isArray(ways) ? ways[0] : ways) as Read | undefined }
   for (const [k, ch] of Object.entries(e.choose ?? {})) {
     const r = readOf(ch.read)
-    if (!r?.tool || wants(r).some((w) => chosen[w] === undefined)) continue
+    if (!(r?.tool ?? r?.get) || wants(r).some((w) => chosen[w] === undefined)) continue
     const items = await ask(ch.read, r, chosen)
     if (!items?.length) continue
     got.set(ch.read, items)
@@ -95,7 +98,7 @@ async function tryWith(e: Extension, tools: Tool[], use: (tool: string, input: u
   }
   for (const [name, ways] of Object.entries(e.reads ?? {})) {
     const r = (Array.isArray(ways) ? ways[0] : ways) as Read
-    if (!r?.tool) continue
+    if (!(r?.tool ?? r?.get)) continue
     const open = wants(r).filter((w) => chosen[w] === undefined)
     if (open.length) { lines.push(`  reads.${name}: wants {${open.join('}, {')}}, so it is asked when a card or a search gives that`); continue }
     const items = got.get(name) ?? await ask(name, r, chosen)
@@ -118,7 +121,7 @@ async function tryWith(e: Extension, tools: Tool[], use: (tool: string, input: u
     const link = links.find((l) => linked(card, l))
     if (!link) { lines.push(`  cards.${i}: none of the links your reads gave (${links.length}) fits "${card.link}", so it was not tried. Pick a "link" in a read to try a card here`); continue }
     const vars = { ...chosen, ...linked(card, link)! }, name = Array.isArray(card.read) ? card.read[0] : card.read, ways = name ? (e.reads ?? {})[name] : undefined, r = (Array.isArray(ways) ? ways[0] : ways) as Read | undefined
-    if (!r?.tool || !name) continue
+    if (!(r?.tool ?? r?.get) || !name) continue
     const items = await ask(name, r, vars)
     if (!items?.length) continue
     lines.push(`  cards.${i}: the link ${link} gives ${short(vars)}, and its card is filled from ${short(items[0])}`)
@@ -151,13 +154,13 @@ export async function tryProgram(at: string): Promise<{ ok: boolean; lines: stri
   if (!e.program) {
     const from = join(dir, ANSWERS)
     // nothing of a service is read: there is nothing to try here
-    if (!Object.values(e.reads ?? {}).some((w) => (Array.isArray(w) ? w : [w]).some((r) => (r as Read)?.tool))) return first
-    if (!existsSync(from)) return { ok: true, lines: [...first.lines, `  It brings no program, so there is nothing to run here. To try its reads, cards and buttons without the service, write ${ANSWERS} beside it: { "<tool>": <what the tool answers>, "changes": ["<tools that change something>"] }. docs/examples/errands has one.`] }
+    if (!Object.values(e.reads ?? {}).some((w) => (Array.isArray(w) ? w : [w]).some((r) => (r as Read)?.tool ?? (r as Read)?.get))) return first
+    if (!existsSync(from)) return { ok: true, lines: [...first.lines, `  It brings no program, so there is nothing to run here. To try its reads, cards and buttons without the service, write ${ANSWERS} beside it: ${e.connect.sign === 'key' ? '{ "<path of a read>": <what the service answers there> }, with the path as the read writes it ("/harbours/{id}") or as it is asked ("/harbours/kiel"). docs/examples/harbour-weather has one.' : '{ "<tool>": <what the tool answers>, "changes": ["<tools that change something>"] }. docs/examples/errands has one.'}`] }
     let said: Record<string, unknown>
     try { said = JSON.parse(readFileSync(from, 'utf8')); if (!said || typeof said !== 'object' || Array.isArray(said)) throw new Error('not tools with their answers') } catch (err) { return { ok: false, lines: [`${ANSWERS} cannot be read: ${(err as Error).message}. It is { "<tool>": <what the tool answers> }`] } }
     const changes = Array.isArray(said.changes) ? said.changes.map(String) : [], tools = [...Object.keys(said).filter((k) => k !== 'changes').map((name) => ({ name, reads: true })), ...changes.map((name) => ({ name, reads: false }))]
     const r = await tryWith(e, tools, async (tool) => said[tool], ANSWERS)
-    return told(first, { ...r, lines: [`Tried with ${ANSWERS}, not with the service: ${tools.map((t) => `${t.name}${t.reads ? '' : ' (changes)'}`).join(', ') || 'no tools'}. Whether the real tools say that they only read is not known here.`, ...r.lines] })
+    return told(first, { ...r, lines: [`Tried with ${ANSWERS}, not with the service: ${tools.map((t) => `${t.name}${t.reads ? '' : ' (changes)'}`).join(', ') || 'no tools'}. ${e.connect.sign === 'key' ? 'In a home each is a GET below the address, with the person’s key.' : 'Whether the real tools say that they only read is not known here.'}`, ...r.lines] })
   }
   const boxes = new Boxes({ runtime: 'none', image: 'none', memoryLimit: false, spawn: () => spawn(e.program!.run[0] === 'node' ? process.execPath : e.program!.run[0]!, e.program!.run.slice(1), { cwd: dir, stdio: ['pipe', 'pipe', 'inherit'] }) })
   try {
