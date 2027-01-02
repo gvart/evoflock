@@ -1,7 +1,7 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
 import { Waits } from './way-back.ts'
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -766,6 +766,11 @@ async function start(): Promise<void> {
   screen.on('display-metrics-changed', placeEdge)
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
+  // the computer woke up, or was unlocked: what the bar and the panel say is from before, so the house is looked at now
+  // and not at the next turn of the clock; the line may need a moment to come up, so once more a little later
+  const woke = () => { void house.refresh(); setTimeout(() => void house.refresh(), 5000) }
+  powerMonitor.on('resume', woke)
+  powerMonitor.on('unlock-screen', woke)
   setInterval(() => { void lookByItself(); void houseAhead(settings.now.origin) }, 3_600_000)
   setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
   if (startedByComputer() && settings.now.origin !== null && !wanted) changed(); else showMain()

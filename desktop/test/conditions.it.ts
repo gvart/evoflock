@@ -19,11 +19,13 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const data = mkdtempSync(join(tmpdir(), 'desk-cond-'))
 let w: World, app: ElectronApplication, line: Server, base = ''
 const open = new Set<Socket>()
+/** what was asked of the house over the line, in order */
+const asked: string[] = []
 let port = 0
 /** The line between the app and its house: up, or cut with everything on it. */
 async function up() {
   const to = Number(new URL(w.base).port)
-  line = createServer((s) => { const t = connect(to, '127.0.0.1'); open.add(s); open.add(t); s.pipe(t); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
+  line = createServer((s) => { const t = connect(to, '127.0.0.1'); s.on('data', (d: Buffer) => { const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) asked.push(m[1]!) }); open.add(s); open.add(t); s.pipe(t); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
   line.listen(port, '127.0.0.1'); await once(line, 'listening'); port = (line.address() as { port: number }).port
 }
 async function cut() { for (const s of open) s.destroy(); await new Promise((r) => line.close(r)) }
@@ -62,6 +64,23 @@ test('the line to the house drops while the window is open: the page says so and
   assert.doesNotMatch(await bar(p), /doesn’t answer/)
   // still signed in: the house answers the page's questions as before
   assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
+})
+
+test('when the computer wakes up the app looks at its house at once, not at the next turn of its clock', async () => {
+  // between two looks of its own: the last one was just now, the next is 20 seconds away
+  for (let i = 0; i < 300 && !asked.some((a) => a.startsWith('/api/')); i++) await new Promise((r) => setTimeout(r, 100))
+  await new Promise((r) => setTimeout(r, 1500))
+  const p = await page(base)
+  await app.evaluate(({ BrowserWindow }) => { for (const b of BrowserWindow.getAllWindows()) b.hide() }) // a hidden page asks nothing by itself
+  await new Promise((r) => setTimeout(r, 1000))
+  const before = asked.length
+  await new Promise((r) => setTimeout(r, 2000))
+  const quiet = asked.length - before
+  await app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume') })
+  await new Promise((r) => setTimeout(r, 2000))
+  assert.ok(asked.length - before - quiet >= 1, `asked after waking: ${asked.slice(before).join(', ')} (in the two quiet seconds before: ${quiet})`)
+  await app.evaluate(({ BrowserWindow }) => { for (const b of BrowserWindow.getAllWindows()) b.show() })
+  await p.waitForSelector('#page h1')
 })
 
 test('started a second time, the app does not run twice: the second one ends and the first shows its window', async () => {
