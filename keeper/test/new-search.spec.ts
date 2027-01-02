@@ -179,3 +179,22 @@ test('what only comes close stands under a line that says so, and Enter pressed 
   await expect(page).toHaveURL(/#\/whiteboards$/)
   expect(wrong).toEqual([])
 })
+
+test('what was said on a whiteboard opens there, one place after the other on the same whiteboard', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' }), api = async (path: string, data: object) => (await page.request.post(`${house.base}/api${path}`, { data, headers: { origin: house.base } })).json()
+  const wb = (await api('/whiteboards', { title: 'Harbour', about: '', team: [1] })).whiteboard.id
+  const far = (await api(`/whiteboards/${wb}/items`, { kind: 'note', text: 'Quay wall', x: 4000, y: 3000 })).item.id
+  await api(`/whiteboards/${wb}/items`, { kind: 'note', text: 'Crane hook', x: 0, y: 0 })
+  const th = (await api(`/whiteboards/${wb}/comments`, { item: far, text: 'Can the zeppelin land here?' })).thread.id
+  const find = async (q: string) => { await page.keyboard.press('Control+k'); await field(page).fill(q); await expect(row(page, /^Harbour/)).toHaveAttribute('aria-selected', 'true'); await page.keyboard.press('Enter') }
+  await find('zeppelin')
+  await expect(page).toHaveURL(new RegExp(`#/whiteboards/${wb}/c/${th}$`))
+  const talk = page.getByRole('group', { name: 'Comments' })
+  await expect(talk).toContainText('Can the zeppelin land here?')
+  await expect(talk).toBeInViewport()
+  await find('hook')
+  await expect(page).toHaveURL(new RegExp(`#/whiteboards/${wb}/t/`))
+  await expect(page.locator('.wbs').getByText('Crane hook')).toBeInViewport()
+  await expect(talk).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
