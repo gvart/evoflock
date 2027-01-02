@@ -24,7 +24,7 @@ const s1 = (n: number) => `${Math.round(n * 10) / 10}`;
 const secs = (n: number) => `${s1(n)} ${s1(n) === "1" ? "second" : "seconds"}`;
 
 /** Runs a program on one processor, behind everything else. */
-function run(program: string, args: string[], o: { input?: Buffer; out?: (b: Buffer) => void; signal: AbortSignal }): Promise<{ code: number | null; err: string }> {
+export function run(program: string, args: string[], o: { input?: Buffer; out?: (b: Buffer) => void; signal: AbortSignal }): Promise<{ code: number | null; err: string }> {
   return new Promise((done, no) => {
     const p = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], signal: o.signal, killSignal: "SIGKILL" });
     if (p.pid) try { os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW); } catch { /* it runs like the rest then */ }

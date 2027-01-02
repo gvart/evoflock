@@ -94,10 +94,11 @@ test("a new tool, or a new input or choice of one, is told to agents, or said to
   const now = await surface(), known = new Set(fs.readFileSync(KNOWN, "utf8").split("\n").filter(Boolean)), told = new Set(NEWS.flatMap((n) => n.tools ?? []));
   const covered = (s: string) => known.has(s) || [...told].some((t) => s === t || s.startsWith(`${t}.`) || s.startsWith(`${t}=`));
   assert.deepEqual([...now].filter((s) => !covered(s)).sort(), [], `${WHERE}, and name the tool in tools. If it needs no word, such as a small input, add the line to engine/test/fixtures/known-tools.txt.`);
-  // check_film is there only beside the program it needs
-  const gone = [...told].filter((t) => !now.has(t) && !(t === "check_film" && !hasFfmpeg()));
+  // these are there only beside the program they need
+  const films = ["check_film", "timeline_file"];
+  const gone = [...told].filter((t) => !now.has(t) && !(films.includes(t) && !hasFfmpeg()));
   assert.deepEqual(gone, [], "told of, but no agent can have it: change or take out its news");
-  const names = new Set([...now, "check_film", "connection_guide"].map((s) => s.split(/[.=]/)[0]!));
+  const names = new Set([...now, ...films, "connection_guide"].map((s) => s.split(/[.=]/)[0]!));
   for (const n of NEWS) for (const w of n.text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []) assert.ok(names.has(w), `${n.id} speaks of ${w}, and there is no such tool`);
 });
 
