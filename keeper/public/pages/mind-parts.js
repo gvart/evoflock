@@ -64,7 +64,9 @@ export const forgetMoved = () => kept.clear()
 
 /** Surer or less sure, by a sign and a word. */
 export const move = (m) => (m ? html`<span class=${`mvd ${m.up ? 'ok' : 'warn'}`}>${icon(m.up ? 'up' : 'M10 5v10M5.500 10.500L10 15l4.500-4.500', 15, 2.2)}${m.up ? 'surer' : 'less sure'}</span>` : '')
-export const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
+/** A mind that lived long has thousands: 17,780. */
+export const big = (n) => (typeof n === 'number' ? n.toLocaleString('en') : n)
+export const many = (n, one, more = `${one}s`) => `${big(n)} ${n === 1 ? one : more}`
 
 // ---- places in the body, in hundredths of it. A topic keeps its place for life.
 export const PLACES = [[38, 36], [69, 30], [66, 60], [37, 70], [18, 56], [56, 84], [83, 47]]
@@ -119,10 +121,10 @@ export const BODY = raw('<span aria-hidden="true" class="shl"></span>')
 export const glass = (inside, { list = false } = {}) => html`<div class=${`stg${list ? ' ls' : ''}`}>${inside}</div>`
 export const pictureOrList = (list, set) => html`<div class="sg" role="group" aria-label="Show as"><button type="button" class="ch" aria-pressed=${String(!list)} onclick=${() => set(false)}>Picture</button><button type="button" class="ch" aria-pressed=${String(list)} onclick=${() => set(true)}>List</button></div>`
 /** The chips and the search field under the glass. chips: [{key, name, n}] */
-export const filters = ({ chips, on, pick, q, search, label }) => html`<div class="tg mft"><div role="group" aria-label="Show">${chips.map((c) => html`<button type="button" class="ch" key=${c.key} aria-pressed=${String(on === c.key)} onclick=${() => pick(c.key)}>${c.name}${c.n === null ? '' : html` <span>${c.n}</span>`}</button>`)}</div><label class="vh" for="mq">${label}</label><input id="mq" class="fd" type="search" placeholder="Search" autocomplete="off" value=${q} oninput=${(_e, i) => search(i.value)}></div>`
+export const filters = ({ chips, on, pick, q, search, label }) => html`<div class="tg mft"><div role="group" aria-label="Show">${chips.map((c) => html`<button type="button" class="ch" key=${c.key} aria-pressed=${String(on === c.key)} onclick=${() => pick(c.key)}>${c.name}${c.n === null ? '' : html` <span>${big(c.n)}</span>`}</button>`)}</div><label class="vh" for="mq">${label}</label><input id="mq" class="fd" type="search" placeholder="Search" autocomplete="off" value=${q} oninput=${(_e, i) => search(i.value)}></div>`
 
 function numbers(cx, at, s, current) {
-  const m = isPhone(), one = (n, long, short, to, on, warn) => html`<a class="vt" href=${to} aria-current=${on ? 'true' : null}><b class=${warn && n ? 'w' : ''}>${n}</b><span class="sm">${m ? short : long}</span></a>`
+  const m = isPhone(), one = (n, long, short, to, on, warn) => html`<a class="vt" href=${to} aria-current=${on ? 'true' : null}><b class=${warn && n ? 'w' : ''}>${big(n)}</b><span class="sm">${m ? short : long}</span></a>`
   return html`<nav class="mdv" aria-label="In numbers">${one(s.believes, s.believes === 1 ? 'thing it believes' : 'things it believes', s.believes === 1 ? 'belief' : 'beliefs', cx.href('beliefs'), at === 'beliefs')}${one(s.remembers, s.remembers === 1 ? 'thing it remembers' : 'things it remembers', s.remembers === 1 ? 'memory' : 'memories', cx.href('memories'), at === 'memories' && current !== 'fading')}${one(s.fading, s.fading === 1 ? 'is fading' : 'are fading', 'fading', cx.href('memories', { sub: 'fading' }), current === 'fading', true)}</nav>`
 }
 /** at: 'mind', 'beliefs' or 'memories'. sum: one sentence. numbers: {believes, remembers, fading}. centre, chosen, under: what

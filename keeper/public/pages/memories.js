@@ -7,7 +7,7 @@ import { menuFor } from '../lib/menu.js'
 import { DAY, when } from '../lib/time.js'
 import { ask, did, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { BODY, dots, everything, fades, filters, fit, forgetMoved, glass, goesAt, LATELY, many, mindPage, pictureOrList, placeOf, quiet, readable, seed } from './mind-parts.js'
+import { big, BODY, dots, everything, fades, filters, fit, forgetMoved, glass, goesAt, LATELY, many, mindPage, pictureOrList, placeOf, quiet, readable, seed } from './mind-parts.js'
 
 const PART = 60, STATES = [['ok', 'check', 'Stays'], ['warn', 'warn', 'Fading'], ['warn', 'warn', 'Nearly gone']]
 const KIND = { belief: 'A belief', preference: 'Something it likes', person: 'About people', project: 'A project', skill: 'Something it can do', question: 'A question it has', self: 'About itself' }
@@ -138,13 +138,13 @@ export default {
     const count = (k, t) => { const s = cx.state.show, q = cx.state.q; cx.state.show = [k, t]; cx.state.q = ''; const n = cx.data.nodes.filter((x) => hits(cx, x)).length; cx.state.show = s; cx.state.q = q; return n }
     const top = [...(scan.topics ?? [])].sort((a, b) => b.memories - a.memories)[0], tonight = cx.data.nodes.filter((n) => fades(n) === 2).sort((a, b) => a.goesAt - b.goesAt), l = all.filter((n) => hits(cx, n)).sort((a, b) => used(b) - used(a)), t = scan.topics?.find((x) => x.id === topic)
     const nothing = !cx.data.nodes.length && !scan.remembers, set = (k) => cx.set({ show: k === 'topic' ? ['topic', topic] : [k], rows: PART, pick: null, gone: null, over: null })
-    const sum = nothing ? 'It remembers nothing yet.' : `${many(scan.remembers, 'memory', 'memories')}${top?.memories ? `, most of them about ${top.name}` : ''}.${tonight.length ? ` ${tonight.length === 1 ? 'One' : 'A few'} may be gone after tonight.` : ''}`
+    const sum = nothing ? 'It remembers nothing yet.' : `${many(scan.remembers, 'memory', 'memories')}${top?.memories ? `, most of them about ${top.name}` : ''}.${tonight.length ? ` ${tonight.length === 1 ? 'One' : tonight.length > 12 ? 'Many' : 'A few'} may be gone after tonight.` : ''}`
     const seg = pictureOrList(asList, (v) => { asList = v; cx.draw() })
     const none = html`<div class="bod">${BODY}</div><div class="pic1"><div class="stm"><h2>Nothing here yet</h2><p>What ${name} lives through shows here after its first wakes.</p></div></div>`
     return mindPage(cx, {
       at: 'memories', sum, counts: scan, current: show === 'fading' ? 'fading' : null,
       help: 'Every dot is a memory. Amber ones are fading. Press one to follow what it connects to.',
-      centre: nothing ? glass(none) : html`${glass(html`${asList ? list(cx, l, c) : picture(cx, c)}${isPhone() ? '' : seg}`, { list: asList })}${isPhone() ? seg : ''}${filters({ chips: [{ key: 'all', name: 'All', n: scan.remembers }, ...(t ? [{ key: 'topic', name: t.name, n: t.memories }] : []), { key: 'used', name: 'Used lately', n: cut ? null : count('used') }, { key: 'people', name: 'About people', n: cut ? null : count('people') }, { key: 'fading', name: 'Fading', n: scan.fading }], on: show, pick: set, q: cx.state.q ?? '', search: (q) => cx.set({ q, over: null, rows: PART, pick: null, gone: null }), label: 'Search its memories' })}${cut ? html`<p class="mno">Shown are ${all.length} of ${total}.</p>` : ''}<p class="vh" role="status">${cx.state.q ? many(l.length, 'memory', 'memories') : ''}</p>`,
+      centre: nothing ? glass(none) : html`${glass(html`${asList ? list(cx, l, c) : picture(cx, c)}${isPhone() ? '' : seg}`, { list: asList })}${isPhone() ? seg : ''}${filters({ chips: [{ key: 'all', name: 'All', n: scan.remembers }, ...(t ? [{ key: 'topic', name: t.name, n: t.memories }] : []), { key: 'used', name: 'Used lately', n: cut ? null : count('used') }, { key: 'people', name: 'About people', n: cut ? null : count('people') }, { key: 'fading', name: 'Fading', n: scan.fading }], on: show, pick: set, q: cx.state.q ?? '', search: (q) => cx.set({ q, over: null, rows: PART, pick: null, gone: null }), label: 'Search its memories' })}${cut ? html`<p class="mno">Shown are ${big(all.length)} of ${big(total)}.</p>` : ''}<p class="vh" role="status">${cx.state.q ? many(l.length, 'memory', 'memories') : ''}</p>`,
       chosen: chosen(cx, c),
       under: nothing ? '' : html`<div class="mdu"><h2 class="lab">May be gone after tonight</h2>${tonight.length ? html`<div class="mv3">${tonight.slice(0, 3).map((n) => html`<button type="button" class="rw" key=${n.id} data-cx="memory" data-id=${n.id} onclick=${() => choose(cx, n.id)}><span class="sf el">${n.text}</span><span class="sm">used ${when(used(n))}</span></button>`)}</div>` : html`<p class="mno">Nothing. All it remembers stays for now.</p>`}</div>`,
     })

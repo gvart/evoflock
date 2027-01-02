@@ -3,7 +3,7 @@
 .stg { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) var(--w); grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-5) var(--side) 0 } .stg:not(:has(.stn)) > .stc { grid-column: 2 / -1 }
 .stl { display: flex; flex-direction: column; min-height: 0; overflow: auto; scrollbar-width: none; margin: -4px; padding: var(--sp-1) }
 .stl h1 { font-size: var(--fs-6); font-weight: var(--fw-3); letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere }
-.stw { flex: none; min-height: 72px; margin: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-3); line-height: 1.4; color: var(--t2); -webkit-line-clamp: 3 }
+.stw { flex: none; min-height: 4.2em; margin: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-3); line-height: 1.4; color: var(--t2); -webkit-line-clamp: 3 }
 .stl .stt { flex: none } .stl .sg { display: grid; grid-template-columns: 1fr 1.2fr; width: 100% } .stl .ch { justify-content: center; padding: 0 var(--sp-1) }
 .stn { flex: none; margin-top: var(--sp-5) }
 .vt { display: flex; flex-direction: column; width: 100%; padding: var(--sp-3); border: 0; border-top: 1px solid var(--line); background: none; color: var(--t1); font: inherit; text-align: left }
