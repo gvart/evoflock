@@ -109,6 +109,9 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await page.goto(page.url().replace(/#.*/, '#/needs'))
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText('Everything, 3 waiting')
   await page.goto(page.url().replace(/#.*/, '#/work'))
+  // the page counts as the menu does, and says where the others stand
+  await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('heading')).toHaveText('Waits for you 3')
+  await expect(page.getByRole('region', { name: 'Waits for you' })).toContainText('1 of them in the projects below. One finished job is ready to look at.')
   // while one page goes and the other comes, both are there
   await expect(page.locator('#page > .body')).toHaveCount(1)
   const card = (name: string) => page.locator('.wyc').filter({ hasText: name }), line = (name: string) => page.locator('.wjl').filter({ hasText: name }), project = (name: string) => page.locator('.pjc').filter({ hasText: name })
@@ -333,11 +336,31 @@ test('agents that all stopped are one line with one press, and do not hide a que
   await expect(waits.getByRole('link', { name: /Review the data model/ })).toBeVisible()
   await expect(waits.getByText('Its program does not run.')).toHaveCount(0)
   // together they are one thing to do, also in the number
-  await expect(waits.getByRole('heading')).toHaveText(`Waits for you ${await waits.getByRole('listitem').count()}`)
+  const menu = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ }).textContent()
+  await expect(waits.getByRole('heading')).toHaveText(`Waits for you ${/\d+/.exec(menu!)![0]}`)
   await again.click()
   await expect.poll(() => told.length).toBeGreaterThan(3)
   // the page goes on asking while the house is closed after this
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('a list that can’t be read is named and the others stay, and a page of something in between is no answer', async ({ page }) => {
+  busy()
+  await page.route('**/api/jobs', (r) => r.fulfill({ status: 500, json: { ok: false, error: 'the jobs failed' } }))
+  await enter(page, '#/work')
+  await expect(page.getByText('The jobs can’t be shown just now.')).toBeVisible()
+  await expect(page.locator('.pjc').filter({ hasText: 'Docs in German' })).toBeVisible()
+  // once there they stay, also when they can't be asked for anew
+  await page.unroute('**/api/jobs')
+  const line = page.locator('.wjl').filter({ hasText: 'flaky tests' })
+  await expect(line).toBeVisible({ timeout: 10_000 })
+  const asked = page.waitForResponse((r) => r.url().endsWith('/api/jobs') && r.status() === 500)
+  await page.route('**/api/jobs', (r) => r.fulfill({ status: 500, json: { ok: false, error: 'the jobs failed' } }))
+  await asked; await page.waitForTimeout(200)
+  await expect(line).toBeVisible()
+  for (const at of ['jobs', 'team-projects']) await page.route(`**/api/${at}`, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Sign in to the network</h1>' }))
+  await page.reload()
+  await expect(page.getByText('something else answers at its address', { exact: false })).toBeVisible()
 })
 
 test('a pasted text that does not fit is not cut without a word', async ({ page, context }) => {
