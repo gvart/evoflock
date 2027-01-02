@@ -65,8 +65,14 @@ async function wake(cx) {
   const s = cx.state, d = cx.data, name = (s.name ?? d.name ?? '').trim(), words = s.tell ? tellIt(d) : ''
   if (s.busy) return
   cx.set({ busy: true })
+  const before = s.maybe?.before ?? new Set(house.creatures.map((c) => String(c.id)))
   try {
-    const { creatureId } = await post('/creatures', { runtime: 'container', mode: 'with', lifespanDays: s.life, from: d.from, ...(name ? { name } : {}), ...(words ? { firstMessage: words } : {}), ...(s.model === 'claude' ? {} : { model: s.model, limit: limitFor(cx, s.model) }) })
+    // the last press got no answer: whoever was made by it is looked for first, or another name here would make a second one
+    const was = s.maybe && (await get('/creatures')).creatures.find((c) => !s.maybe.before.has(String(c.id)) && (!s.maybe.name || c.name === s.maybe.name))
+    if (was) say(`It was made already, when you pressed the first time.${s.maybe.name && s.maybe.name !== name ? ` It is called ${s.maybe.name}.` : ''}`)
+    s.maybe = { before, name }
+    const { creatureId } = was ? { creatureId: was.id } : await post('/creatures', { runtime: 'container', mode: 'with', lifespanDays: s.life, from: d.from, ...(name ? { name } : {}), ...(words ? { firstMessage: words } : {}), ...(s.model === 'claude' ? {} : { model: s.model, limit: limitFor(cx, s.model) }) })
+    s.maybe = null
     if (words) noteLater(creatureId)
     await refresh()
     Object.assign(s, { born: creatureId, busy: false, made: true })
@@ -74,7 +80,9 @@ async function wake(cx) {
     if (!cx.signal.aborted) history.replaceState(null, '', cx.href('newborn', { sub: ['born', creatureId] }))
     await cx.reload()
     cx.el.querySelector('h1')?.focus({ preventScroll: true })
-  } catch (err) { if (err.status !== 401) say(err.message, { bad: true }); cx.set({ busy: false }) }
+  } catch (err) { if (err.status) s.maybe = null; if (err.status !== 401) say(err.message, { bad: true }); cx.set({ busy: false })
+    // the home may have forgotten the mix since: then the page says so, with the way back to the answers
+    if (err.status && d.from.mix && (await get(`/mix/${d.from.mix}`).catch((e) => e)).status === 404) { cx.data = null; await cx.reload() } }
 }
 async function reply(cx, form) {
   const id = cx.state.born, field = form.querySelector('input'), text = field.value.trim()

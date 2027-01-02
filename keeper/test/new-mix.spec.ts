@@ -238,6 +238,32 @@ test('a newborn is not set to Claude because the models could not be asked for',
   await expect(page.getByRole('combobox', { name: 'It thinks with: Kimi' })).toBeVisible({ timeout: 10_000 })
 })
 
+test('one that was made while the answer got lost is found, also when another name was typed since', async ({ page }) => {
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.getByRole('link', { name: 'Join them' }).click()
+  await page.getByLabel('Its name').fill('Sorrel')
+  const all = async () => (await house.api('/creatures')).creatures as { id: number; name: string }[], was = (await all()).length
+  let n = 0
+  await page.route('**/api/creatures', async (r) => { if (r.request().method() !== 'POST' || n++) return r.fallback(); await r.fetch(); return r.abort() })
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByText('Evoflock can’t be reached.')).toBeVisible()
+  expect(await all()).toHaveLength(was + 1)
+  await page.getByLabel('Its name').fill('Yarrow')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByText('It was made already, when you pressed the first time. It is called Sorrel.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`#/newborn/born/${(await all()).find((c) => c.name === 'Sorrel')!.id}$`))
+  expect(await all()).toHaveLength(was + 1)
+})
+
+test('a mix that is forgotten while the newborn’s page is open leads back to its answers', async ({ page }) => {
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.getByRole('link', { name: 'Join them' }).click()
+  await expect(page.getByRole('button', { name: 'Wake it' })).toBeVisible()
+  await page.evaluate((id) => fetch(`/api/mix/${id}`, { method: 'DELETE' }), /#\/newborn\/mix\/([0-9a-f]{16})/.exec(page.url())![1]!)
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByRole('link', { name: 'Back to the mix' })).toBeVisible()
+})
+
 test('there is nobody to wake when the mix is gone', async ({ page }) => {
   await enter(page, house.base, '#/newborn/mix/00000000deadbeef')
   await expect(page.getByRole('heading', { name: 'There is nobody to wake here' })).toBeVisible()
