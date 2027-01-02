@@ -64,6 +64,22 @@ test('a job for one whose program has stopped says so before it is given', async
   await what(page).fill('Find a train to Bremen')
   await choose(page, 'Who does it', 'Moss')
   await expect(page.getByText('The program of Moss does not run, so it begins once that is started again.')).toBeVisible()
+  // and so does a project that waits for its plan from it
+  const { id } = work.projects.create({ name: 'A trip to Bremen', about: 'By train', team: [1, 2], lead: 2, most: 10 })
+  await page.goto(page.url().replace(/#.*/, `#/projects/${id}`))
+  await expect(page.getByText('so this waits until it is started again')).toBeVisible()
+  await expect(page.getByText('has to wake up for this')).toHaveCount(0)
+})
+
+test('writing in the box at the foot leaves the page where it is', async ({ page }) => {
+  busy()
+  await enter(page, '#/work')
+  await page.setViewportSize({ width: 1440, height: 520 })
+  const body = page.locator('#page > .body'), top = () => body.evaluate((e) => e.scrollTop)
+  expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(100)
+  await what(page).focus(); await page.keyboard.type('Count the birds', { delay: 20 })
+  await expect(what(page)).toHaveValue('Count the birds')
+  expect(await top()).toBe(0)
 })
 
 test('what is for you comes first, then what is on the way, the rest is folded, and each leads to its page', async ({ page }) => {

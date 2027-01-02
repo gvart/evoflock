@@ -6,7 +6,7 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
 import { ask, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS_OF, limitPicks, nameIn, paidBy, rhythmPicks, timeField, zoneHere } from './jobs-parts.js'
+import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, halts, KINDS_OF, limitPicks, nameIn, paidBy, rhythmPicks, timeField, zoneHere } from './jobs-parts.js'
 
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
 const D = { q: '', /** who does it was chosen by the address */ came: false, who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each', rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '09:00', report: 'mon' } }
@@ -62,6 +62,7 @@ function crew(label, ids, flip, l = able()) {
   return html`<div class="who" role="group" aria-label=${label}>${shown.map((c) => html`<button type="button" key=${c.id} aria-pressed=${String(ids.includes(c.id))} onclick=${() => flip(c.id)}>${creature(c, 30, { awake: ids.includes(c.id) })}<span class="el">${nameOf(c)}</span></button>`)}${rest.length ? pick({ value: null, label: ids.length ? 'One more' : 'Choose one', options: rest.map((c) => ({ value: c.id, label: nameOf(c) })), onchange: (v) => flip(Number(v)) }) : ''}</div>`
 }
 const flipped = (l, id) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
+const dayWords = (days) => daysSay(days).replace(/^[EOA]/, (x) => x.toLowerCase())
 function hint() {
   const w = who(), c = byId(w), n = nameOf(c)
   if (endless() && w !== TEAM) return !D.q.trim() ? 'Something to look after from now on, such as an app that stays healthy or a channel that grows.' : w === FIT && !D.fit?.id ? D.fit?.error ?? '' : `${w === FIT ? nameIn(D.fit) : n} looks at it first and writes down what it would try. Nothing begins before you have seen that list.`
@@ -69,12 +70,11 @@ function hint() {
   if (w === SEVERAL) return ''
   if (!D.q.trim()) return 'Something to find, write, sort, plan or watch.'
   // one whose program has stopped begins nothing by itself
-  const off = (x) => x?.reach?.why === 'stopped' && !x.onTask && stateOf(x).is !== 'paused'
-  if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${off(byId(D.fit.id)) ? 'Its program does not run, so it begins once that is started again.' : D.fit.why.text}` : '')
-  if (off(c)) return `The program of ${n} does not run, so it begins once that is started again.`
+  if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${halts(byId(D.fit.id)) ? 'Its program does not run, so it begins once that is started again.' : D.fit.why.text}` : '')
+  if (halts(c)) return `The program of ${n} does not run, so it begins once that is started again.`
   if (stateOf(c).is === 'paused') return `${n} is on pause, so it begins when the pause is over.`
   if (c.onTask) return !c.onTask.ready ? `${n} still gets ready, and begins right after.` : D.when === 'now' ? `${n} comes for it, and is gone when it is done.` : `${n} comes for it each time, and is gone when it is done.`
-  return D.when === 'now' ? `${n} ${c.awake ? 'is awake and begins soon' : 'wakes up for it'}. In its hours for sleep it waits.` : D.when === 'tonight' ? `${n} begins at 20:00.` : `${n} does it ${daysSay(D.days).replace(/^[EOA]/, (x) => x.toLowerCase())} at ${D.time}.`
+  return D.when === 'now' ? `${n} ${c.awake ? 'is awake and begins soon' : 'wakes up for it'}. In its hours for sleep it waits.` : D.when === 'tonight' ? `${n} begins at 20:00.` : `${n} does it ${dayWords(D.days)} at ${D.time}.`
 }
 /** More than this many at once are asked about first: each does the whole job, and each costs. */
 const MANY = 5

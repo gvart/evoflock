@@ -1,8 +1,9 @@
 // What the pages Work, one job, one project and the automatic jobs share: how a change is sent, files, times to come, and who can be asked.
 import { del, Failed } from '../lib/api.js'
 import { bringFile } from '../lib/chat.js'
+import { href } from '../routes.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, living, nameOf, refresh } from '../lib/house.js'
+import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
 import { fileLink } from '../lib/media.js'
 import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, icon, pick, say } from '../lib/ui.js'
@@ -130,4 +131,14 @@ export async function remove(cx, j) {
   if (!await ask({ title: 'Take it off the list?', text: 'Its results and files go with it. This can’t be undone.', yes: 'Take it off', no: 'Keep it', red: true })) return
   if (await change({ reload: async () => {} }, () => del(`/jobs/${j.id}`), { words: 'It is off the list.' })) cx.go('work')
   void cx.reload()
+}
+
+/** Its program has stopped: nothing reaches it until that is started again. One on a task has no program of its own. */
+export const halts = (c) => c?.reach?.why === 'stopped' && !c.onTask && stateOf(c).is !== 'paused'
+/** When one begins with what it was just given. */
+export function beginsWhen(c, n, does) {
+  const s = stateOf(c)
+  if (s.is === 'paused') return `${n} is on pause. It ${does} when the pause is over.`
+  if (halts(c)) return html`The program of ${n} does not run, so this waits until it is started again. <a href=${href('home', { c: c.id })}>See ${n}</a>`
+  return s.is === 'awake' ? `${n} is awake. This takes a few minutes.` : `${n} has to wake up for this, so it takes a few minutes. In its hours for sleep it waits.`
 }

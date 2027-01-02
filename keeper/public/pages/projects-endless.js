@@ -3,7 +3,7 @@
 // what comes next and what came of the rest.
 import { del, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
-import { byId, nameOf, stateOf } from '../lib/house.js'
+import { byId, nameOf } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
 import { menuFor, openCx } from '../lib/menu.js'
 import { bar, chip, num, whose } from '../lib/parts.js'
@@ -13,7 +13,7 @@ import { ask, dialog, icon, pick } from '../lib/ui.js'
 import { isTeam, teamSide, workOf } from './projects-team.js'
 import { html } from '../lib/view.js'
 import { rests } from '../lib/work-card.js'
-import { able, change, files, KINDS_OF, nameIn, rhythmPicks, short, soon, zoneHere } from './jobs-parts.js'
+import { able, beginsWhen, halts, change, files, KINDS_OF, nameIn, rhythmPicks, short, soon, zoneHere } from './jobs-parts.js'
 import { at, field, here, kindsOf, leads, log, look, needsBox, purse, something, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended']
@@ -69,9 +69,8 @@ function ideas(cx, p, l) {
 
 // ---- before the start
 export function endlessPlanning(cx, p) {
-  const c = byId(p.lead?.id), n = nameIn(p.lead), s = stateOf(c)
-  const now = s.is === 'paused' ? `${n} is on pause. It does this when the pause is over.` : s.is === 'awake' ? `${n} is awake. This takes a few minutes.` : `${n} has to wake up for this, so it takes a few minutes. In its hours for sleep it waits.`
-  return html`<section class="jwt" role="status">${creature(c, 132, { awake: true })}<h2>${n} looks how things are</h2><p>${now}</p><p>Then it writes down what it would try first. Nothing begins before you have seen that list.</p></section>
+  const c = byId(p.lead?.id), n = nameIn(p.lead)
+  return html`<section class="jwt" role="status">${creature(c, 132, { awake: !halts(c) })}<h2>${n} looks how things are</h2><p>${beginsWhen(c, n, 'does this')}</p><p>Then it writes down what it would try first. Nothing begins before you have seen that list.</p></section>
 <div class="tg jst"><button type="button" class="btn" onclick=${() => cx.talkTo({ creature: p.lead.id, about: short(p.name, 60) })}>Write to ${n}</button>${cx.state.form ? '' : html`<button type="button" class="tx" onclick=${() => openForm(cx, null)}>Write the list yourself</button>`}</div>${cx.state.form ? ideaForm(cx, p) : ''}`
 }
 const setRhythm = (cx, p) => (o) => change(cx, (b) => patch(at(p), b), { body: { rhythm: { ...p.endless.rhythm, zone: zoneHere(), ...o } } })
