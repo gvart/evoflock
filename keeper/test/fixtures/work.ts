@@ -39,6 +39,8 @@ export function workIn(house: Demo) {
     /** As after one of its team ended: who it lost, by the names they had. */
     lost(id: number, lead: string | null, checker: string | null) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET lost = ? WHERE id = ?').run(JSON.stringify({ lead, checker, at: Date.now() }), id) } finally { db.close() } },
     /** Its person last looked so long ago. */
+    /** A step that was done long ago and put away from the board. */
+    putAway(step: number) { const db = new DatabaseSync(board('projects.db')); try { db.prepare("UPDATE steps SET state = 'done', result = 'Done long ago.', since = ?, away = ? WHERE id = ?").run(Date.now() - 60 * 86_400_000, Date.now() - 15 * 86_400_000, step) } finally { db.close() } },
     lookedAgo(id: number, ms: number) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET looked_at = ? WHERE id = ?').run(Date.now() - ms, id) } finally { db.close() } },
     /** The week of a project without an end is over: its report is due. */
     weekOver(id: number) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET report_at = ?, week_from = ? WHERE id = ?').run(Date.now() - 1000, Date.now() - 7 * 86_400_000, id) } finally { db.close() } projects.turns() },

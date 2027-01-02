@@ -1703,3 +1703,22 @@ test('the errors of a service its team writes come in by themselves: signed for,
   const times = [1, 2, 3, 4, 5].map(() => { now.t += 10 * MIN; all.faultsRead(p, url, { ok: false, why: 'it says 404' }); return told() })
   assert.deepEqual([times, all.get(p).runs.errors!.fails], [[0, 0, 1, 0, 0], true])
 })
+
+test('a ticket done for more than 45 days is put away from the board and kept: not what comes back or what an open one rests on; it is counted, and can be brought back', () => {
+  const { all, act, now } = world()
+  const p = all.start(all.create({ name: 'Shop', team: [1, 2], lead: 1, most: 5, show: 'end', handsOff: true, steps: [{ title: 'Old one', who: 2, after: [] }, { title: 'Comes back', who: 2, after: [] }, { title: 'Base', who: 2, after: [] }, { title: 'Rests on base', who: 2, after: [2] }] }).id)
+  const at = (n: number) => step(all, p.id, n), finish = (n: number) => { act(2, 'take', { step: n }); act(2, 'hand_in', { step: n, text: `Did ${n}.` }); assert.equal(at(n).state, 'done') }
+  all.stepChange(p.id, at(1).id, { cost: 40, paid: true })
+  finish(1); finish(2); finish(3)
+  all.stepChange(p.id, at(2).id, { again: { every: 'days', on: 200 } })
+  all.settle(); assert.deepEqual(all.get(p.id).steps.map((s) => s.away), [null, null, null, null], 'nothing goes while it is fresh')
+  now.t += 46 * 86_400_000; all.settle()
+  assert.deepEqual(all.get(p.id).steps.map((s) => s.away !== null), [true, false, false, false], 'the old one goes; not the one that comes back, nor the one an open ticket rests on')
+  assert.equal(all.get(p.id).money!.paid, 40, 'what it cost is still counted')
+  assert.equal(at(1).key.endsWith('-1'), true)
+  // brought back, it stays for as long as one that was done now
+  all.stepChange(p.id, at(1).id, { away: false }); assert.equal(at(1).away, null)
+  all.settle(); assert.equal(at(1).away, null)
+  now.t += 46 * 86_400_000; all.settle(); assert.notEqual(at(1).away, null)
+  assert.ok(all.log(p.id).some((l) => l.what === 'brought back'))
+})
