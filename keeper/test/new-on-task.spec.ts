@@ -45,7 +45,7 @@ test('it says what it does now: at a task, on pause, and what becomes of your wo
   await go(page, '#/c/2/controls')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Moss is on pause' })).toBeVisible()
-  await expect(page.getByRole('radiogroup', { name: 'Your part in it' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Your part in it' })).toHaveCount(0)
   comes(2, { gone: false })
   await go(page, '#/c/2')
   await page.reload()

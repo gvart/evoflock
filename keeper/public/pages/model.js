@@ -39,7 +39,7 @@ function one(cx, m, now) {
 }
 /** Which of Claude's models, all to be seen at once. */
 function which(cx, models) {
-  const row = (key, name, line) => html`<div><span><b id=${`mo-${key}`}>${name}</b><span class="sm">${line}</span></span><div role="radiogroup" aria-labelledby=${`mo-${key}`} class="sg">${[...PLANS, ...(PLANS.some(([v]) => v === models[key]) ? [] : [[models[key], models[key]]])].map(([v, label]) => html`<button type="button" class="ch" role="radio" aria-checked=${String(models[key] === v)} aria-pressed=${String(models[key] === v)} ?disabled=${cx.state.busy} onclick=${() => { if (models[key] !== v) void plan(cx, key, v) }}>${label}</button>`)}</div></div>`
+  const row = (key, name, line) => html`<div><span><b id=${`mo-${key}`}>${name}</b><span class="sm">${line}</span></span><div role="group" aria-labelledby=${`mo-${key}`} class="sg">${[...PLANS, ...(PLANS.some(([v]) => v === models[key]) ? [] : [[models[key], models[key]]])].map(([v, label]) => html`<button type="button" class="ch" aria-pressed=${String(models[key] === v)} ?disabled=${cx.state.busy} onclick=${() => { if (models[key] !== v) void plan(cx, key, v) }}>${label}</button>`)}</div></div>`
   return html`<section><h2 class="h2" style="margin-bottom:10px">Which Claude</h2><div class="moc">${row('routine', 'Everyday wakes', 'When it works, writes and answers you')}${row('deep', 'Long sleep', 'When it goes over its memories')}</div></section>`
 }
 

@@ -180,6 +180,14 @@ export function initUi() {
     }
     if (e.key === '?' && !b && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); void help() }
   }, true)
+  // choices that are buttons: the arrows go from one to the next as in any list of choices; Enter or Space takes it, so nothing is
+  // saved on the way. After the keys of a page, which may do it in a way of its own
+  document.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    if (!step || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !e.target.matches?.('[role=radiogroup] button[role=radio]')) return
+    const l = [...e.target.closest('[role=radiogroup]').querySelectorAll('button[role=radio]:not(:disabled)')]
+    e.preventDefault(); l[(l.indexOf(e.target) + step + l.length) % l.length]?.focus()
+  })
 }
 /** After a page was drawn: when what had the focus is gone, the focus goes to its neighbour, never to nothing. */
 export function keepFocus(root, change) {
