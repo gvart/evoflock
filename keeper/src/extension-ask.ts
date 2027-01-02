@@ -20,7 +20,11 @@ const same = (a: unknown, b: string) => { try { const x = new URL(String(a)), y 
 /** The kind of the stand-in for a connection that an extension with only a program has: there is nothing to sign in to, so nothing is kept for it. */
 export const BOXED = 'extension-box'
 export const boxedId = (extension: string): string => `x-${extension}`
+/** The kind of the stand-in for a connection of an extension from a repository whose service only has a key: the key is with the extension, and only reads use it. */
+export const KEYED = 'extension-key'
+export const keyedId = (extension: string): string => `k-${extension}`
 export function fits(p: Extension, c: Connection): boolean {
+  if (c.kind === KEYED) return p.connect.sign === 'key' && c.id === keyedId(p.id)
   if (c.kind === BOXED) return p.connect.sign === 'none' && c.id === boxedId(p.id)
   if (p.connect.sign === 'app') return c.kind === p.connect.kind
   if (p.connect.sign === 'mcp') return kindFor(c)?.use?.how === 'tools' && same(c.values.address, p.connect.at)

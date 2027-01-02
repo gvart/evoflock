@@ -81,7 +81,7 @@
 .ghd > summary { min-height: var(--ctl); display: flex; align-items: center; color: var(--t2); cursor: pointer } .ghd > .cngt { max-width: 70ch }
 .m .ghl > .tg > .fd { width: 100% } .m .ghr { grid-template-columns: minmax(0, 1fr) auto; max-height: none } .m .ghr > li { min-height: 52px } .m .ghr .fd.csb { height: var(--ctl) } .m .ghr a { min-height: var(--ctl); line-height: var(--ctl) }
 .m .ghh { display: none } .m .ghr.by { grid-template-columns: minmax(0, 1fr) 1fr } .m .ghr.by > li > .ghnm { grid-column: 1 / -1 }
-.cnrb { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-5) }
+.cnrb { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; margin-top: var(--sp-5) }
 .cnrf { display: flex; gap: var(--sp-2); max-width: 36rem } .cnrf > .fd { flex: 1; min-width: 0 }
 .cnrl { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none } .cnrl > li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--line) } .cnrl > li > span { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px }
 .cnrs { display: flex; flex-direction: column; gap: var(--sp-3); margin: var(--sp-3) 0 } .cnrr { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--sp-3) } .cnrr > dt { color: var(--t3); font-size: var(--fs-1) } .cnrr > dd { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-2) } .cnrr .sm { display: block }
@@ -101,3 +101,4 @@
 @media (max-width: 520px) { .cnrr { grid-template-columns: minmax(0, 1fr); gap: 2px } }
 /* on a narrow screen the buttons of a row go under its words */
 @media (max-width: 520px) { .cnrl > li { flex-wrap: wrap } .cnrl > li > span { flex: 1 1 100% } .cnrl .el { white-space: normal; overflow-wrap: anywhere } }
+.cnkf { display: flex; flex-direction: column; gap: var(--sp-3) } .cnkf p { margin: 0 } .cnkf label { font-size: var(--fs-1); color: var(--t3) }

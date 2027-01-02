@@ -26,7 +26,8 @@ import type { Place } from './central-accounts.ts'
 import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Refused as NotCalled } from './formats.ts'
-import { askFor, BOXED, boxedId, fits, pressFor, type Pressed } from './extension-ask.ts'
+import { askFor, BOXED, boxedId, fits, KEYED, keyedId, pressFor, type Pressed } from './extension-ask.ts'
+import { keyFor, keyLike, keyRead, KeyRefused, type KeyWay } from './extension-key.ts'
 import type { Boxes } from './extension-box.ts'
 import { answerOf, fill } from './extension-read.ts'
 import { builtIn, cardItem, cardOf, Reads, type Why } from './extension-reads.ts'
@@ -69,7 +70,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** right after a sign-in: the person's own things there, and sentences to try */
   | { do: 'connection-first'; id: string }
   /** the extensions of this home: those of the app and those from repositories. Taking one in: the file as it was fetched at that commit, checked again here. Removing: only one from a repository */
-  | { do: 'connection-extensions' } | /** before the yes: whether this file of that repository can be taken in, and what an update reaches more */ { do: 'connection-extension-fit'; from: unknown; file: unknown } | { do: 'connection-extension-add'; from: unknown; file: unknown } | /** one file of its program, in base64 */ { do: 'connection-extension-file'; id: string; path: string; data: string } | { do: 'connection-extension-remove'; id: string }
+  | { do: 'connection-extensions' } | /** before the yes: whether this file of that repository can be taken in, and what an update reaches more */ { do: 'connection-extension-fit'; from: unknown; file: unknown } | { do: 'connection-extension-add'; from: unknown; file: unknown } | /** one file of its program, in base64 */ { do: 'connection-extension-file'; id: string; path: string; data: string } | { do: 'connection-extension-remove'; id: string } | /** the key for the service an extension from a repository reads from; null takes it away */ { do: 'connection-extension-key'; id: unknown; key: unknown }
   /** the signed-in person pressed a button of a link's card. `seen`: the input as the card they looked at would give it */
   | { do: 'connection-press'; link: string; button: number; seen: unknown }
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
@@ -90,7 +91,7 @@ export type StripView = { extension: string; name: string; connection: { id: str
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; why?: Why; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
-export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[]; /** it was taken in, and this version of the app can no longer read its file: why. It shows and does nothing until it is updated or removed */ broken?: string }
+export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[]; /** its service only has a key: where it is sent, whether one is here, its last letters, and what the extension says about where to find one */ key?: { at: string; set: boolean; end: string | null; hint: string | null }; /** it was taken in, and this version of the app can no longer read its file: why. It shows and does nothing until it is updated or removed */ broken?: string }
 /** Before one from a repository is taken in. `no`: it can't be, and why. `update`: one of this id and this repository is here, and what the new one reaches more. */
 export type FitView = { no?: string; update?: { version: string; commit: string; more: string[] } }
 /** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
@@ -368,7 +369,7 @@ function installedOf(s: Store): Extension[] {
 }
 /** In words, what an extension adds to the app: only what a home really does with it. `mentions`, `starts` and `news` are
  *  checked and kept, and used nowhere yet, so they are not promised; one with a key fits no connection yet, so it adds nothing. */
-export const addsOf = (p: Extension): string[] => (p.connect.sign === 'key' ? [] : [p.cards?.some((c) => c.link) && 'cards for links in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page'].filter((x): x is string => typeof x === 'string'))
+export const addsOf = (p: Extension): string[] => ([p.cards?.some((c) => c.link) && 'cards for links in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page'].filter((x): x is string => typeof x === 'string'))
 /** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
 export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
@@ -377,6 +378,9 @@ let boxes: Boxes | null = null
 export const useBoxes = (b: Boxes | null): void => { boxes?.end(); boxes = b }
 /** Whether a program of an extension runs in this home. */
 export const programsRun = (): boolean => boxes !== null
+/** For tests only: a stand-in service on this computer, without encryption. */
+let looseKeys: { self?: boolean; plain?: boolean; to?: string } = {}
+export const useLooseKeys = (o: { self?: boolean; plain?: boolean; to?: string }): void => { looseKeys = o }
 let untried = false
 /** Programs are off here because the box was never tried in this kind of home. */
 export const programsUntried = (v: boolean): void => { untried = v }
@@ -407,6 +411,12 @@ function readerOf(dir: string, relay: AtRelay | undefined) {
   if (!r) {
     const mine: { reads: Reads; relay?: AtRelay } = { reads: new Reads({ ask: async (id, asking) => {
       // an extension's own program answers in its box: only a tool that it marks as reading is used for a read
+      if (id.startsWith('k-')) {
+        const st = readStore(dir), i = (st.installed ?? []).find((y) => keyedId(y.id) === id), e = i && installedOf(st).find((y) => y.id === i.id)
+        if (!i || !e || e.connect.sign !== 'key' || i.key?.for !== keyFor(e.connect)) throw new Refused(404, 'no key is here for it')
+        if (!('get' in asking)) throw new Refused(400, 'the key of an extension is only used to read')
+        return keyRead(e.connect, i.key.value, asking.get, looseKeys).catch((err: Error) => { throw err instanceof KeyRefused ? new Refused(err.status, err.message) : err })
+      }
       if (id.startsWith('x-')) { if (!('tool' in asking)) throw new Refused(400, 'a program is asked by its tools'); return inBox(dir, readStore(dir), id, asking.tool, asking.input, true) }
       const x = readStore(dir).connections.find((y) => y.id === id), signs = x && kindFor(x)?.signs
       if (!x) throw new Refused(404, 'no such connection')
@@ -445,8 +455,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       return null
     }
     /** What stands in for a connection where an extension has only a program: one each, kept nowhere. Only while programs may run here. */
-    const places = (): Connection[] => [...s.connections, ...(boxes ? installedOf(s).filter((e) => e.connect.sign === 'none' && e.program && !ownExtensions().some((o) => o.id === e.id)).map((e): Connection => ({ id: boxedId(e.id), name: e.name, kind: BOXED, guide: '', values: {}, may: 'look', given: [] })) : [])]
-    const iconOf = (x: Connection): string => (x.kind === BOXED ? 'spark' : itsKind(x).icon)
+    const places = (): Connection[] => [...s.connections, ...(boxes ? installedOf(s).filter((e) => e.connect.sign === 'none' && e.program && !ownExtensions().some((o) => o.id === e.id)).map((e): Connection => ({ id: boxedId(e.id), name: e.name, kind: BOXED, guide: '', values: {}, may: 'look', given: [] })) : []),
+      // and where its service only has a key that its person typed: one each, while the key is the one typed for that address
+      ...installedOf(s).filter((e) => { const i = s.installed?.find((y) => y.id === e.id); return e.connect.sign === 'key' && i?.key?.for === keyFor(e.connect) && !ownExtensions().some((o) => o.id === e.id) }).map((e): Connection => ({ id: keyedId(e.id), name: e.name, kind: KEYED, guide: '', values: {}, may: 'look', given: [] }))]
+    const iconOf = (x: Connection): string => (x.kind === BOXED || x.kind === KEYED ? 'spark' : itsKind(x).icon)
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
     const put = (x: Connection) => { save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) }); /* it was signed in again or changed: what failed before is asked at once */ readers.get(dir)?.reads.mended(x.id); if (relay) void ofRelay(relay, `?mended=${x.id}`).catch(() => {}) }
@@ -632,7 +644,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ about: about(x) })
       }
       case 'connection-extensions': {
-        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
+        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: places().filter((x) => fits(p, x)).length, adds: addsOf(p), ...(p.connect.sign === 'key' && i ? { key: { at: new URL(p.connect.base).host, set: i.key?.for === keyFor(p.connect), end: i.key?.for === keyFor(p.connect) && i.key.value.length >= 12 ? i.key.value.slice(-4) : null, hint: p.connect.hint ?? null } } : {}), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
         // one that this version of the app can no longer read stays in the list, with why: else it would be gone without a word
         const broken = (s.installed ?? []).filter((i) => !installedOf(s).some((e) => e.id === i.id)).map((i): ExtensionView => {
           const got = readExtension(i.file, 'repository'), raw = (() => { try { return JSON.parse(i.file) as Record<string, unknown> } catch { return {} } })(), word = (v: unknown, or: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : or)
@@ -656,7 +668,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const e = got.extension, had = (s.installed ?? []).filter((i) => i.id !== e.id)
         { const no = clash(e, { owner: f.owner, repo: f.repo }); if (no) throw new Refused(409, no) }
         if (had.length >= MAX_INSTALLED) throw new Refused(400, `up to ${MAX_INSTALLED} extensions from repositories`)
-        const mine: Installed = { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now() }
+        const before = (s.installed ?? []).find((i) => i.id === e.id)?.key
+        // a key stays over an update only while the new version sends it to the same address in the same way
+        const mine: Installed = { id: e.id, from: { owner: f.owner, repo: f.repo, commit: f.commit, path: f.path }, file: c.file, at: now(), ...(before && e.connect.sign === 'key' && before.for === keyFor(e.connect) ? { key: before } : {}) }
+        if (before && !mine.key) readers.get(dir)?.reads.erase(keyedId(e.id))
         // the files of its program are kept as they were fetched at that commit, and only if each is the one the file names
         const old = (s.installed ?? []).find((i) => i.id === e.id)
         boxes?.end(e.id)
@@ -679,6 +694,17 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         for (let d = join(to, '..'); d.startsWith(join(dir, 'programs')); d = join(d, '..')) chmodSync(d, 0o755)
         return yes({ extensions: [] })
       }
+      case 'connection-extension-key': {
+        const i = (s.installed ?? []).find((y) => y.id === c.id), e = i && installedOf(s).find((y) => y.id === i.id)
+        if (!i || !e || e.connect.sign !== 'key' || ownExtensions().some((o) => o.id === e.id)) throw new Refused(404, 'no such extension that takes a key')
+        if (c.key !== null && !keyLike(c.key)) throw new Refused(400, 'a key is one line of 8 to 400 letters and signs, without a blank')
+        const { key: _old, ...rest } = i
+        // what was read with the key before is not shown under another one, or without one
+        readers.get(dir)?.reads.erase(keyedId(i.id))
+        save({ installed: (s.installed ?? []).map((y) => (y === i ? { ...rest, ...(c.key === null ? {} : { key: { value: c.key as string, for: keyFor(e.connect as KeyWay) } }) } : y)) })
+        readers.get(dir)?.reads.mended(keyedId(i.id))
+        return yes({ extensions: [] })
+      }
       case 'connection-extension-remove': {
         const i = (s.installed ?? []).find((y) => y.id === c.id)
         if (!i) throw new Refused(404, 'no such extension from a repository')
@@ -688,6 +714,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         boxes?.end(i.id)
         rmSync(join(dir, 'programs', i.id), { recursive: true, force: true })
         if (e) readers.get(dir)?.reads.erase(boxedId(i.id))
+        readers.get(dir)?.reads.erase(keyedId(i.id))
         save({ installed: (s.installed ?? []).filter((y) => y !== i) })
         return yes({ extensions: [] })
       }
@@ -708,7 +735,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           for (const [key, ch] of choosable(p)) if (vars[key] === undefined) needs.push({ key, name: ch.name })
           for (const [key, ch] of choosable(p, true)) {
             // GitHub's repository is the one the project's own page names, unless another was chosen here
-            const v = x.joined?.[project]?.[key]?.value ?? (x.kind !== BOXED && itsKind(x).signs === 'github' && key === 'repo' && typeof c.repo === 'string' ? c.repo : undefined)
+            const v = x.joined?.[project]?.[key]?.value ?? (x.kind !== BOXED && x.kind !== KEYED && itsKind(x).signs === 'github' && key === 'repo' && typeof c.repo === 'string' ? c.repo : undefined)
             if (v === undefined) needs.push({ key, name: ch.name }); else vars[key] = v
           }
           const reader = readerOf(dir, relay)
@@ -728,6 +755,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           if (!found) continue
           const b = found.extension.cards![found.card]!.buttons?.[c.button as number]
           if (!b || typeof b.tool !== 'string') throw new Refused(400, 'this button does nothing here')
+          if (x.kind === KEYED) throw new Refused(403, 'the key of this extension is only used to read, so nothing was done')
           const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: true })
           if (!got || got.old) throw new Refused(503, `${x.name} does not answer right now, so nothing was done`)
           const on = b.if === undefined || (got.item[b.if] !== undefined && got.item[b.if] !== null && got.item[b.if] !== '' && got.item[b.if] !== false && got.item[b.if] !== 'false')

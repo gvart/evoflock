@@ -215,6 +215,16 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
         } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be taken in' }) }
         return true
       }
+      { // the key for the service one from a repository reads from: it goes to the helper and is never sent back
+        const m = /^([a-z0-9-]{1,60})\/key$/.exec(id)
+        if (m) {
+          if (req.method !== 'PUT') { json(res, 405, { ok: false, error: 'not this way' }); return true }
+          const key = ((await readBody(req).catch(() => null)) as { key?: unknown } | null)?.key
+          const r = await ask({ do: 'connection-extension-key', id: m[1]!, key: key === null ? null : typeof key === 'string' ? key.trim() : undefined })
+          if (r.ok) log({ do: 'extension-key', id: m[1]!, set: key !== null })
+          json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true } : { ok: false, error: r.error }); return true
+        }
+      }
       if (id && /^[a-z0-9-]{1,60}$/.test(id) && req.method === 'DELETE') { const r = await ask({ do: 'connection-extension-remove', id }); if (r.ok && looks) removeOf(looks.dir, id); json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true } : { ok: false, error: r.error }); return true }
       json(res, 405, { ok: false, error: 'not this way' }); return true
     }
