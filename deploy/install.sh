@@ -70,7 +70,8 @@ put() { # mode owner:group path, content on stdin
 
 say "packages"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
+bash "$stage/deploy/apt-free.sh"
+apt-get update -q || echo "Not every source of programs on this computer answered as it should. It goes on with the others." >&2
 apt-get install -y -q ca-certificates curl git rsync sqlite3 sudo
 [[ $desktop == yes ]] && apt-get install -y -q grim
 if [[ $desktop == yes ]] && ! dpkg -s chromium >/dev/null 2>&1 && ! dpkg -s chromium-browser >/dev/null 2>&1; then

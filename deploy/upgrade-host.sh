@@ -158,7 +158,7 @@ say "creatures in containers"
 # Rootful podman runs them; each gets its own uid (60000+id), network and folders. Installed once.
 pkgs=()
 for p in podman catatonit nftables openssl; do dpkg -s "$p" >/dev/null 2>&1 || pkgs+=("$p"); done
-if (( ${#pkgs[@]} )); then apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}"; fi
+if (( ${#pkgs[@]} )); then bash "$stage/deploy/apt-free.sh"; apt-get update -q || true; DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}"; fi
 install -d -m 0755 -o root -g root /var/lib/creatures
 install -d -m 0700 -o root -g root /etc/creatures
 install -d -m 0750 -o keeper -g keeper /var/lib/keeper/creatures /var/lib/keeper/board
