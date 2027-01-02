@@ -1540,7 +1540,7 @@ export class Projects {
   }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks', 'lost', 'checkedOk', 'budget', 'coin'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewWas', 'overviewAsks', 'lost', 'checkedOk', 'budget', 'coin'])
     return this.tx(() => {
       let p = this.openOne(id)
       const name = v.name === undefined ? p.name : line(v.name, 'what they should make', MAX_NAME), about = v.about === undefined ? p.about : text(v.about, 'what it is about', MAX_ABOUT)
@@ -1600,6 +1600,8 @@ export class Projects {
       if (v.coin !== undefined) { if (typeof v.coin !== 'string' || !/^[^\s\d]{1,4}$/u.test(v.coin)) throw new No('coin is the sign or letters of your money, such as $, € or CHF'); this.run('UPDATE projects SET coin = ? WHERE id = ?', v.coin, p.id) }
       if (v.checkedOk !== undefined) { if (typeof v.checkedOk !== 'boolean') throw new No('checkedOk is true or false'); if ((p.checked_ok === 1) !== v.checkedOk) { this.run('UPDATE projects SET checked_ok = ? WHERE id = ?', v.checkedOk ? 1 : 0, p.id); this.note(p, OWNER, v.checkedOk ? 'checked is done' : 'checked is shown', null) } }
       if (v.overviewAsks !== undefined) { if (typeof v.overviewAsks !== 'boolean') throw new No('overviewAsks is true or false'); this.run('UPDATE projects SET overview_asks = ? WHERE id = ?', v.overviewAsks ? 1 : 0, p.id) }
+      // two devices arrange at once: the second is told, and does not silently undo the first
+      if (v.overview !== undefined && v.overviewWas !== undefined) { const was = v.overviewWas as { numbers?: unknown; panels?: unknown } | null, l = this.layout(this.project(p.id)); if (JSON.stringify([was?.numbers, was?.panels]) !== JSON.stringify([l.numbers, l.panels])) throw new No('this page was arranged somewhere else meanwhile: look at it, then arrange again', 409) }
       if (v.overview !== undefined) this.setOverview(this.project(p.id), v.overview, OWNER)
       if ((fresh.length || gone.length) && !this.chat().isBetweenTwo(p.room)) this.chat().changeRoom(p.room, { ...(fresh.length ? { add: fresh.map((l) => l.creature) } : {}), ...(gone.length ? { remove: gone.map((l) => l.creature) } : {}) })
       if (!same(lead, leadOf(was))) {
