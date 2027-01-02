@@ -184,7 +184,7 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
         const app = l.extension && looks ? appOf(l.extension, base()) : null
         // whether it can stand beside what is here, and what an update reaches more than the one the person said yes to
         const fit = l.extension ? (await ask({ do: 'connection-extension-fit', from: l.from, file: JSON.stringify(l.extension) })).connect?.fit ?? null : null
-        json(res, 200, { ...(fit?.no ? { no: fit.no } : {}), ...(fit?.update ? { update: fit.update } : {}), from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(l.extension?.mentions?.length ? { mentions: l.extension.mentions.map((m) => m.name) } : {}), ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
+        json(res, 200, { ...(fit?.no ? { no: fit.no } : {}), ...(fit?.update ? { update: fit.update } : {}), from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension, true) : [], ...(l.extension?.mentions?.length ? { mentions: l.extension.mentions.map((m) => m.name) } : {}), ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
       } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be looked at' }) }
       return true
     }

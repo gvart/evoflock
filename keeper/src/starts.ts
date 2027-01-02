@@ -20,7 +20,7 @@ import { online, visit, type Visit } from './site-visit.ts'
  *  cost money and others decide how often something happens. What is over that is not lost: it waits, but for a call, which
  *  is told so. What happens while a start is off is left out. */
 
-export type Kind = 'call' | 'mail' | 'issues' | 'pulls' | 'labels' | 'builds' | 'site' | 'files'
+export type Kind = 'call' | 'mail' | 'issues' | 'pulls' | 'labels' | 'builds' | 'site' | 'files' | /** a start that an extension from a repository names, and that its person switched on */ 'extension'
 export type StartView = {
   id: number; kind: Kind; name: string; text: string; who: number | 'fit'; /** whoever it was for lives no more */ gone: boolean; on: boolean; most: number; createdAt: number
   /** call: the program may read what came of its jobs */ results?: boolean
@@ -29,6 +29,7 @@ export type StartView = {
   /** site */ url?: string; /** for how many minutes it must be gone */ after?: number; /** it is gone now, and that was told */ down?: { since: number; why: string } | null
   /** mail: whose mails count, as addresses or what stands after the @ */ from?: string[]; /** words that must be in the subject */ subject?: string
   /** files: below the folder that is watched; '' is that itself */ folder?: string
+  /** extension: whose start it is and which; `what` is the start as it was when it was switched on; `off`: it was switched off here, because an update changed it or took it away */ extension?: string; part?: string; what?: string; off?: 'changed' | 'gone'
   /** what comes in becomes a step of this team project, for whoever is in charge of it, and no job */ project?: number
   /** jobs in the last 24 hours */ today: number; /** why nothing comes of it now */ trouble: string | null; /** since when, */ since: number | null; /** and whether it is for the person to see to: a short trouble passes by itself */ stuck: boolean; /** call: how often it was refused since then */ refused?: number; last: { at: number; title: string; job: number }[]
 }
@@ -43,12 +44,14 @@ export type StartsOptions = {
   /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
 }
 type Row = { id: number; kind: Kind; name: string; text: string; who: number; life: number; is_on: number; most: number; opts: string; mark: string; key: string | null; trouble: string | null; trouble_at: number | null; refused: number; created_at: number }
-type Opts = { /** what comes in goes to this project of a team as a step, in place of a job for one agent */ project?: number; results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
+type Opts = { extension?: string; part?: string; /** what comes in goes to this project of a team as a step, in place of a job for one agent */ project?: number; results?: boolean; connection?: string; repo?: string; anyone?: boolean; from?: string[]; subject?: string; folder?: string; label?: string; branch?: string; url?: string; after?: number }
 /** Of a website: whether it stands at home, how often in a row it did not answer and did again, and since when it is gone. `told`: that began its job. */
 type SiteMark = { inside: boolean; at: number; fails: number; back: number; since: number; why: string; told: boolean }
 /** Of builds: those that had failed already, and up to when they had. */
 type BuildMark = { since: number; seen: string[] }
 type Marks = Record<string, string>
+/** Of a start of an extension: the start as it was when it was switched on, and each thing by its id with how it was. */
+type PartMark = { what: string; seen: Record<string, string>; off?: 'changed' | 'gone' }
 /** Something that happened. `key`: the same one is not taken twice. */
 type Event = { key: string | null; /** what it was, where it may happen again just so: only for a job whose beginning was cut off */ mark?: string; title: string; text: string; link: string | null; files: FileRef[] }
 
@@ -79,7 +82,7 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const oneLine = (s: string, max: number) => { const l = s.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim(); return l.length > max ? `${l.slice(0, max - 1)}…` : l }
 const clean = (s: string) => s.replace(/\r\n?/g, '\n').replace(HIDDEN, ' ').trim()
 const bool = (v: unknown, what: string): boolean => { if (typeof v !== 'boolean') throw new No(`${what} must be true or false`); return v }
-const OF_KIND: Record<Kind, string[]> = { call: ['results'], mail: ['connection', 'from', 'subject', 'anyone'], issues: ['connection', 'repo', 'anyone'], pulls: ['connection', 'repo', 'anyone'], labels: ['connection', 'repo', 'label'], builds: ['connection', 'repo', 'branch'], site: ['url', 'after'], files: ['folder'] }
+const OF_KIND: Record<Kind, string[]> = { call: ['results'], mail: ['connection', 'from', 'subject', 'anyone'], issues: ['connection', 'repo', 'anyone'], pulls: ['connection', 'repo', 'anyone'], labels: ['connection', 'repo', 'label'], builds: ['connection', 'repo', 'branch'], site: ['url', 'after'], files: ['folder'], extension: ['extension', 'part'] }
 const isKind = (v: unknown): v is Kind => typeof v === 'string' && Object.hasOwn(OF_KIND, v)
 /** What is asked of GitHub. A label is only put on by the project's own people, and a build of a stranger's copy never counts. */
 const HUB: Kind[] = ['issues', 'pulls', 'labels', 'builds'], onHub = (k: Kind) => HUB.includes(k)
@@ -150,8 +153,8 @@ export class Starts {
   /** What a clock that was ahead wrote does not count until then. */
   private today(r: Row): number { const t = this.o.now(); return this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE start = ? AND at > ? AND at < ?', r.id, t - DAY, t + DAY)!.n }
   private view(r: Row): StartView {
-    const trouble = r.is_on && !(r.trouble && this.passed(r)) ? r.trouble : null, { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null
-    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble, since: trouble === null ? null : r.trouble_at, stuck: trouble !== null && (this.gone(r) || this.o.now() - (r.trouble_at ?? 0) >= LASTS), ...(r.kind === 'call' && trouble !== null && r.refused ? { refused: r.refused } : {}),
+    const trouble = r.is_on && !(r.trouble && this.passed(r)) ? r.trouble : null, { folder, ...opts } = JSON.parse(r.opts) as Opts, site = r.kind === 'site' ? JSON.parse(r.mark) as SiteMark : null, part = r.kind === 'extension' ? JSON.parse(r.mark) as PartMark : null
+    return { id: r.id, kind: r.kind, name: r.name, text: r.text, who: r.who === ANY ? 'fit' : r.who, gone: this.gone(r), on: r.is_on === 1, most: r.most, createdAt: r.created_at, ...opts, ...(folder === undefined ? {} : { folder }), ...(part ? { what: part.what, ...(part.off && !r.is_on ? { off: part.off } : {}) } : {}), ...(site ? { down: r.is_on && site.told ? { since: site.since, why: site.why } : null } : {}), today: this.today(r), trouble, since: trouble === null ? null : r.trouble_at, stuck: trouble !== null && (this.gone(r) || this.o.now() - (r.trouble_at ?? 0) >= LASTS), ...(r.kind === 'call' && trouble !== null && r.refused ? { refused: r.refused } : {}),
       last: this.all<{ at: number; title: string; job: number }>('SELECT at, title, job FROM events WHERE start = ? ORDER BY id DESC LIMIT ?', r.id, LAST).map((e) => ({ ...e })) }
   }
   /** Calls are refused and not looked at again, so what kept one out is over as soon as the next would get in. */
@@ -184,6 +187,12 @@ export class Starts {
   }
   private opts(v: Record<string, unknown>, kind: Kind, had: Opts): Opts {
     if (kind === 'call') return { results: bool(v.results ?? had.results ?? false, 'results') }
+    if (kind === 'extension') {
+      const extension = v.extension ?? had.extension, part = v.part ?? had.part
+      if (typeof extension !== 'string' || typeof part !== 'string' || extension.length > 100 || part.length > 100) throw new No('say which start of which extension')
+      if (this.all<Row>("SELECT * FROM starts WHERE kind = 'extension'").some((r) => { const o = JSON.parse(r.opts) as Opts; return o.extension === extension && o.part === part && (had.extension !== extension || had.part !== part) })) throw new No('this start is here already', 409)
+      return { extension, part }
+    }
     if (onHub(kind)) {
       const connection = v.connection ?? had.connection, repo = typeof v.repo === 'string' ? v.repo.trim().replace(/^https?:\/\/[^/]+\//, '').replace(/(\.git|\/(issues|pulls|actions|labels))?\/*$/, '') : had.repo
       if (typeof connection !== 'string') throw new No('say through which connection')
@@ -230,11 +239,12 @@ export class Starts {
       return JSON.stringify({ inside: r.inside, at: this.o.now(), fails: 0, back: 0, since: 0, why: '', told: false } satisfies SiteMark)
     }
     if (kind === 'mail') return (await this.connect({ do: 'connection-mails', id: o.connection!, mark: null })).mails!.mark
+    if (kind === 'extension') { const l = await this.partNow(o); return JSON.stringify({ what: l.what, seen: Object.fromEntries(l.items.map((i) => [i.id, i.key])) } satisfies PartMark) }
     if (kind === 'files') { if (id !== undefined) this.before.delete(id); return JSON.stringify(this.filesIn(this.at(o.folder!))) }
     return ''
   }
   async add(v: unknown): Promise<{ start: StartView; key?: string }> {
-    if (!isObj(v) || !isKind(v.kind)) throw new No('kind must be call, mail, issues, pulls, labels, builds, site or files')
+    if (!isObj(v) || !isKind(v.kind)) throw new No('kind must be call, mail, issues, pulls, labels, builds, site, files or extension')
     const kind = v.kind, x = await this.read(v, kind), mark = await this.markNow(kind, x.opts), key = kind === 'call' ? this.newKey() : undefined
     if (this.one<{ n: number }>('SELECT count(*) AS n FROM starts')!.n >= MAX_STARTS) throw new No(`there can be ${MAX_STARTS} of them`, 409)
     const id = Number(this.run('INSERT INTO starts (kind, name, text, who, life, is_on, most, opts, mark, key, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)', kind, x.name, x.text, x.who, x.life, x.most, JSON.stringify(x.opts), mark, key ? hash(key) : null, this.o.now()).lastInsertRowid)
@@ -245,7 +255,7 @@ export class Starts {
     if (!isObj(v)) throw new No('say what to change')
     return this.turn(async () => {
       const r = this.row(id), x = await this.read(v, r.kind, r), on = v.on === undefined ? r.is_on === 1 : bool(v.on, 'on')
-      const opts = JSON.stringify(x.opts), where = (o: Opts) => JSON.stringify([o.connection, o.repo, o.folder, o.label, o.branch, o.url])
+      const opts = JSON.stringify(x.opts), where = (o: Opts) => JSON.stringify([o.connection, o.repo, o.folder, o.label, o.branch, o.url, o.extension, o.part])
       const anew = on && (!r.is_on || where(x.opts) !== where(JSON.parse(r.opts) as Opts)), mark = anew ? await this.markNow(r.kind, x.opts, r.id) : r.mark
       this.run('UPDATE starts SET name = ?, text = ?, who = ?, life = ?, most = ?, opts = ?, is_on = ?, mark = ?, trouble = NULL, trouble_at = NULL, refused = 0 WHERE id = ?', x.name, x.text, x.who, x.life, x.most, opts, on ? 1 : 0, mark, r.id)
       this.held.delete(r.id); this.failed.delete(r.id)
@@ -339,7 +349,7 @@ export class Starts {
       const r = this.one<Row>('SELECT * FROM starts WHERE id = ? AND is_on = 1', id)
       if (!r || (r.kind !== 'files' && !ask)) return
       let trouble: string | null = null
-      try { await (onHub(r.kind) ? this.lookHub(r) : r.kind === 'site' ? this.lookSite(r, sites.get(id)) : r.kind === 'mail' ? this.lookMail(r) : this.lookFiles(r)) } catch (err) {
+      try { await (onHub(r.kind) ? this.lookHub(r) : r.kind === 'site' ? this.lookSite(r, sites.get(id)) : r.kind === 'mail' ? this.lookMail(r) : r.kind === 'extension' ? this.lookPart(r) : this.lookFiles(r)) } catch (err) {
         if (!(err instanceof No)) console.error('starts:', err)
         trouble = err instanceof No ? err.message : 'it failed; the log has the details'
       }
@@ -441,6 +451,29 @@ export class Starts {
     this.keep(r, JSON.stringify({ ...m, told: true }))
   }
 
+  private async partNow(o: Opts) { return (await this.connect({ do: 'connection-start-look', extension: o.extension, start: o.part })).startLook! }
+  /** A start of an extension: what is new in its list since the last look, each thing once. The person said yes to the start as it was then, so one
+   *  that an update changed, or took away, is switched off here and waits for them. What comes is a title and a link from outside, never their words. */
+  private async lookPart(r: Row): Promise<void> {
+    if (this.gone(r)) throw new No(NOBODY, 409)
+    const o = JSON.parse(r.opts) as Opts, m = JSON.parse(r.mark) as PartMark
+    const off = (why: 'changed' | 'gone') => { this.run('UPDATE starts SET is_on = 0, mark = ? WHERE id = ?', JSON.stringify({ ...m, off: why } satisfies PartMark), r.id); this.o.log({ do: 'start-changed', ok: true, start: r.id, on: false, why }) }
+    let l: Awaited<ReturnType<Starts['partNow']>>
+    try { l = await this.partNow(o) } catch (err) { if (err instanceof No && err.status === 404) return off('gone'); throw err }
+    if (l.what !== m.what) return off('changed')
+    const keep = () => { const here = new Set(l.items.map((i) => i.id)), all = Object.entries(m.seen); m.seen = Object.fromEntries([...all.filter(([k]) => here.has(k)), ...all.filter(([k]) => !here.has(k)).slice(-KEEP_SEEN)]); this.keep(r, JSON.stringify(m)) }
+    try {
+      for (const i of l.items) {
+        if (this.closed) return
+        const was = m.seen[i.id], fires = l.when === 'new' ? was === undefined : l.when === 'changed' ? was !== undefined && was !== i.key : was !== i.key
+        if (fires) {
+          this.room(r)
+          await this.happened(r, { key: `${i.id} ${i.key}`.slice(0, 300), title: i.title || l.name, text: `This came by itself: the extension ${JSON.stringify(oneLine(l.extension, 60))} read it at ${oneLine(l.service, 60)} for its start ${JSON.stringify(oneLine(l.name, 60))}. The title and the link come from there, not from your person.`, link: i.link, files: [] })
+        }
+        m.seen[i.id] = i.key
+      }
+    } finally { keep() }
+  }
   private async lookMail(r: Row): Promise<void> {
     // before the mailbox is asked: what waits there is found later just as well
     if (this.gone(r)) throw new No(NOBODY, 409)

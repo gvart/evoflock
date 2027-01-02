@@ -752,3 +752,66 @@ test('an extension for a service with only a key: the sheet says the key is only
   await page.getByRole('dialog').getByRole('button', { name: 'Not now' }).click()
   expect(wrong).toEqual([])
 })
+
+test('what an extension from a repository can start: one line each with a switch, all off; switching on asks once what, who and how many; an update that changed one says so', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const from = { owner: 'mira-k', repo: 'harbour-weather', commit: 'abc1234'.padEnd(40, '0'), path: '' }
+  const parts = [{ id: 'gale', name: 'Gale warnings', when: 'new', what: 'a1' }, { id: 'worse', name: 'Warnings that grew', when: 'changed', what: 'b2' }, { id: 'tide', name: 'High tides', when: 'before', minutes: 30, what: 'c1' }]
+  let starts: Record<string, unknown>[] = [{ id: 7, kind: 'extension', name: 'Warnings that grew', text: 'Say how bad it is.', who: 'fit', gone: false, on: false, most: 5, extension: 'harbour-weather', part: 'worse', what: 'b1', off: 'changed', today: 0, trouble: null, last: [] }]
+  const sent: unknown[] = []
+  await page.route('**/api/extensions', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { programs: true, looks: true, newer: {}, extensions: [{ id: 'harbour-weather', name: 'Harbour weather', version: '1.1.0', maker: 'mira-k', about: null, from, at: 1, reaches: ['api.weather.example'], connected: 1, adds: ['a tile on Home'], key: { at: 'api.weather.example', set: true, end: 'b6a3', hint: null }, starts: parts }] } }) : route.fallback())
+  await page.route('**/api/starts', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { starts, folders: null } })
+    const b = route.request().postDataJSON() as Record<string, unknown>; sent.push(['POST', b])
+    starts = [...starts, { id: 8, gone: false, on: true, what: 'a1', today: 2, trouble: null, last: [], ...b }]
+    return route.fulfill({ json: { ok: true, start: starts.at(-1) } })
+  })
+  await page.route('**/api/starts/*', (route) => { const b = route.request().postDataJSON() as Record<string, unknown>, id = Number(route.request().url().split('/').pop()); sent.push([route.request().method(), id, b]); starts = starts.map((s) => (s.id === id ? { ...s, ...b, ...(b.on ? { off: undefined, what: 'b2' } : {}) } : s)); return route.fulfill({ json: { ok: true, start: starts.find((s) => s.id === id) } }) })
+  await page.goto(`${house.base}/#/findmore`)
+  const list = page.getByRole('list', { name: 'What Harbour weather can start' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  // in the app's own words around the name, and all off
+  await expect(list.getByRole('listitem').nth(0)).toContainText('When something new appears in “Gale warnings”')
+  await expect(list.getByRole('listitem').nth(0)).toContainText('Off. It starts nothing until you switch it on.')
+  await expect(list.getByRole('listitem').nth(1)).toContainText('An update changed it, so it is off.')
+  await expect(list.getByRole('listitem').nth(2)).toContainText('30 minutes before something in “High tides”')
+  for (const s of await list.getByRole('switch').all()) await expect(s).toHaveAttribute('aria-checked', 'false')
+  if (process.env.PICS) await page.locator('.cnrb').screenshot({ path: `${process.env.PICS}/starts-off.png` })
+
+  // switching one on asks once, and "Not now" changes nothing
+  await list.getByRole('switch', { name: 'When something new appears in “Gale warnings”: start a job' }).click()
+  const ask = page.getByRole('dialog')
+  await expect(ask.getByRole('heading', { name: 'Let Harbour weather start jobs?' })).toBeVisible()
+  await expect(ask).toContainText('It is told what you write here, and the title and the link of what Harbour weather found. Jobs use your plan')
+  await expect(ask).toContainText('What is there now starts nothing: only what comes after this.')
+  if (process.env.PICS) await ask.screenshot({ path: `${process.env.PICS}/starts-ask.png` })
+  await ask.getByRole('button', { name: 'Not now' }).click()
+  expect(sent).toEqual([])
+  await list.getByRole('switch', { name: /Gale warnings/ }).click()
+  await page.getByRole('dialog').getByLabel('What should be done').fill('Tell me whether to move the boat.')
+  await page.getByRole('dialog').getByLabel('At most in 24 hours').selectOption('10')
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch it on' }).click()
+  await expect(list.getByRole('switch', { name: /Gale warnings/ })).toHaveAttribute('aria-checked', 'true')
+  expect(sent).toEqual([['POST', { kind: 'extension', name: 'Gale warnings', extension: 'harbour-weather', part: 'gale', text: 'Tell me whether to move the boat.', who: 'fit', most: 10 }]])
+  await expect(list.getByRole('listitem').nth(0)).toContainText('whoever fits best gets a job, 2 of 10 in the last 24 hours')
+  if (process.env.PICS) await page.locator('.cnrb').screenshot({ path: `${process.env.PICS}/starts-on.png` })
+
+  // the changed one: yes again keeps the words it had; off again is one press
+  await list.getByRole('switch', { name: /Warnings that grew/ }).click()
+  await expect(page.getByRole('dialog').getByLabel('What should be done')).toHaveValue('Say how bad it is.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Switch it on' }).click()
+  await expect(list.getByRole('switch', { name: /Warnings that grew/ })).toHaveAttribute('aria-checked', 'true')
+  await list.getByRole('switch', { name: /Gale warnings/ }).click()
+  await expect(list.getByRole('switch', { name: /Gale warnings/ })).toHaveAttribute('aria-checked', 'false')
+  expect(sent.slice(1)).toEqual([['PATCH', 7, { text: 'Say how bad it is.', who: 'fit', most: 5, on: true }], ['PATCH', 8, { on: false }]])
+  // by keyboard: the switch is reached and pressed with Space, and the question opens
+  await list.getByRole('switch', { name: /High tides/ }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Let Harbour weather start jobs?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // on a phone nothing is wider than the window
+  await page.setViewportSize({ width: 390, height: 800 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  if (process.env.PICS) await page.locator('.cnrb').screenshot({ path: `${process.env.PICS}/starts-phone.png` })
+  expect(wrong).toEqual([])
+})

@@ -178,7 +178,11 @@ test('what a home does with a key, and what it does not use yet (starts and news
   const r = check(dir), all = r.lines.join('\n')
   assert.equal(r.ok, true, all)
   assert.match(all, /A home asks its person for the key and uses it only to read from https:\/\/greenhouse\.example\/v1/)
-  assert.match(all, /A home does not use "news" of an extension yet/)
+  assert.match(all, /A home hands "news" of an extension to no agent/)
+  assert.doesNotMatch(all, /"starts"/)
+  v.reads.plants.pick.id = 'id'; v.starts = [{ id: 'fresh', name: 'New plants', read: 'plants', when: 'new' }]
+  writeFileSync(file, JSON.stringify(v))
+  assert.match(check(dir).lines.join('\n'), /A home shows each of "starts" on the extension’s row with a switch, and all are off/)
   // the shape of "leave" is said, not only that something is missing
   v.leave = 'https://greenhouse.example/settings'; delete v.news; writeFileSync(file, JSON.stringify(v))
   assert.match(check(dir).lines.join('\n'), /leave: the page where a person removes Evoflock at the service, as \{ "page": "https:\/\/…" \}/)
