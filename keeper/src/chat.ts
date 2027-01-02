@@ -57,6 +57,8 @@ export type People = {
   /** GB of memory its container may use; null for one that lives on the computer itself */ room?(id: number): number | null
 }
 export type Life = { creature: number; life: number }
+/** What the files of one take: of the person, `null`, and of an agent with the most they may. `at`: when the newest came. */
+export type FilesOf = { creature: number | null; files: number; at: number; size: number; most: number | null }
 export type FileRef = { id: string; name: string; type: string; size: number; /** when its person erased it: only the name is left */ erased?: number }
 /** A file as the page Files lists it: with the message it came in first. */
 export type FileRow = FileRef & { at: number; word: number; room: number; creature: number | null; by: string | null; /** what else has it */ used: ('whiteboard' | 'work')[] }
@@ -937,7 +939,7 @@ export class Chat {
 
   /** All files that stand in a message, each once. */
   allFiles(q: string, o: FileAsk = {}): { files: FileRow[]; more: boolean } {
-    const where = [STANDS], args: (string | number)[] = [], words = q.trim() ? lookFor(q) : null, limit = Math.min(200, o.limit || 60)
+    const where = [STANDS], args: (string | number)[] = [], words = q.trim() ? lookFor(q) : null, limit = Math.min(1000, o.limit || 60)
     if (q.trim() && !words) return { files: [], more: false }
     if (words) { const n = sift(this.db, words, 'n.name'); where.push(n.sql); args.push(...n.args) }
     if (o.kind === 'other') where.push(...(['pictures', 'sounds', 'films'] as const).map((k) => `f.type NOT LIKE '${KINDS[k]}'`))
@@ -952,9 +954,9 @@ export class Chat {
   }
   private usesOf(id: string): ('whiteboard' | 'work')[] { return [...new Set(this.all('SELECT by FROM held WHERE file_id = ?', id).map((h) => ((h.by as string).startsWith('whiteboard:') ? 'whiteboard' as const : 'work' as const)))] }
   /** What all files take on the disk, and whose they are. `most`: what one may have in all; null for the person. */
-  filesRoom(): { files: number; free: number; of: { creature: number | null; files: number; size: number; most: number | null }[] } {
-    const disk = statfsSync(this.folder), many = new Map(this.all(`SELECT f.creature, count(*) AS n FROM files f WHERE ${STANDS} GROUP BY f.creature`).map((r) => [r.creature as number, r.n as number]))
-    const of = [...many].map(([id, files]) => { const life = id === PERSON ? null : this.people.life(id); return { creature: id === PERSON ? null : id, files, size: this.keptOf(id), most: life ? MAX_KEPT + this.moreFor({ creature: id, life: life.id }) : null } }).sort((a, b) => b.size - a.size)
+  filesRoom(): { files: number; free: number; of: FilesOf[] } {
+    const disk = statfsSync(this.folder), many = this.all(`SELECT f.creature, count(*) AS n, max(f.at) AS at FROM files f WHERE ${STANDS} GROUP BY f.creature`).map((r) => [r.creature as number, r.n as number, r.at as number] as const)
+    const of = many.map(([id, files, at]) => { const life = id === PERSON ? null : this.people.life(id); return { creature: id === PERSON ? null : id, files, at, size: this.keptOf(id), most: life ? MAX_KEPT + this.moreFor({ creature: id, life: life.id }) : null } }).sort((a, b) => b.size - a.size)
     return { files: of.reduce((n, x) => n + x.files, 0), free: disk.bavail * disk.bsize, of }
   }
   /** Erases files for good, at the word of the person. Their names stay where they were sent. One on a whiteboard is a part of it, and stays. */

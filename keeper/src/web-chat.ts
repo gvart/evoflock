@@ -245,6 +245,8 @@ export function chatRoutes(c: ChatContext) {
       const room = ch.filesRoom()
       return { files: l.files.map(key), more: l.more, room: { ...room, of: room.of.map(key) } }
     }
+    // half as much again as everyone has, as often as the person wants it
+    if (method === 'POST' && at === '/files/room') { const id = local((await body()).creature); if (typeof id !== 'number') throw new No('creature must be an agent of this home'); ch.giveRoom(id, 50, 1000); return { ok: true } }
     if (method === 'POST' && at === '/files/erase') return { ok: true, ...ch.eraseFiles((await body()).ids) }
     if (method === 'POST' && at === '/files') return { ok: true, file: await takeFile(ch, req, null, q.get('name')) }
     const f = /^\/files\/([a-f0-9]{24})$/.exec(at)

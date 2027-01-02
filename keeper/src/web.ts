@@ -97,7 +97,7 @@ import { factsOf, steady } from './steady.ts'
 import { readOnTask } from './on-task.ts'
 import { startRoutes, type StartRoutes } from './web-starts.ts'
 import { calm } from './calm.ts'
-import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofTemp, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
+import { answerNeed, gaveBy, saidTo, ofAsk, ofJob, ofRoom, ofTemp, ofQuestion, ofTrial, ofWhiteboard, ofWork, type Answering } from './web-needs.ts'
 import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
@@ -2982,6 +2982,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     from('jobs', true, () => jobs?.waiting().map(ofJob) ?? [])
     from('whiteboards', true, () => whiteboards?.waits().map(ofWhiteboard) ?? [])
     from('talk', true, () => (o.mtls ? [] : chat?.questions(list().map((c) => c.id), (id) => siteOf(id)?.lastQuestion() ?? null).map(ofQuestion) ?? []))
+    from('files', true, () => { const here = new Set(list().map((c) => c.id)); return o.mtls || !chat ? [] : ofRoom(chat.chat().filesRoom().of.filter((x) => here.has(x.creature!))) })
     // what they wrote that still waits for an answer
     let open: Record<string, number> = {}
     // a host agent does not know: the observatory says with its question how many of whom
