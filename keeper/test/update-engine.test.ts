@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,6 +32,7 @@ test('in container mode the engine is kept for the next births, and each creatur
   stub('docker', `echo "$*" >> "${at('docker.log')}"
 if [[ $* == *Image* ]]; then echo one; exit; fi
 if [[ $* == *.Id* ]]; then cat "${at('image')}" 2>/dev/null || echo one; exit; fi
+if [[ $1 == run && -f "${at('npm')}" ]]; then bash "${at('npm')}"; exit; fi
 if [[ $1 == inspect ]]; then echo "true $(cat "${at('started')}" 2>/dev/null)"; fi
 if [[ $1 == restart || $1 == stop ]]; then echo "$RANDOM$RANDOM" > "${at('started')}"; echo "container has already been removed" >&2; exit 1; fi`)
   stub('setpriv', 'while [[ $1 != -- ]]; do shift; done; shift; exec "$@"')
@@ -39,7 +40,7 @@ if [[ $1 == restart || $1 == stop ]]; then echo "$RANDOM$RANDOM" > "${at('starte
   stub('install', 'mkdir -p "$(dirname "${!#}")"; cp "${@: -2}"')
   // nothing of this machine's own but what the script needs, so a podman here is not found
   const own = (n: string) => execFileSync('/bin/sh', ['-c', `command -v ${n}`], { encoding: 'utf8', env: process.env }).trim()
-  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'cp', 'chmod', 'rm', 'sleep', 'stat']) symlinkSync(own(n), at(`bin/${n}`))
+  for (const n of ['node', 'git', 'bash', 'sh', 'env', 'realpath', 'dirname', 'cat', 'grep', 'head', 'sed', 'mkdir', 'mv', 'cp', 'chmod', 'rm', 'sleep', 'stat']) symlinkSync(own(n), at(`bin/${n}`))
   const here = at('update-engine')
   writeFileSync(here, readFileSync(script, 'utf8').replace(/^\[\[ \$EUID -eq 0 \]\].*$/m, '').replaceAll('PATH=/usr/local/bin:/usr/bin:/bin', 'PATH="$PATH"')
     .replaceAll('/run/keeper', at('run/keeper')).replaceAll('/var/lib/', `${at('var/lib')}/`).replaceAll('/opt/keeper', join(import.meta.dirname, '..')).replaceAll('/tmp/engine-update', at('engine-update')).replaceAll('/etc/creature-models/bounds.json', at('bounds.json')))
@@ -85,6 +86,28 @@ if [[ $1 == restart || $1 == stop ]]; then echo "$RANDOM$RANDOM" > "${at('starte
     writeFileSync(at('bounds.json'), '{}')
     git(engine, 'rm', '-q', '.npmrc'); git(engine, 'commit', '-qm', 'gone')
     assert.equal((await run('')).code, 0)
+    // npm throws the packages away before it fetches the new ones. When those can't be had, or the power went in the middle, nobody is left without
+    const packs = join(engine, 'node_modules'), aside = join(engine, '.git/packages-before'), has = () => (existsSync(packs) ? readdirSync(packs) : null)
+    const npm = (body: string) => writeFileSync(at('npm'), `cd "${engine}"; rm -rf node_modules; ${body}`)
+    git(engine, 'config', 'core.excludesFile', at('ignored')); writeFileSync(at('ignored'), 'node_modules\n')
+    mkdirSync(join(packs, 'old'), { recursive: true }); writeFileSync(join(engine, 'mine.ts'), 'not committed yet')
+    npm('mkdir -p node_modules/half; exit 1'); pack(5)
+    const offline = await run('')
+    assert.equal(offline.code, 1)
+    assert.match(offline.out, /creature 2 is as it was\. Is this computer online\? Try again\./)
+    assert.deepEqual([has(), existsSync(aside), readFileSync(join(engine, 'package.json'), 'utf8'), readFileSync(join(engine, 'mine.ts'), 'utf8')], [['old'], false, '{"n":3}', 'not committed yet'])
+    assert.deepEqual(asked.at(-1), { do: 'resume', creature: 2 })
+    npm('mkdir -p node_modules/new')
+    assert.equal((await run('')).code, 0)
+    assert.deepEqual([has(), existsSync(aside), readFileSync(join(engine, 'package.json'), 'utf8')], [['new'], false, '{"n":5}'])
+    // cut off: the code is the newest, and the packages are gone
+    renameSync(packs, aside)
+    npm('exit 1')
+    assert.equal((await run('')).code, 1)
+    assert.deepEqual([has(), existsSync(aside)], [['new'], true])
+    npm('mkdir -p node_modules/newer')
+    assert.equal((await run('')).code, 0)
+    assert.deepEqual([has(), existsSync(aside)], [['newer'], false])
     // a newer image: restarted, its container would go on with the one from before
     writeFileSync(at('image'), 'two')
     calls(); pack(4)
