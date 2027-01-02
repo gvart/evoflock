@@ -22,7 +22,7 @@ for (const [width, theme] of [[1440, 'dark'], [390, 'light']] as const) test(`Gi
   }
   const button = (name: string) => page.locator('#page').getByRole('button', { name, exact: true }), radio = (name: string) => page.getByRole('radio', { name, exact: true })
   const choose = async (name: string, option: string) => { await page.locator('#page').getByRole('combobox', { name: new RegExp(`^${name}`) }).click(); await page.getByRole('option', { name: option, exact: true }).click() }
-  const fresh = async () => { await page.goto(`${house.base}/#/work`); await page.goto(`${house.base}/#/starts/new`); await page.locator('#st').fill('Look at it.') }
+  const fresh = async () => { await page.goto(`${house.base}/#/work`); await expect(page.locator('#st')).toHaveCount(0); await page.goto(`${house.base}/#/starts/new`); await page.locator('#st').fill('Look at it.') }
   try {
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript((t) => localStorage.setItem('theme', t), theme)

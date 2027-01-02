@@ -303,6 +303,34 @@ test('what the home answers in a few words is shown as a sentence, and the name 
   }
 })
 
+test('whoever was woken is there at once: after a change that came while the app was asking, and when another answer is slow', async ({ page }) => {
+  await enter(page, '#/agents')
+  const r = await page.evaluate(async () => {
+    const at = '/lib/house.js', { house, refresh } = await import(at), has = (n: string) => house.creatures.some((c: { name: string }) => c.name === n)
+    const wake = (name: string) => fetch('/api/creatures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runtime: 'container', mode: 'with', lifespanDays: null, name, model: house.creatures[0].model }) })
+    const own = window.fetch, late = (part: string, ms: number) => { window.fetch = async (...a) => { const r = await own(...a); if (String(a[0]).includes(part)) await new Promise((go) => { setTimeout(go, ms) }); return r } }
+    await refresh()
+    // the app asks already, and hears of before; somebody is woken, and the page asks again
+    late('/api/creatures', 400)
+    void refresh(); await new Promise((go) => { setTimeout(go, 200) })
+    window.fetch = own
+    const said = await wake('Quinn'); await refresh()
+    const first = has('Quinn')
+    // one of the other answers takes long
+    late('/api/trials', 4000)
+    await wake('Robin'); void refresh(); await new Promise((go) => { setTimeout(go, 1500) })
+    const second = has('Robin')
+    // the one that was asked already, before somebody is woken, is the slow one: its old list must not come back over the new one
+    window.fetch = own; await refresh(); await refresh(); late('/api/trials', 3000)
+    const slow = refresh(); await new Promise((go) => { setTimeout(go, 300) })
+    window.fetch = own
+    await wake('Sandy'); void refresh(); await new Promise((go) => { setTimeout(go, 800) })
+    const third = has('Sandy'); await slow
+    return { status: said.status, said: (await said.text()).slice(0, 200), first, second, third, kept: has('Sandy'), drawn: document.querySelector('#page')!.textContent!.includes('Robin') }
+  })
+  expect(r).toMatchObject({ status: 200, first: true, second: true, third: true, kept: true, drawn: true })
+})
+
 test('pausing works from the page, and can be ended there', async ({ page }) => {
   await enter(page, '#/c/2')
   await page.getByRole('button', { name: 'Pause it for a while' }).click()
