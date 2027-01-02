@@ -68,7 +68,7 @@ function sorted(d, p, over) {
   const cards = seen.slice(0, CARDS), rest = new Set(seen.slice(CARDS).map((x) => `${seen === past ? 'p' : 'whole'}${x.id}`)), shown = new Set(cards.map((x) => `p${x.id}`)), today = dayKey(Date.now())
   const single = (r) => !whole(r), now_ = (r) => r.at && dayKey(r.at) === today
   // what begins today says so by its hour alone
-  const soon = p.later.filter((r) => single(r) && r.job?.nextAt && dayKey(r.job.nextAt) === today).map((r) => ({ ...r, how: 'Begins later today' })), isNow = (r) => r.job && now_(r), done = p.done.filter(isNow).map((r) => ({ ...r, how: [r.how, r.cost].filter(Boolean).join(', ') })), left = p.done.filter((r) => r.job && !isNow(r))
+  const soon = p.later.filter((r) => single(r) && r.job?.nextAt && dayKey(r.job.nextAt) === today).map((r) => ({ ...r, how: r.job.nextAt < Date.now() - 60_000 ? 'Was to begin, and has not yet' : 'Begins later today' })), isNow = (r) => r.job && now_(r), done = p.done.filter(isNow).map((r) => ({ ...r, how: [r.how, r.cost].filter(Boolean).join(', ') })), left = p.done.filter((r) => r.job && !isNow(r))
   return { cards: cards.map((x) => [x, waits(x)]), active: active.length, past: past.length, fresh: past.some((x) => x.fresh > 0), over: seen === past, more: [...p.way, ...p.later, ...p.self, ...p.done].filter((r) => rest.has(r.key)), you: p.you.filter((r) => !(ofIt(r) && shown.has(r.group))),
     jobs: [...p.way.filter(single), ...soon, ...done], self: p.self.filter(single), later: p.later.filter((r) => single(r) && !soon.some((x) => x.key === r.key)), done: left }
 }
