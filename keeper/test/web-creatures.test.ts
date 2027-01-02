@@ -145,6 +145,10 @@ test('localWeb lists creature 1 on a bare host, and only the creatures in contai
   writeRegistry(dir, [{ id: 2, runtime: 'container', uid: 60002, createdAt: 0, enabled: true, containerId: null }])
   const roots = { keeperData: dir, creaturesDir: join(dir, 'cs'), envDir: join(dir, 'env'), livesDir: join(dir, 'lives') }
   mkdirSync(join(dir, 'creatures', '2'), { recursive: true })
+  const ids = () => localWeb({ keeperData: dir, creatureData: dir, socketPath: 'none', creatureUid: 1, roots }).creatures!.list().map((c) => c.id)
+  assert.deepEqual(ids(), [1], 'nobody was ever born there')
+  mkdirSync(join(dir, 'cs', '2', 'data'), { recursive: true }); writeFileSync(join(dir, 'cs', '2', 'data', 'brain.db'), '')
+  assert.deepEqual(ids(), [1, 2], 'one with a mind is there, also when the file of its lives is not')
   for (const bareHost of [undefined, true, false]) {
     const w = localWeb({ keeperData: dir, creatureData: dir, socketPath: 'none', creatureUid: 1, roots, bareHost })
     assert.deepEqual(w.creatures!.list().map((c) => c.id), bareHost === false ? [2] : [1, 2])
