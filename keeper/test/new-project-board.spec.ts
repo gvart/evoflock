@@ -322,6 +322,34 @@ test('tickets of a connected Linear stand on the board to read, in the column of
   expect(wrong).toEqual([])
 })
 
+test('a full project stays easy to read: a few waiting cards and the rest as lines, a long column cut with the way to the rest, and a field that finds a ticket', async ({ page }) => {
+  const P = work.projects, full = P.create({ name: 'Full shop', about: 'Keep the shop running', team: [1, 2], lead: 1, most: 10 }).id
+  work.step(1, 'plan', { project: full, gives: 'A shop that runs', steps: [{ title: 'Look at the orders', who: 'Alba', after: [] }] }); P.start(full)
+  for (let i = 0; i < 8; i++) P.stepAdd(full, { title: `Answer letter ${i + 1}`, who: null })
+  for (let i = 0; i < 9; i++) P.stepAdd(full, { title: `Mend page ${i + 1}`, who: 2 })
+  const wrong = await enter(house, page, `#/projects/${full}`, { width: 1440, height: 900 })
+  const waits = page.getByRole('group', { name: 'Waits for you' })
+  await expect(waits.locator('.askb')).toHaveCount(3)
+  const rest = waits.getByRole('region', { name: '5 more wait for you' })
+  await expect(rest.getByRole('link')).toHaveCount(5)
+  await expect(rest).toContainText('Your turn')
+  await rest.getByRole('button', { name: 'Show all 8' }).click()
+  await expect(waits.locator('.askb')).toHaveCount(8)
+  // the board: twelve of a long column, the rest behind a button, and a field that finds by title, key or name
+  await open(page, `#/projects/${full}/board`)
+  const todo = column(page, 'To do')
+  await expect(todo.getByRole('link')).toHaveCount(12)
+  await todo.getByRole('button', { name: /^\d+ more$/ }).click()
+  await expect(todo.getByRole('link')).toHaveCount(await todo.locator('h2 span').innerText().then(Number))
+  await page.getByLabel('Find a ticket on the board').fill('mend page 7')
+  await expect(page.getByRole('region').getByRole('link')).toHaveCount(1)
+  await expect(todo.getByRole('link', { name: /Mend page 7/ })).toBeVisible()
+  await expect(column(page, 'Done')).toContainText('None found')
+  await page.getByLabel('Find a ticket on the board').fill('')
+  await expect(todo.getByRole('link').nth(12)).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticket fit a phone and a desk, ${theme}`, async ({ page }) => {
   test.setTimeout(90_000)
   const wrong = await enter(house, page, at(), { theme, width: 390, height: 844 })

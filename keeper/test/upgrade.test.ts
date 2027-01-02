@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { Environments } from '../src/environments.ts'
 import { cleanVersioned, ERASER, erasesHere, isNameHere, isVersion, Newest, NoUpgrade, readUpgrade, startUpgrade, TOO_LONG_MS, unitOfNote, upgradeNote, upgradesHere, writeUpgrade } from '../src/upgrade.ts'
 
@@ -38,7 +40,8 @@ test('an upgrade starts once, only to a later version, and only where the comput
 test('an installer that can not be started leaves the reason behind', () => {
   const d = dir()
   assert.throws(() => startUpgrade({ version: '0.12.0', dir: d, now: T0, here: '0.11.0', can: true, run: () => { throw new Error('systemd-run: not found') } }), /systemd-run: not found/)
-  assert.deepEqual(JSON.parse(readFileSync(join(d, 'upgrade.json'), 'utf8')), { to: '0.12.0', state: 'failed', at: T0, error: 'systemd-run: not found' })
+  const { boot: _, ...left } = JSON.parse(readFileSync(join(d, 'upgrade.json'), 'utf8'))
+  assert.deepEqual(left, { to: '0.12.0', state: 'failed', at: T0, error: 'systemd-run: not found' })
 })
 
 test('only a computer with Evoflock on the system itself upgrades itself; a container is made anew by what made it', () => {
@@ -93,4 +96,45 @@ test('the newest release is asked for now and then, never waited for, and kept w
 test('the note of an upgrade names its unit, and no other note does', () => {
   assert.equal(unitOfNote(upgradeNote('0.19.0', T0)), `evoflock-upgrade-${T0}.service`)
   assert.deepEqual(['host upgrade', `see ${upgradeNote('0.19.0', T0)}`, null].map(unitOfNote), [null, null, null])
+})
+
+test('an upgrade that the computer was started anew in is over, and can be tried again at once', () => {
+  const d = dir()
+  writeUpgrade(d, { to: '0.12.0', state: 'running', at: T0 }, 'first')
+  assert.equal(readUpgrade(d, T0 + 1000, '0.11.0', 'first')?.state, 'running')
+  const after = readUpgrade(d, T0 + 1000, '0.11.0', 'second')
+  assert.equal(after?.state, 'failed'); assert.match(after!.error!, /started anew/)
+  // it got there before: nothing to say
+  assert.equal(readUpgrade(d, T0 + 1000, '0.12.0', 'second'), null)
+  // written by a version that did not note it, or a system that does not say: it may still run
+  writeUpgrade(d, { to: '0.12.0', state: 'running', at: T0 }, null)
+  assert.equal(readUpgrade(d, T0 + 1000, '0.11.0', 'second')?.state, 'running')
+  writeUpgrade(d, { to: '0.12.0', state: 'running', at: T0 }, 'first')
+  assert.equal(readUpgrade(d, T0 + 1000, '0.11.0', null)?.state, 'running')
+})
+
+// the program itself, with a stand-in for GitHub; it runs the installer with bash, so not on Windows
+test('an upgrade that fails says why in words, and blames GitHub only for what GitHub did', { skip: process.platform === 'win32' }, async () => {
+  const run = async (answer: string, more: { full?: boolean } = {}) => {
+    const d = dir(), fake = join(d, 'github.mjs')
+    writeFileSync(fake, `globalThis.fetch = async () => { ${answer} }`)
+    writeUpgrade(d, { to: '9.9.9', state: 'running', at: T0 })
+    // no room for a second file beside it
+    if (more.full) mkdirSync(join(d, 'upgrade.json.tmp', 'x'), { recursive: true })
+    await new Promise<void>((done) => { execFile(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', pathToFileURL(fake).href, join(import.meta.dirname, '../src/main-upgrade.ts'), '9.9.9'], { env: { ...process.env, KEEPER_DATA: d, UPGRADE_AT: String(T0) } }, () => done()) })
+    return readUpgrade(d, T0 + 1000, '0.11.0')
+  }
+  const script = (body: string) => `return new Response(${JSON.stringify(`#!/bin/bash\n${body}\n`)})`
+  const [away, none, page, lock, quiet, colour, full, good] = await Promise.all([
+    run("throw new TypeError('fetch failed')"), run("return new Response('', { status: 404 })"), run("return new Response('<html>Sign in</html>')"),
+    run(script('echo Installing; echo "Could not get the lock, timeout. Aborted." >&2; echo "That did not work. The lines above say why. You can run the same command again." >&2; exit 1')), run(script('exit 3')), run(script("printf '\\033[31mDocker does not answer\\033[0m\\n' >&2; exit 1")),
+    run(script('echo "No space left on device" >&2; exit 1'), { full: true }), run(script('exit 0'))])
+  assert.equal(away?.error, 'GitHub could not be reached from that computer.')
+  assert.equal(none?.error, 'There is no Evoflock 9.9.9 at GitHub.')
+  assert.match(page!.error!, /not the installer/)
+  assert.equal(lock?.error, 'Installing Could not get the lock, timeout. Aborted.')
+  assert.equal(quiet?.error, 'The installer stopped and did not say why.')
+  assert.equal(colour?.error, 'Docker does not answer')
+  assert.deepEqual(full, { to: '9.9.9', state: 'failed', at: T0, error: 'No space left on device' })
+  assert.equal(good, null)
 })

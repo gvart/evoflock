@@ -45,7 +45,7 @@ ask_removal() { # goes on only after a typed yes. $1: what goes
   local said
   terminal
   echo "This takes Evoflock off this computer: $1."
-  echo "Everybody who lives here is gone then, with all they know. The only way back is a file saved before under Settings, Backup."
+  echo "Everybody who lives here is gone then, with all they know. The only way back is a file saved before under App settings, Environments, Backup."
   read -rp "Type remove to go on: " said <&3
   [[ $said == remove ]] || stop "Nothing was changed."
 }
@@ -110,7 +110,7 @@ on_system() {
   case $mode in
     update) echo "Evoflock is here. This brings it up to date, and whoever lives here stays."
       [[ -z $join ]] || echo "It does not join another house by this: a computer keeps the one it has." ;;
-    host-agent) terminal; echo "This computer joins the house at $join. That takes 5 to 20 minutes. Then you are asked for a code from Settings, Computers there." ;;
+    host-agent) terminal; echo "This computer joins the house at $join. That takes 5 to 20 minutes. Then you are asked for a code from App settings, Environments there." ;;
     *) terminal; echo "This puts Evoflock on this computer. After one question it needs 5 to 20 minutes and nothing more from you."; ask_password ;;
   esac
   fetch
