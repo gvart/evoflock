@@ -942,7 +942,7 @@ export class Whiteboards {
   // ---- as a creature reads it
   /** A whiteboard in words, for one that cannot see it: what lies where, in which section, and what was said. */
   told(id: unknown, who: Life): string {
-    const v = this.get(id, who)!, reader = who, lines: string[] = []
+    const v = this.get(id, who)!, reader = who, read: [number, Record<string, unknown>][] = [], lines: string[] = []
     const inside = (i: Item) => v.items.find((s) => s.kind === 'section' && i.kind !== 'section' && i.x >= s.x && i.y >= s.y && i.x + i.w <= s.x + s.w && i.y + i.h <= s.y + s.h)
     const one = (i: Item): string => {
       const d = i.data, who = i.by.creature === null ? 'your person' : i.by.name ?? 'another one', at = i.kind === 'line' ? '' : ` at ${Math.round(i.x)},${Math.round(i.y)} size ${Math.round(i.w)}x${Math.round(i.h)}`
@@ -950,7 +950,7 @@ export class Whiteboards {
         : i.kind === 'picture' ? `picture ${JSON.stringify(d.name)}${d.caption ? `: ${d.caption}` : ''} (file ${d.file})` : i.kind === 'doc' ? `document ${JSON.stringify(d.title)}, draft ${d.draft}, ${(d.text as string).length} characters (read it with whiteboard_look and thing)`
         : i.kind === 'table' ? `table ${JSON.stringify(d.title)}: ${(d.cols as string[]).join(' | ')}${(d.rows as string[][]).map((r) => `\n      ${r.join(' | ')}`).join('')}` : i.kind === 'page' ? 'a page its creature made for itself' : i.kind === 'app' ? `app ${JSON.stringify(d.title)}, version ${d.version}, ${d.size} characters of HTML (read it with look and thing)` : ''
       // of a document only its name is told here, and of an app that it is there
-      if (i.kind === 'doc') this.knows(i.id, reader, { title: d.title }); else if (i.kind !== 'app' && i.kind !== 'page') this.knows(i.id, reader, seenOf(i.kind, d))
+      if (i.kind === 'doc') read.push([i.id, { title: d.title }]); else if (i.kind !== 'app' && i.kind !== 'page') read.push([i.id, seenOf(i.kind, d)])
       return `  [${i.id}] ${body}${at}, by ${who}`
     }
     lines.push(`Whiteboard ${v.id}: ${JSON.stringify(v.title)}${v.about ? ` (${v.about})` : ''}. On it: ${v.members.map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'nobody'} and your person.`)
@@ -965,6 +965,7 @@ export class Whiteboards {
     if (!v.items.length) lines.push('Nothing lies on it yet.')
     const open = v.threads.filter((t) => !t.done)
     if (open.length) lines.push('Comments:', ...open.map((t) => `  thread ${t.id}${t.item === null ? '' : ` on [${t.item}]`}${this.threadTold(t)}`))
+    this.tx(() => { for (const [n, seen] of read) this.knows(n, reader, seen) })
     return lines.join('\n')
   }
   private threadTold(t: Thread): string { return `${t.asks ? ' (waits for your person)' : ''}: ${t.words.map((w) => `${w.by.creature === null ? 'your person' : w.by.name ?? 'another one'}: ${w.text}`).join(' / ')}` }

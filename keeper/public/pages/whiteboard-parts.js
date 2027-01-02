@@ -116,7 +116,7 @@ ${versions.length ? html`<ul class="wbvs">${versions.map((v) => html`<li key=${v
 }
 
 /** A table, to change: one row a line, cells parted by | . What a cell itself has of these is written with \ before it. */
-const cellOut = (c) => c.replaceAll('|', '\\|').replaceAll('\n', '\\n'), cellIn = (c) => c.replaceAll('\\|', '|').replaceAll('\\n', '\n').trim()
+const cellOut = (c) => c.replace(/\\(?=[n|\\])/g, '\\\\').replaceAll('|', '\\|').replaceAll('\n', '\\n'), cellIn = (c) => c.replace(/\\([n|\\])/g, (_all, k) => (k === 'n' ? '\n' : k)).trim()
 export async function tableOf(cx, board, item, done) {
   let title = item.data.title, text = [item.data.cols, ...item.data.rows].map((r) => r.map(cellOut).join(' | ')).join('\n'), busy = false, over = false
   await dialog({ label: 'Change the table', wide: true, view: (close, draw) => html`<h2 class="dlh">Change the table</h2><label class="lab wbdl" for="wbtt">Its title</label><input id="wbtt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbtx">Its rows</label><textarea id="wbtx" class="fd wbdx tab" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">One row on each line, with | between the cells. The first line names the columns.</p>
