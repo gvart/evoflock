@@ -2487,6 +2487,8 @@ function makeSite(o: SiteOptions) {
             if (no) out.modelError = `it was born, but it cannot think with its model yet: ${no}. Give it the model again on its page.`
           }
         } catch (err) { if (far) out.modelError = `it was born, but it cannot think with its model yet: ${(err as Error).message}. Give it the model again on its page.` }
+        // it is in the next list that is asked for, not only after the next round
+        if (out.ok === true) { let t: NodeJS.Timeout; await Promise.race([fed.fed.ask(host), new Promise((r) => { t = setTimeout(r, 3000) })]).finally(() => clearTimeout(t)) }
         return json(res, status, out)
       }
       return helperCall(req, res, (b) => ({ ...b, do: 'creature-new' }) as Command, body, (r) => { const e = place(r.creatureId ?? (typeof body.creature === 'number' ? body.creature : o.siteId ?? 1)); if (e) (r as Result & { boardsError?: string }).boardsError = e })

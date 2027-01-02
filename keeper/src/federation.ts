@@ -31,6 +31,7 @@ export class Federation {
   private readonly places = new Map<string, Place>()
   private readonly versions = new Map<string, Versioned>()
   private readonly failed = new Set<string>()
+  private readonly calling = new Set<string>()
   /** Takes what a host just said of its creatures, and gives back how many messages of each the owner has not read, by its
    *  number there: a host keeps no such marks itself. */
   told: ((hostId: string, creatures: Record<string, unknown>[]) => Promise<Map<number, number>>) | null = null
@@ -38,7 +39,13 @@ export class Federation {
   timeouts = { get: 60_000, other: 140_000 }
   /** the connections that hosts opened to the house themselves: used before a host's address is tried */
   readonly links: Links
-  constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now; this.links = new Links({ pinOf: (id) => hosts.byId(id)?.fingerprint ?? null, now }) }
+  constructor(hosts: Hosts, now: () => number) { this.hostsReg = hosts; this.now = now; this.links = new Links({ pinOf: (id) => hosts.byId(id)?.fingerprint ?? null, now, came: (id) => this.back(id) }) }
+  /** One that was away, or has just joined, opened a connection: it need not wait for the next round. */
+  private back(id: string): void {
+    if (this.calling.has(id) || (this.seen.has(id) && !this.failed.has(id))) return
+    this.calling.add(id)
+    void this.ask(id).finally(() => this.calling.delete(id))
+  }
 
   /** One request to a host's API. Only what the caller passes goes: never the browser's cookie or address. */
   async request(hostId: string, method: string, path: string, headers: Record<string, string>, body?: Buffer, timeoutMs = method === 'GET' || method === 'HEAD' ? this.timeouts.get : this.timeouts.other): Promise<AgentResponse> {
@@ -70,19 +77,20 @@ export class Federation {
   }
 
   /** Asks every host what it has; one that does not answer keeps what it last said. */
-  async poll(): Promise<void> {
-    await Promise.all(this.hostsReg.list().map(async (h: Host) => {
-      try {
-        const r = await this.request(h.id, 'GET', '/api/creatures', { accept: 'application/json' }, undefined, 10_000)
-        if (r.status !== 200) throw new Error(`status ${r.status}`)
-        const v = JSON.parse((await r.body()).toString('utf8'))
-        this.seen.set(h.id, { at: this.now(), creatures: Array.isArray(v?.creatures) ? v.creatures : [] })
-        this.failed.delete(h.id)
-        let unread = new Map<number, number>()
-        try { unread = await this.told?.(h.id, this.seen.get(h.id)!.creatures) ?? unread } catch (err) { console.error('web: the chat of a paired host', (err as Error).message) }
-        await Promise.all([this.askNeeds(h.id, unread), this.askMachine(h.id)])
-      } catch { this.failed.add(h.id) }
-    }))
+  async poll(): Promise<void> { await Promise.all(this.hostsReg.list().map((h: Host) => this.ask(h.id))) }
+  /** The same for one: between two rounds, when somebody was born there or it has just called again. */
+  async ask(id: string): Promise<void> {
+    try {
+      const r = await this.request(id, 'GET', '/api/creatures', { accept: 'application/json' }, undefined, 10_000)
+      if (r.status !== 200) throw new Error(`status ${r.status}`)
+      const v = JSON.parse((await r.body()).toString('utf8'))
+      if (!this.hostsReg.byId(id)) return // taken out meanwhile
+      this.seen.set(id, { at: this.now(), creatures: Array.isArray(v?.creatures) ? v.creatures : [] })
+      this.failed.delete(id)
+      let unread = new Map<number, number>()
+      try { unread = await this.told?.(id, this.seen.get(id)!.creatures) ?? unread } catch (err) { console.error('web: the chat of a paired host', (err as Error).message) }
+      await Promise.all([this.askNeeds(id, unread), this.askMachine(id)])
+    } catch { if (this.hostsReg.byId(id)) this.failed.add(id) }
   }
 
   /** What its creatures need the person for. A host from before there was such a list has none. */
@@ -156,7 +164,7 @@ export class Federation {
 
   /** A host was removed: tell it, if it listens, and forget what it said. */
   async forget(hostId: string): Promise<void> {
-    try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch { /* it is forgotten here either way */ }
+    try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch (err) { console.error(`web: ${hostId} could not be told that it is out of the house:`, (err as Error).message) /* it is forgotten here either way */ }
     this.links.forget(hostId)
     this.seen.delete(hostId)
     this.versions.delete(hostId)
