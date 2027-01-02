@@ -33,7 +33,7 @@ export function waiting(cs: Creature[], away: string[], asks: Asked[] = [], sign
     .concat(signedOut.map((s) => ({ id: '', name: s.name, text: 'Its sign-in has ended. Sign in again, so agents can use it.', key: signKey(s.id), canPutAway: false })))
 }
 
-export type Notice = { kind: 'wrote' | 'needs' | 'asks' | 'done' | 'drew'; /** whose; '' of nobody */ id: string; job?: number; title: string; body: string }
+export type Notice = { kind: 'wrote' | 'needs' | 'asks' | 'done' | 'drew'; /** whose; '' of nobody */ id: string; job?: number; /** the page it opens, where it is no agent's */ to?: string; title: string; body: string }
 /** A notice shows plain letters, so the marks of formatted words go. */
 export const plain = (text: string): string => text.replace(/^\s*```.*$\n?/gm, '').replace(/\*\*|`/g, '').replace(/^\s*(?:#{1,6}|>)\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1').replace(/\n{2,}/g, '\n')
 /** What is new since the last look. The first look tells nothing: what was there before the app is not news. */
@@ -54,7 +54,19 @@ export function news(before: Look, after: Look): Notice[] {
   }),
   // a list that could not be read before has nothing to compare with
   ...(before.asks ? after.asks ?? [] : []).filter((a) => !askedBefore.has(a.id)).map((a): Notice => ({ kind: 'asks', id: a.creature ?? '', title: `${a.name ?? 'Somebody'} asks you`, body: plain(a.text) })),
-  ...(before.done ? after.done ?? [] : []).filter((d) => !doneBefore.has(d.run)).map((d): Notice => ({ kind: 'done', id: d.creature, job: d.job, title: `${d.name} is done`, body: plain(d.text) }))]
+  ...(before.done ? after.done ?? [] : []).filter((d) => !doneBefore.has(d.run)).map((d): Notice => ({ kind: 'done', id: d.creature, job: d.job, title: `${d.name} is done`, body: plain(d.text) })),
+  ...signedOutNews(before.signedOut, after.signedOut)]
+}
+const listed = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '')
+/** Sign-ins that ended since the last look: told once, and as one notice when several ended together. A list that could
+ *  not be read before has nothing to compare with. */
+function signedOutNews(before: SignedOut[] | null | undefined, after: SignedOut[] | null | undefined): Notice[] {
+  if (!before || !after) return []
+  const known = new Set(before.map((s) => s.id)), fresh = after.filter((s) => !known.has(s.id))
+  if (!fresh.length) return []
+  return [fresh.length === 1
+    ? { kind: 'needs', id: '', to: `#/connections/${fresh[0]!.id}`, title: `${fresh[0]!.name} needs you`, body: 'Its sign-in has ended. Sign in again, so agents can use it.' }
+    : { kind: 'needs', id: '', to: '#/connections', title: `${fresh.length} extensions need you`, body: `The sign-ins of ${listed(fresh.map((s) => s.name))} have ended. Sign in again, so agents can use them.` }]
 }
 
 /** The heads on the edge of the screen: those that wrote first, then the awake ones. At most five, six when that is everybody. */

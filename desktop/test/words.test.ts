@@ -97,3 +97,20 @@ test('a sign-in that ended waits for the person until it is mended: it can’t b
   assert.match(w[0]!.text, /sign-in has ended\. Sign in again/)
   assert.deepEqual(waiting([], [], [], []), [])
 })
+
+test('a sign-in that ends is told once, several together as one notice, and never from a list that could not be read', async () => {
+  const { news } = await import('../src/words.ts')
+  const look = (signedOut: { id: string; name: string }[] | null) => ({ status: 'ok' as const, creatures: [], asks: [], done: [], signedOut })
+  const hub = { id: 'c1', name: 'GitHub' }, notion = { id: 'c2', name: 'Notion' }, linear = { id: 'c3', name: 'Linear' }, more = { id: 'c4', name: 'Sentry' }
+  assert.deepEqual(news(look([]), look([hub])), [{ kind: 'needs', id: '', to: '#/connections/c1', title: 'GitHub needs you', body: 'Its sign-in has ended. Sign in again, so agents can use it.' }])
+  // still ended at the next look: nothing again
+  assert.deepEqual(news(look([hub]), look([hub])), [])
+  // several at once are one notice that opens the list
+  const many = news(look([hub]), look([hub, notion, linear]))
+  assert.deepEqual(many.map((n) => [n.to, n.title, n.body]), [['#/connections', '2 extensions need you', 'The sign-ins of Notion and Linear have ended. Sign in again, so agents can use them.']])
+  assert.match(news(look([]), look([hub, notion, linear, more]))[0]!.body, /GitHub, Notion and 2 more/)
+  // what could not be read, before or now, is no news; nor is one that was mended
+  assert.deepEqual([news(look(null), look([hub])), news(look([hub]), look(null)), news(look([hub]), look([]))], [[], [], []])
+  // mended and ended again later: told again
+  assert.equal(news(look([]), look([hub])).length, 1)
+})
