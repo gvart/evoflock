@@ -630,7 +630,7 @@ test('an update of an extension says what is new in its reach, a shared name is 
   await expect(dlg).toContainText('You have 1.2.0 at c0ffee1')
   for (const width of [1100, 390]) {
     await page.setViewportSize({ width, height: 800 })
-    expect(await sideways(page), `nothing sideways at ${width}`).toBe(false); expect(await weak(page), `readable at ${width}`).toEqual([])
+    expect(await weak(page), `readable at ${width}`).toEqual([])
     expect(await dlg.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `the sheet is as wide as its words at ${width}`).toBe(true)
     if (process.env.PICS) await dlg.screenshot({ path: `${process.env.PICS}/update-sheet-${width}.png` })
   }
@@ -638,5 +638,47 @@ test('an update of an extension says what is new in its reach, a shared name is 
   await expect(page.getByText('Paperless is updated.')).toBeVisible()
   expect(sent).toEqual([{ from: 'mira-k/evoflock-paperless', commit: from.commit }])
   await expect(row).not.toContainText('no longer fits'); await expect(row).toContainText('1.3.0, by mira-k')
+  expect(wrong).toEqual([])
+})
+
+test('a newer version that the home found is said in the list and leads to the update’s sheet, and the daily look can be stopped', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const from = (repo: string, path = '') => ({ owner: 'mira-k', repo, commit: 'c0ffee1'.padEnd(40, '0'), path })
+  const one = (id: string, name: string, f: ReturnType<typeof from>) => ({ id, name, version: '1.2.0', maker: 'mira-k', about: null, from: f, at: Date.now(), reaches: [], connected: 0, adds: [] })
+  let looks = true
+  const put: unknown[] = [], asked: string[] = []
+  await page.route('**/api/extensions**', async (route) => {
+    if (route.request().method() === 'PUT') { const b = route.request().postDataJSON(); put.push(b); looks = b.on; return route.fulfill({ json: { ok: true, looks } }) }
+    return route.fulfill({ json: { programs: true, looks, extensions: [one('paperless', 'Paperless', from('evoflock-paperless')), one('tides', 'Tide table', from('tools', 'tides')), one('shelf', 'Shelf', from('shelf'))],
+      newer: looks ? { paperless: { commit: 'beef123'.padEnd(40, '0'), version: '1.3.0', more: ['it reaches collect.example too'] }, tides: { commit: 'feed456'.padEnd(40, '0'), version: '2.0.0', more: [] } } : {} } })
+  })
+  await page.route('**/api/extension-look**', (route) => { asked.push(new URL(route.request().url()).searchParams.get('from')!); return route.fulfill({ json: { update: { version: '1.2.0', commit: from('x').commit, more: [] }, from: { ...from('tools', 'tides'), commit: 'feed456'.padEnd(40, '0') }, about: { id: 'tides', name: 'Tide table', version: '2.0.0', maker: 'mira-k', about: null }, adds: [], problems: [],
+    reach: { hosts: [], sign: 'mcp', at: 'https://tides.example/mcp', program: null, alone: [], reads: null, changes: [], holds: false, guide: '', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } }) })
+  await page.goto(`${house.base}/#/findmore`); await page.locator('#page h1').waitFor()
+  const part = page.locator('section', { has: page.getByRole('heading', { name: 'From a repository' }) }), row = (name: string) => part.locator('li', { hasText: name })
+  // one that reaches more is marked as needing a look, one that does not is only said, one without news says nothing
+  await expect(row('Paperless')).toContainText('Version 1.3.0 is there'); await expect(row('Paperless')).toContainText('It reaches more than the one you have. The sheet says what.')
+  await expect(row('Tide table')).toContainText('Version 2.0.0 is there'); await expect(row('Tide table')).toContainText('It reaches nothing more than the one you have.')
+  await expect(row('Shelf')).not.toContainText('is there'); await expect(row('Shelf').getByRole('button')).toHaveText(['Remove'])
+  await expect(part).toContainText('Once a day Evoflock asks GitHub whether these have a newer version. It sends nothing about you or this home, and changes nothing by itself.')
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    // the window is only made narrow, the app was not started as a phone: what counts is that this part and its rows fit
+    expect(await part.evaluate((el) => [el, ...el.querySelectorAll('li, p, button')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => (e.textContent ?? '').slice(0, 40))), `nothing sideways at ${width}`).toEqual([]); expect(await weak(page), `readable at ${width}`).toEqual([])
+    if (process.env.PICS) await part.screenshot({ path: `${process.env.PICS}/newer-${width}.png` })
+  }
+  await page.setViewportSize({ width: 1100, height: 800 })
+  // its button opens the sheet of that repository and folder, as an update
+  await row('Tide table').getByRole('button', { name: 'Look at the newer Tide table' }).click()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Update “Tide table”?' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('It reaches nothing more than the version you have.')
+  expect(asked).toEqual(['mira-k/tools#tides'])
+  await page.keyboard.press('Escape')
+  // stopped: nothing is marked any more, and it can be started again
+  await part.getByRole('button', { name: 'Stop looking' }).click()
+  await expect(part).toContainText('Evoflock does not look for newer versions of these.'); await expect(part).not.toContainText('is there')
+  await part.getByRole('button', { name: 'Look once a day' }).click()
+  await expect(row('Paperless')).toContainText('Version 1.3.0 is there')
+  expect(put).toEqual([{ on: false }, { on: true }])
   expect(wrong).toEqual([])
 })

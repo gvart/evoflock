@@ -4,6 +4,7 @@ import { baseOf } from './look-rules.ts'
 import type { ConnectionCommand, FarPlace } from './connections.ts'
 import type { Result } from './helper.ts'
 import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pictureAt, type Loose } from './extension-picture.ts'
 import { builtIn } from './extension-reads.ts'
@@ -52,6 +53,45 @@ export const bringsPicture = (req: IncomingMessage, path: string) => req.method 
  *  picture for a kind is sent to POST /api/connection-pictures, which gives its name for `icon`. */
 export function connectionPages({ ask, json, readBody, withName, log, pictures, now, portHere, hereAt, far, farCreatures, looks }: Needs) {
   const base = () => baseOf(looks!.tokens())
+  // ---- newer versions of extensions from repositories. Once a day, and only when somebody looks at the extensions, the home
+  // asks GitHub for the file of each one that is installed: the same two questions as "Look at it", with nothing of the home
+  // or the person in them. It fetches no program and changes nothing: it only says that there is a newer one. A repository
+  // that can't be reached is passed over in silence. The person can switch the looking off.
+  type Newer = { commit: string; version: string; more: string[] }
+  type News = { off?: true; at: number; newer: Record<string, Newer> }
+  const newsAt = looks ? join(looks.dir, 'extension-news.json') : null
+  let news: News | null = null, looking: Promise<void> | null = null
+  const readNews = (): News => {
+    if (news) return news
+    try { const v = JSON.parse(readFileSync(newsAt!, 'utf8')) as News; news = { ...(v.off === true ? { off: true as const } : {}), at: Number(v.at) || 0, newer: v.newer && typeof v.newer === 'object' ? v.newer : {} } } catch { news = { at: 0, newer: {} } }
+    return news
+  }
+  const keepNews = (n: News) => { news = n; if (newsAt) try { writeFileSync(newsAt, JSON.stringify(n), { mode: 0o600 }) } catch { /* it is asked again tomorrow */ } }
+  async function lookForNewer(): Promise<void> {
+    const r = await ask({ do: 'connection-extensions' }), here = (r.ok ? r.connect?.extensions ?? [] : []).filter((e) => e.from), newer: Record<string, Newer> = {}, was = readNews().newer
+    for (const e of here) {
+      const f = e.from!
+      try {
+        const l = await lookAt(`${f.owner}/${f.repo}${f.path ? `#${f.path}` : ''}`, { ask: askGitHub })
+        if (l.from.commit === f.commit || !l.extension || l.extension.id !== e.id) continue
+        const fit = (await ask({ do: 'connection-extension-fit', from: l.from, file: JSON.stringify(l.extension) })).connect?.fit
+        if (fit?.update && !fit.no) newer[e.id] = { commit: l.from.commit, version: l.extension.version, more: fit.update.more.slice(0, 8) }
+      } catch (err) {
+        // not reachable, gone or private: nothing is said, and what was known of it stands
+        if (was[e.id] && was[e.id]!.commit !== f.commit) newer[e.id] = was[e.id]!
+        // GitHub answers no more questions for now: the rest waits for tomorrow
+        if ((err as { status?: number }).status === 429) { for (const x of here) if (!(x.id in newer) && was[x.id] && was[x.id]!.commit !== x.from!.commit) newer[x.id] = was[x.id]!; break }
+      }
+    }
+    const n = readNews(); if (!n.off) keepNews({ at: n.at, newer })
+  }
+  /** What is known of newer versions, by extension. Starts the day's looking when it is due, and does not wait for it. */
+  const newerNow = (): { looks: boolean; newer: Record<string, Newer> } => {
+    const n = readNews()
+    if (n.off) return { looks: false, newer: {} }
+    if (!looking && now() - n.at >= 86_400_000) { keepNews({ ...n, at: now() }); looking = lookForNewer().catch(() => {}).finally(() => { looking = null }) }
+    return { looks: true, newer: n.newer }
+  }
   /** The command an address and its body mean; null when there is none. */
   function commandOf(method: string, path: string, body: Record<string, unknown>): ConnectionCommand | null {
     if (method === 'POST' && path === '/api/connections') return { do: 'connection-add', set: body }
@@ -145,7 +185,19 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
     // GET /api/extensions: all of this home. POST { from, commit }: take in the one that was looked at, at that very commit. DELETE /api/extensions/<id>: one from a repository goes
     if (path === '/api/extensions' || path.startsWith('/api/extensions/')) {
       const id = path.slice('/api/extensions/'.length)
-      if (path === '/api/extensions' && req.method === 'GET') { const r = await ask({ do: 'connection-extensions' }); json(res, r.ok ? 200 : 502, r.ok ? { extensions: r.connect?.extensions ?? [], programs: r.connect?.programs === true, ...(r.connect?.untried ? { untried: true } : {}) } : { ok: false, error: r.error }); return true }
+      if (path === '/api/extensions' && req.method === 'GET') {
+        const r = await ask({ do: 'connection-extensions' }), list = r.connect?.extensions ?? [], n = r.ok && list.some((e) => e.from) ? newerNow() : { looks: !readNews().off, newer: {} }
+        // only of those that are here, and not of the very commit that is here by now
+        const newer = Object.fromEntries(Object.entries(n.newer).filter(([k, v]) => list.some((e) => e.id === k && e.from && e.from.commit !== v.commit)))
+        json(res, r.ok ? 200 : 502, r.ok ? { extensions: list, programs: r.connect?.programs === true, ...(r.connect?.untried ? { untried: true } : {}), looks: n.looks, newer } : { ok: false, error: r.error }); return true
+      }
+      // PUT /api/extensions/news { on }: whether the home looks once a day for newer versions. Off: nothing is asked, and what was known is forgotten
+      if (path === '/api/extensions/news' && req.method === 'PUT') {
+        const on = ((await readBody(req).catch(() => null)) as { on?: unknown } | null)?.on
+        if (typeof on !== 'boolean') { json(res, 400, { ok: false, error: 'on: true or false' }); return true }
+        keepNews(on ? { at: 0, newer: {} } : { off: true, at: 0, newer: {} }); log({ do: 'extension-news', on })
+        json(res, 200, { ok: true, looks: on }); return true
+      }
       if (path === '/api/extensions' && req.method === 'POST') {
         const b = await readBody(req).catch(() => null) as Record<string, unknown> | null
         try {

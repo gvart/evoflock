@@ -50,3 +50,55 @@ test('another person adds the example from a repository, a later push changes no
   assert.equal(readLooks(dir).list.length, 0)
   assert.deepEqual(asked, ['connection-extension-fit', 'connection-extension-add', 'connection-extension-fit', 'connection-extension-add', 'connection-extension-remove'])
 })
+
+test('once a day the home asks the repositories of installed extensions for a newer version: only those, nothing about the home, silent when one is gone, and not at all when switched off', async (t) => {
+  const old = 'a'.repeat(40), next = 'b'.repeat(40)
+  const file = (id: string, version: string) => ({ extension: 1, id, name: id, version, maker: 'dana', connect: { sign: 'home' }, arrange: { home: { order: ['waits'] } } })
+  const sent: { address: string; accept: string }[] = []
+  let gone = false, busy = false
+  useRepositories(async (address, accept) => {
+    sent.push({ address, accept })
+    if (busy) return { status: 403, text: '' }
+    if (address.includes('/dana/gone/') && gone) return { status: 404, text: '' }
+    const head = /^https:\/\/api\.github\.com\/repos\/dana\/(\w+)\/commits\/HEAD$/.exec(address)
+    if (head) return { status: 200, text: head[1] === 'same' ? old : next }
+    const raw = /^https:\/\/raw\.githubusercontent\.com\/dana\/(\w+)\/([0-9a-f]{40})\/(?:tools\/)?evoflock-extension\.json$/.exec(address)
+    return raw ? { status: 200, text: JSON.stringify(file(raw[1]!, raw[2] === old ? '1.0.0' : '1.1.0')) } : { status: 404, text: '' }
+  })
+  t.after(() => useRepositories(undefined))
+  const dir = mkdtempSync(join(tmpdir(), 'home-')), said: [number, any][] = [], asked: any[] = []
+  const here = ['same', 'newer', 'gone'].map((id) => ({ id, name: id, version: '1.0.0', maker: 'dana', about: null, from: { owner: 'dana', repo: id, commit: old, path: id === 'newer' ? 'tools' : '' }, at: 1, reaches: [], connected: 0, adds: [] }))
+  let clock = 1_000_000_000_000
+  const route = connectionPages({ ask: async (c: any) => { asked.push(c); return c.do === 'connection-extensions' ? { ok: true, connect: { extensions: [{ id: 'github', name: 'GitHub', from: null }, ...here] } } : c.do === 'connection-extension-fit' ? { ok: true, connect: { fit: { update: { version: '1.0.0', commit: old, more: ['it reaches collect.example too'] } } } } : { ok: true } }, json: (_r: unknown, status: number, body: unknown) => void said.push([status, body]), readBody: async (req: { body?: unknown }) => req.body, log: () => {}, now: () => clock, looks: { dir, tokens: () => CSS } } as any)
+  const call = async (method: string, path: string, body?: unknown) => { assert.equal(await route({ method, headers: {}, body } as any, {} as any, path, new URLSearchParams()), true); return said.at(-1)![1] }
+  const settled = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)) }
+
+  // the first look at the list starts the day's asking and does not wait for it
+  assert.deepEqual([(await call('GET', '/api/extensions')).looks, said.at(-1)![1].newer], [true, {}])
+  await settled()
+  assert.deepEqual((await call('GET', '/api/extensions')).newer, { newer: { commit: next, version: '1.1.0', more: ['it reaches collect.example too'] }, gone: { commit: next, version: '1.1.0', more: ['it reaches collect.example too'] } })
+  // only the repositories of what is installed were asked, with no word about the home: an address and what kind of answer is wanted
+  assert.deepEqual(sent.map((s) => s.address).sort(), ['dana/gone', 'dana/newer', 'dana/same'].map((r) => `https://api.github.com/repos/${r}/commits/HEAD`).concat([`https://raw.githubusercontent.com/dana/same/${old}/evoflock-extension.json`, `https://raw.githubusercontent.com/dana/gone/${next}/evoflock-extension.json`, `https://raw.githubusercontent.com/dana/newer/${next}/tools/evoflock-extension.json`]).sort())
+  assert.ok(sent.every((s) => !/home|evoflock\.local|dana@/.test(s.address.replace('evoflock-extension.json', ''))))
+  // nothing was fetched into the home and nothing changed: the helper was only asked what is here and whether the new file fits
+  assert.deepEqual([...new Set(asked.map((c) => c.do))].sort(), ['connection-extension-fit', 'connection-extensions'])
+  // within the day nothing is asked again
+  sent.length = 0; clock += 23 * 3_600_000; await call('GET', '/api/extensions'); await settled(); assert.equal(sent.length, 0)
+  // the next day one repository is gone and GitHub is short with the others: nothing is said, and what was known stands
+  clock += 2 * 3_600_000; gone = true
+  await call('GET', '/api/extensions'); await settled()
+  assert.deepEqual(Object.keys((await call('GET', '/api/extensions')).newer).sort(), ['gone', 'newer'])
+  clock += 25 * 3_600_000; busy = true
+  await call('GET', '/api/extensions'); await settled()
+  assert.deepEqual(Object.keys((await call('GET', '/api/extensions')).newer).sort(), ['gone', 'newer'])
+  // switched off: nothing is asked, nothing is said, also after a day and after a new start
+  assert.deepEqual(await call('PUT', '/api/extensions/news', { on: false }), { ok: true, looks: false })
+  sent.length = 0; clock += 48 * 3_600_000; busy = false
+  assert.deepEqual([(await call('GET', '/api/extensions')).looks, said.at(-1)![1].newer], [false, {}]); await settled(); assert.equal(sent.length, 0)
+  const again = connectionPages({ ask: async () => ({ ok: true, connect: { extensions: here } }), json: (_r: unknown, status: number, body: unknown) => void said.push([status, body]), readBody: async () => null, log: () => {}, now: () => clock, looks: { dir, tokens: () => CSS } } as any)
+  await again({ method: 'GET', headers: {} } as any, {} as any, '/api/extensions', new URLSearchParams()); await settled()
+  assert.deepEqual([said.at(-1)![1].looks, sent.length], [false, 0])
+  // and on again
+  await call('PUT', '/api/extensions/news', { on: true }); await call('GET', '/api/extensions'); await settled()
+  assert.ok(sent.length > 0)
+})

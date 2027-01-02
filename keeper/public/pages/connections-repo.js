@@ -1,7 +1,8 @@
 // Extensions from somebody's repository at GitHub: looked at first, with all it reaches on one sheet, then taken in at
 // that very commit (docs/extensions.md, "From a repository"). Those of the app need none of this.
-import { del, get, post } from '../lib/api.js'
+import { del, get, post, put } from '../lib/api.js'
 import { ask, dialog, did, icon, say } from '../lib/ui.js'
+import { chip } from '../lib/parts.js'
 import { html } from '../lib/view.js'
 import { sentence } from './connections-forms.js'
 
@@ -37,6 +38,10 @@ async function look(cx) {
     if (await did(() => post('/extensions', { from, commit: l.from.commit }), l.update ? `${l.about.name} is updated.` : l.app?.says.length ? `${l.about.name} is added. Try what it changes under “Your app”.` : `${l.about.name} is added.`)) { cx.set({ repo: '' }); await cx.reload() }
   } catch (err) { cx.set({ looking: false }); if (err.status !== 401) say(sentence(err.message), { bad: true }) }
 }
+/** The sheet of the same repository as it is now: for a newer version of one that is here. */
+const lookAgain = (cx, e) => { cx.set({ repo: `${e.from.owner}/${e.from.repo}${e.from.path ? `#${e.from.path}` : ''}` }); void look(cx) }
+/** Whether the home looks once a day for newer versions of those that are here. */
+async function looking(cx, on) { if (await did(() => put('/extensions/news', { on }), on ? 'Evoflock looks for newer versions once a day.' : 'Evoflock no longer looks for newer versions.')) await cx.reload() }
 async function remove(cx, e) {
   if (!(await ask({ title: `Remove ${e.name}?`, text: `What it showed leaves the app, and what it remembered is erased. ${e.connected ? 'What you connected stays.' : ''}`, yes: 'Remove it', no: 'Keep it', red: true }))) return
   if (await did(() => del(`/extensions/${e.id}`), `${e.name} is removed.`)) await cx.reload()
@@ -44,8 +49,9 @@ async function remove(cx, e) {
 
 /** The part of the page for extensions from repositories: a field for the place, and those that were taken in. */
 export function fromRepository(cx) {
-  const mine = (cx.data.extensions ?? []).filter((e) => e.from), s = cx.state
+  const mine = (cx.data.extensions ?? []).filter((e) => e.from), s = cx.state, newer = cx.data.newer ?? {}
   return html`<section class="bx cnrb" key="repo"><h2 class="h2">From a repository</h2><p class="sm">Anybody can write an extension and keep it at GitHub. You see what it reaches before you add it.</p>
 <form class="cnrf" novalidate onsubmit=${(e) => { e.preventDefault(); void look(cx) }}><label class="vh" for="cnrp">Repository at GitHub</label><input id="cnrp" class="fd" type="text" autocomplete="off" spellcheck="false" placeholder="owner/name, or its address at GitHub" value=${s.repo ?? ''} oninput=${(_e, el) => cx.set({ repo: el.value })}><button type="submit" class="btn" ?disabled=${!(s.repo ?? '').trim() || !!s.looking}>${s.looking ? 'Looking…' : 'Look at it'}</button></form>
-${mine.length ? html`<ul class="cnrl">${mine.map((e) => e.broken ? html`<li key=${e.id} class="cnrg"><span><b>${e.name}</b> <span class="sm">${[e.version, e.maker && `by ${e.maker}`].filter(Boolean).join(', ')}</span><span class="sm">It no longer fits this version of Evoflock, so it shows nothing. ${sentence(e.broken)}</span><span class="sm el">${short(e.from)} at <code class="k-mono">${e.from.commit.slice(0, 7)}</code></span></span><button type="button" class="btn" aria-label=${`Look for a newer ${e.name}`} onclick=${() => { cx.set({ repo: `${e.from.owner}/${e.from.repo}${e.from.path ? `/${e.from.path}` : ''}` }); void look(cx) }}>Look for a newer one</button><button type="button" class="btn" aria-label=${`Remove ${e.name}`} onclick=${() => remove(cx, e)}>Remove</button></li>` : html`<li key=${e.id}><span><b>${e.name}</b> <span class="sm">${e.version}, by ${e.maker}</span><span class="sm el">${short(e.from)} at <code class="k-mono">${e.from.commit.slice(0, 7)}</code>, ${e.home ? html`changes the app itself: <a href="#/changes">try or switch it under Your app</a>` : e.connected ? `works with ${e.connected === 1 ? 'one you connected' : `${e.connected} you connected`}` : 'nothing connected for it yet'}</span></span><button type="button" class="btn" aria-label=${`Remove ${e.name}`} onclick=${() => remove(cx, e)}>Remove</button></li>`)}</ul>` : ''}</section>`
+${mine.length ? html`<ul class="cnrl">${mine.map((e) => e.broken ? html`<li key=${e.id} class="cnrg"><span><b>${e.name}</b> <span class="sm">${[e.version, e.maker && `by ${e.maker}`].filter(Boolean).join(', ')}</span><span class="sm">It no longer fits this version of Evoflock, so it shows nothing. ${sentence(e.broken)}</span><span class="sm el">${short(e.from)} at <code class="k-mono">${e.from.commit.slice(0, 7)}</code></span></span><button type="button" class="btn" aria-label=${`Look for a newer ${e.name}`} onclick=${() => lookAgain(cx, e)}>Look for a newer one</button><button type="button" class="btn" aria-label=${`Remove ${e.name}`} onclick=${() => remove(cx, e)}>Remove</button></li>` : html`<li key=${e.id}><span><b>${e.name}</b> <span class="sm">${e.version}, by ${e.maker}</span>${newer[e.id] ? html`<span class="cnnw">${chip(`Version ${newer[e.id].version} is there`, newer[e.id].more.length ? 'need' : 'on')}<span class="sm">${newer[e.id].more.length ? 'It reaches more than the one you have. The sheet says what.' : 'It reaches nothing more than the one you have.'}</span></span>` : ''}<span class="sm el">${short(e.from)} at <code class="k-mono">${e.from.commit.slice(0, 7)}</code>, ${e.home ? html`changes the app itself: <a href="#/changes">try or switch it under Your app</a>` : e.connected ? `works with ${e.connected === 1 ? 'one you connected' : `${e.connected} you connected`}` : 'nothing connected for it yet'}</span></span>${newer[e.id] ? html`<button type="button" class="btn" aria-label=${`Look at the newer ${e.name}`} onclick=${() => lookAgain(cx, e)}>Look at it</button>` : ''}<button type="button" class="btn" aria-label=${`Remove ${e.name}`} onclick=${() => remove(cx, e)}>Remove</button></li>`)}</ul>
+<p class="cnlk"><span class="sm">${cx.data.looks === false ? 'Evoflock does not look for newer versions of these.' : 'Once a day Evoflock asks GitHub whether these have a newer version. It sends nothing about you or this home, and changes nothing by itself.'}</span><button type="button" class="btn tx" onclick=${() => looking(cx, cx.data.looks === false)}>${cx.data.looks === false ? 'Look once a day' : 'Stop looking'}</button></p>` : ''}</section>`
 }
