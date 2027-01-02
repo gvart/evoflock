@@ -40,6 +40,9 @@ test("it writes the sound and the times as timeline_file takes them, and says wh
   assert.deepEqual(x.spoken, [[x.home, { text: "Hello there.", out: path.join(x.home, "say/a.wav"), pace: 1.1 }]]);
   const y = await tool(t, ready({ id: "thorsten", name: "Thorsten", language: "German", speaker: 4 })), e = await y.use({ voice: "thorsten" });
   assert.match(e.text, /Thorsten speaks German, so a text in another language sounds wrong/); assert.equal(y.spoken[0][1].speaker, 4);
+  const say_as = [{ word: "GrapesJS", as: "grapes jay ess" }];
+  await y.use({ say_as }); assert.deepEqual(y.spoken[1][1].say_as, say_as);
+  assert.ok((await y.use({ say_as: [{ word: "two words", as: "x" }] })).bad, "one word at a time");
 });
 
 test("a voice that can't speak says why in one line", async () => {
