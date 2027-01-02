@@ -10,7 +10,7 @@ import { get } from '../lib/api.js'
 import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, loadChat, loadCommands, loadWords, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
-import { aloud, answering, choices, didCard, firstSeen, freshFrom, fromFirst, goesOn, newLine, others, quote } from '../lib/chat-parts.js'
+import { aloud, answering, choices, didCard, firstSeen, freshFrom, fromFirst, goesOn, newLine, others, quote, votes } from '../lib/chat-parts.js'
 import { reportCard } from '../lib/work-card.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
@@ -176,7 +176,7 @@ const alone = (m) => (m.only ? html` <b class="tol">only to ${m.creature === nul
 const star = () => html`<span role="img" aria-label="Kept" class="tkp">${icon('star', 16, 2)}</span>`
 /** A button of a card that gives work: its words go into the box of that chat, for the person to read, change and send. Nothing starts by the press alone. */
 const giveJob = (cx, m, text) => { const d = draftOf(m.room); d.text = d.text?.trim() ? `${d.text.trimEnd()}\n${text}` : text; cx.draw(); box(cx) }
-const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign, job: (words) => giveJob(cx, m, words) })}${ticketCards(m.text)}` : ''}${choices(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
+const spoken = (cx, m) => html`${quote(m, (id) => void jump(cx, id))}${m.gone ? html`<p class="tbg"><i>taken back</i></p>` : html`${aloud(m) ? media(m.files) : ''}${m.did?.report ? reportCard(m) : m.text ? html`<div class=${`tbg${m.creature === null ? '' : ' sf'}`}>${rich(m.text)}</div>${linkCards(m.text, () => cx.draw(), { sign, job: (words) => giveJob(cx, m, words) })}${ticketCards(m.text)}` : ''}${choices(m)}${votes(m)}${aloud(m) || isWork(m) ? '' : media(others(m))}`}`
 /** A question with controls the agent built for it (lib/panel.js), in place of its card: the page runs closed in, and what the
  *  person chose there is sent as their answer from the app's own row. */
 const panelOf = (cx, it, m, open_) => panel(m, {

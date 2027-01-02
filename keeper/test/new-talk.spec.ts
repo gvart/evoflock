@@ -126,6 +126,8 @@ test('a question lets everyone stand somewhere, and you may move', async ({ page
   v.stand(2, messages.at(-1)!.id, 'The boiler')
   const fan = page.getByRole('button', { name: /The fan/ }), boiler = page.getByRole('button', { name: /The boiler/ })
   await expect(boiler).toContainText('Moss')
+  // under the question itself, not beside the chat
+  await expect(front(page).getByRole('group', { name: 'The answers' })).toContainText(/1 of \d answered/)
   await fan.click()
   await expect(fan).toHaveAttribute('aria-pressed', 'true')
   await boiler.click()
