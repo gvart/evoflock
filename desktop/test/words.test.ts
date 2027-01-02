@@ -86,3 +86,14 @@ test('a question, a finished job and a new picture are told once, and a question
 test('a notice shows formatted words as plain letters', () => {
   assert.equal(plain('**Done:** see [the film](https://example.com/f).\n\n# End\n`x`'), 'Done: see the film.\nEnd\nx')
 })
+
+test('a sign-in that ended waits for the person until it is mended: it can’t be put away, and only what the home calls ended counts', async () => {
+  const { signedOutFrom } = await import('../src/observatory.ts'), { signKey } = await import('../src/words.ts')
+  const out = signedOutFrom({ connections: [{ id: 'c1', name: 'GitHub', silent: 'ended' }, { id: 'c2', name: 'Notion' }, { id: 'c3', name: 'Linear', silent: 'refused' }, { id: '../x', name: 'Odd', silent: 'ended' }, { id: 'c4', silent: 'ended' }] })
+  assert.deepEqual(out, [{ id: 'c1', name: 'GitHub' }, { id: 'c4', name: 'An extension' }])
+  assert.deepEqual([signedOutFrom({}), signedOutFrom({ connections: 'x' })], [[], []])
+  const w = waiting([], [signKey('c1')], [], out)
+  assert.deepEqual(w.map((x) => [x.name, x.key, x.canPutAway]), [['GitHub', 'sign c1', false], ['An extension', 'sign c4', false]])
+  assert.match(w[0]!.text, /sign-in has ended\. Sign in again/)
+  assert.deepEqual(waiting([], [], [], []), [])
+})
