@@ -1,10 +1,10 @@
 // What Talk and Boards share, and the boxes that open over Talk: a room, finding something, passing it on.
 import { get, patch, post, del } from '../lib/api.js'
-import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
+import { asText, chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { foundIn, lastSaid, oneLine } from '../lib/chat-parts.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
-import { bare } from '../lib/rich.js'
+import { flat } from '../lib/rich.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
@@ -82,7 +82,7 @@ const plainly = (t) => t.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu
 export async function passOn(m) {
   const to = openRooms().filter((r) => r.id !== m.room && (r.kind === 'room' || byId(r.creature)?.alive))
   const S = { q: '' }, many = to.length > 8
-  const r = await dialog({ label: 'Pass it on', view: (close, draw) => { const q = plainly(S.q), some = to.filter((r) => plainly(roomName(r)).includes(q)); return html`<h2 class="dlh">Pass it on</h2><p class=${`dlt tqu${m.creature === null ? '' : ' sf'}`}>${bare(m.text) || m.files.map((f) => f.name).join(', ')}</p>${to.length ? html`${many ? html`<label class="vh" for="psq">Find a chat</label><input id="psq" class="fd" type="search" placeholder="Find a chat" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (q && some.length) close(some[0]) } }}>` : ''}<ul class="tps">${!some.length ? html`<li class="sm">No chat is called that.</li>` : some.map((r) => html`<li key=${r.id}><button type="button" class="mi" onclick=${() => close(r)}>${faces(r, 28)}<span class="el">${roomName(r)}</span></button></li>`)}</ul><p class="sm">A name that they don’t know there becomes “someone”.</p>` : html`<p class="dlt">There is no other room yet.</p>`}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` } })
+  const r = await dialog({ label: 'Pass it on', view: (close, draw) => { const q = plainly(S.q), some = to.filter((r) => plainly(roomName(r)).includes(q)); return html`<h2 class="dlh">Pass it on</h2><p class=${`dlt tqu${m.creature === null ? '' : ' sf'}`}>${flat(m.text) || m.files.map((f) => f.name).join(', ')}</p>${to.length ? html`${many ? html`<label class="vh" for="psq">Find a chat</label><input id="psq" class="fd" type="search" placeholder="Find a chat" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (q && some.length) close(some[0]) } }}>` : ''}<ul class="tps">${!some.length ? html`<li class="sm">No chat is called that.</li>` : some.map((r) => html`<li key=${r.id}><button type="button" class="mi" onclick=${() => close(r)}>${faces(r, 28)}<span class="el">${roomName(r)}</span></button></li>`)}</ul><p class="sm">A name that they don’t know there becomes “someone”.</p>` : html`<p class="dlt">There is no other room yet.</p>`}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` } })
   if (r) await did(() => words.pass(m.room, m.id, r.id).then(() => loadChat()), `${roomName(r)} has it now.`)
 }
 export const faces = (r, w) => (r.kind === 'one' ? creature(byId(r.creature) ?? { id: r.creature }, w) : html`<span class="fcs">${r.members.slice(0, 3).map((m) => creature(byId(m.creature) ?? { id: m.creature }, w))}</span>`)
@@ -104,11 +104,16 @@ export function findDialog(here = null) {
       } catch (err) { if (turn !== n) return; S.wrong = err.message; if (!older) S.hits = [] }
       S.busy = false; draw()
     }
+    const save = async () => {
+      S.busy = true; S.wrong = ''; draw()
+      try { const t = await asText(here), { keep } = await import('./jobs-parts.js'); keep(roomName(here), t) } catch (err) { S.wrong = err.message }
+      S.busy = false; draw()
+    }
     const all_ = (on) => { S.here = on; draw(); void look() }
     const where = (m) => { const r = chat.rooms.find((x) => x.id === m.room); return `${m.creature === null ? 'You' : m.name ?? 'Someone'}${!r ? '' : r.kind === 'room' ? ` in ${roomName(r)}` : m.creature === null ? `, to ${roomName(r)}` : ', to you'}, ${when(m.at)}` }
     return html`<div class="tfi"><div class="tfq">${icon('find', 22)}<label class="vh" for="fq">Find something somebody said</label><input id="fq" type="search" placeholder="Who said what?" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; clearTimeout(timer); timer = setTimeout(() => void look(), 180); draw() }}><button type="button" class="rnd" aria-label="Close" onclick=${() => close()}>${icon('close')}</button></div>
 <div class="tg" role="group" aria-label="Only">${here ? html`<button type="button" class="ch" aria-pressed=${String(S.here)} onclick=${() => all_(!S.here)}>${here.kind === 'one' ? `With ${roomName(here)}` : 'In this chat'}</button>` : ''}${KINDS.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(S.kind === k)} onclick=${() => { S.kind = S.kind === k ? '' : k; draw(); void look() }}>${t}</button>`)}</div>
-<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
+<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? here && S.here && here.last ? html`<p>Or keep a copy of all that was said here.</p><button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void save()}>${S.busy ? 'Reading it …' : 'Save this chat as text'}</button>` : '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
   } })
 }
 export const closedRoom = (m) => { const r = chat.rooms.find((x) => x.id === m.room); if (r?.closed) { say('That room is closed.'); return true } return false }

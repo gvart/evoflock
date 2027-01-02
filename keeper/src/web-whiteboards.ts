@@ -102,7 +102,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
       }
       const o = /^\/own\/(\d{1,9})$/.exec(at)
       if (o && method === 'GET') return done({ whiteboard: own(int(o[1])) })
-      const m = /^\/(\d{1,12})(?:\/(seen|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back|live|state))?)?)?$/.exec(at)
+      const m = /^\/(\d{1,12})(?:\/(seen|copy|pointer|items|comments|ask|states|threads)(?:\/(\d{1,12})(?:\/(drafts|answer|back|live|state))?)?)?$/.exec(at)
       if (!m) throw new No('not found', 404)
       const id = int(m[1]), part = m[2], n = m[3] === undefined ? undefined : int(m[3]), last = m[4], what = `${method} ${part ?? ''}${n === undefined ? '' : '/n'}${last ? `/${last}` : ''}`
       switch (what) {
@@ -140,6 +140,16 @@ export function whiteboardRoutes(c: WhiteboardContext) {
           }
           if (set.length || room !== undefined || roomLevel !== undefined) v = w.list(null, { closed: true }).find((x) => x.id === id)!
           c.log({ do: 'whiteboard-change', whiteboard: id, ...(b.closed === undefined ? {} : { closed: b.closed }), ...(ids(b.add).length ? { add: ids(b.add), ...(level === undefined ? {} : { level }) } : {}), ...(ids(b.remove).length ? { remove: ids(b.remove) } : {}), ...(set.length ? { levels: Object.fromEntries(set) } : {}) })
+          return done({ whiteboard: await withLevels(v) })
+        }
+        case 'POST copy': {
+          const v = w.copy(id)
+          // the pictures are kept for the copy too, also when the first one is deleted
+          for (const i of w.get(v.id, null)!.items) if (i.kind === 'picture') try { c.chat().hold(c.chat().filesBy([i.data.file], null), `whiteboard:${i.id}`) } catch { /* its file is gone already, as on the first */ }
+          // what each may do on it is as on the first
+          const levels = (await withLevels(w.list(null, { closed: true }).find((x) => x.id === id)!)).members
+          for (const m of v.members) { const l = levels.find((x) => x.creature === m.creature)?.level; if (c.ask && isWbLevel(l)) await setLevel(m.creature, v.id, l) }
+          c.log({ do: 'whiteboard-copy', whiteboard: v.id, from: id })
           return done({ whiteboard: await withLevels(v) })
         }
         case 'DELETE ': {

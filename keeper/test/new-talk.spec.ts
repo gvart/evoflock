@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { voices } from './fixtures/voices.ts'
@@ -988,6 +989,18 @@ test('Find shows the line where it was said, with the word marked, beside the fa
   await expect(row.locator('mark').first()).toHaveText('yellow')
   const [face, words] = await Promise.all([row.locator('button > :first-child').boundingBox(), row.locator('.el').boundingBox()])
   expect(words!.x).toBeGreaterThanOrEqual(face!.x + face!.width)
+})
+
+test('a chat is saved as a text, from its first words to its last', async ({ page }) => {
+  await enter(page)
+  await room(page, [...Array.from({ length: 205 }, (_, i) => `Line ${i + 1}`), '**The end**'])
+  await page.getByRole('button', { name: 'Find', exact: true }).last().click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog', { name: 'Find' }).getByRole('button', { name: 'Save this chat as text' }).click()])
+  const text = await readFile(await file.path(), 'utf8')
+  expect(file.suggestedFilename()).toMatch(/\.md$/)
+  expect(text).toMatch(/^# .+\n\n## \d{4}-\d\d-\d\d\n\n\*\*You\*\*, \d\d:\d\d\n\nLine 1\n/)
+  expect(text.match(/^Line \d+$/gm)).toHaveLength(205)
+  expect(text.trimEnd().endsWith('**The end**')).toBe(true)
 })
 
 test('Find looks in the chat that is open first, and in every one when asked', async ({ page }) => {

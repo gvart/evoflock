@@ -1,7 +1,7 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
 import { shownTime } from './ical.ts'
-import { answerOf, clockOf, forgotten, laterTime, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, clockOf, forgotten, fromThen, laterTime, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool, WENT_LATE } from './tool-kit.ts'
 
 /** Instagram and TikTok through Buffer, a service for posting: both let only programs they have checked post for everyone to
  *  see, and Buffer is one of them. The person signs in to the accounts there; here is only the key of Buffer. */
@@ -172,10 +172,10 @@ export const BUFFERED: Tool[] = [
       made_with_ai: { type: 'boolean', description: 'true when a voice, a face or a scene in it looks real but was made or changed by AI: both services want to be told, and show it' } }, needs: ['account', 'made_with_ai'],
     async shows(a, at, files) {
       const x = await accountOf(a, at), { type } = check(a, x, files), when = laterTime(a.publish_at, at)
-      return { account: [...line('Account', `${x.name} on ${SERVICES[x.service]}`), ...line('Seen by', when === null ? 'Everyone' : `Everyone from ${clockOf(when, at)}`), ...(x.service === 'instagram' ? line('As', type === 'carousel' ? 'post with several pictures' : type) : [])], as: null, publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? `Yes, and ${SERVICES[x.service]} is told` : 'No') }
+      return { account: [...line('Account', `${x.name} on ${SERVICES[x.service]}`), ...line('Seen by', when === null ? 'Everyone' : fromThen(when, at)), ...(x.service === 'instagram' ? line('As', type === 'carousel' ? 'post with several pictures' : type) : [])], as: null, publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? `Yes, and ${SERVICES[x.service]} is told` : 'No') }
     },
     async run(a, at, files) {
-      const x = await accountOf(a, at), { film, type } = check(a, x, files), when = laterTime(a.publish_at, at), sent: { id: string; ready: boolean }[] = []
+      const x = await accountOf(a, at), { film, type } = check(a, x, files), when = laterTime(a.publish_at, at, true), late = when === null && a.publish_at !== undefined, sent: { id: string; ready: boolean }[] = []
       forgotten(at, 'recent')
       for (const f of files) sent.push(await upload(at, x.organization, f))
       const input = { channelId: x.id, text: a.text ?? '', schedulingType: 'automatic', ...(when === null ? { mode: 'shareNow' } : { mode: 'customScheduled', dueAt: new Date(when).toISOString() }), needsApproval: false, aiAssisted: a.made_with_ai, assets: sent.map(({ id }) => (film ? { video: { id } } : { image: { id } })),
@@ -196,7 +196,7 @@ export const BUFFERED: Tool[] = [
       for (let i = 0; i < 5 && !(p && ['sent', 'error'].includes(String(p.status))); i++) { await new Promise((go) => setTimeout(go, BUFFER.pause)); try { p = (await posts(at, x.organization, x.id, 10)).find((y) => y.id === id) ?? p } catch { break } }
       const on = `${x.name} on ${SERVICES[x.service]}`
       if (p?.status === 'error') return { ...answerOf({ id, state: 'error', error: plain(p.error?.message) || 'no reason was given' }), failed: true, say: `${on} did not take it: ${plain(p.error?.message) || 'no reason was given'}` }
-      return { ...answerOf({ ...(p ? viewOf(p, x) : { id, state: 'sending' }), ...(p?.status === 'sent' ? {} : { note: 'It is on its way. find_posts shows when it is there.' }) }), say: p?.externalLink ? String(p.externalLink) : `on its way to ${on}` }
+      return { ...answerOf({ ...(p ? viewOf(p, x) : { id, state: 'sending' }), ...(p?.status === 'sent' && !late ? {} : { note: [...(late ? [WENT_LATE] : []), ...(p?.status === 'sent' ? [] : ['It is on its way. find_posts shows when it is there.'])].join(' ') }) }), say: p?.externalLink ? String(p.externalLink) : `on its way to ${on}` }
     } },
 ]
 export const bufferPlace = () => 'Instagram and TikTok, by buffer.com'

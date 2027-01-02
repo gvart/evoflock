@@ -172,6 +172,16 @@ test('on a phone there are lists of projects and agents, and each opens with its
   expect(wrong).toEqual([])
 })
 
+test('a project that one agent does alone stands on Projects too, with who does it', async ({ page }) => {
+  await page.route('**/api/team-projects', async (r) => { const a = await r.fetch(), v = await a.json(), p = v.projects.find((x: any) => !x.alone); v.projects.push({ ...p, id: 77, name: 'A site for the garden club', alone: true, team: p.team.slice(0, 1), state: 'running' }); await r.fulfill({ response: a, json: v }) })
+  await enter(house, page, '#/projects')
+  const part = page.locator('.pjl section').filter({ has: page.getByRole('heading', { name: 'By one agent' }) })
+  await expect(part.getByRole('link')).toHaveCount((await api(page, '/team-projects')).projects.filter((p: any) => p.alone && !['done', 'ended'].includes(p.state)).length)
+  await expect(part.getByRole('link', { name: /A site for the garden club/ })).toContainText(/ alone, \d/)
+  await expect(part.getByRole('link', { name: /A site for the garden club/ })).toHaveAttribute('href', /projects\/77$/)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 test('a room that is for no project stands under Talks, and a talk between agents only when one wants to see those', async ({ page }) => {
   const v = voices(house)
   v.open('Low water', [1, 2]); v.remind(2, 3, 'The seeds are still in the shed.')
@@ -206,6 +216,17 @@ test('a room that is for no project stands under Talks, and a talk between agent
   expect(wrong).toEqual([])
 })
 
+test('of many talks the menu shows those that have something for you, also an old one', async ({ page }) => {
+  await page.route(/\/api\/chat(\?|$)/, async (r) => {
+    const v = await (await r.fetch()).json(), like = v.rooms.find((x: any) => x.name === 'Low water')
+    v.rooms.push(...[1, 2, 3, 4, 5, 6].map((n) => ({ ...like, id: 9000 + n, name: `Talk ${n}`, last: null, unread: n === 2 ? 3 : 0 })))
+    await r.fulfill({ json: v })
+  })
+  await enter(house, page, '#/work')
+  const links = menu(page).getByRole('link', { name: /^Talk \d/ })
+  await expect(links).toHaveText([/^Talk 6/, /^Talk 5/, /^Talk 4/, /^Talk 2/])
+})
+
 test('on a phone Talks is a view of Everything', async ({ page }) => {
   const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
   await views(page, 'everything').filter({ hasText: 'Talks' }).click()
@@ -215,6 +236,10 @@ test('on a phone Talks is a view of Everything', async ({ page }) => {
   await page.locator('.pjr').getByRole('link', { name: /Tide clock/ }).click()
   await page.getByRole('link', { name: 'All talks' }).click()
   await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  // who comes in is chosen first: no keyboard over the faces
+  await page.locator('.body:not([inert])').getByRole('button', { name: 'Open a room' }).click()
+  await expect(page.getByRole('dialog', { name: 'Open a room' }).getByRole('button', { name: 'Alba' })).toBeFocused()
+  await page.keyboard.press('Escape')
   expect(wrong).toEqual([])
 })
 

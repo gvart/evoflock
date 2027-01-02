@@ -1,11 +1,11 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { chat, loadWords, roomOf, takeBack, undoCommand, words } from './chat.js'
+import { chat, loadWords, roomOf, takeBack, undoCommand, unsent, words } from './chat.js'
 import { creature } from './creature.js'
 import { byId, nameOf, refresh } from './house.js'
 import { media } from './media.js'
-import { bare, flat, inline } from './rich.js'
+import { flat, inline } from './rich.js'
 import { clock, dayKey, MIN, when } from './time.js'
 import { makerOf, whose } from './trainings.js'
 import { did, icon } from './ui.js'
@@ -50,7 +50,7 @@ export const goesOn = (m, was) => was?.kind === 'said' && String(m.creature) ===
 /** Said aloud: the sound comes first, and under it the words that were written down. */
 export const aloud = (m) => m.files.some((f) => /^voice-[\d-]+\.(weba|m4a|ogg)$/.test(f.name))
 /** How a message begins, or what came with it: enough to know it again. */
-export const gist = (m) => (typeof m.text === 'string' && bare(m.text).replace(/\s+/g, ' ').trim()) || (m.files ?? []).map((f) => f.name ?? f).join(', ') || 'something without words'
+export const gist = (m) => (typeof m.text === 'string' && flat(m.text)) || (m.files ?? []).map((f) => f.name ?? f).join(', ') || 'something without words'
 /** What it answers, with a way there. */
 export const quote = (m, go) => (m.answers && !m.gone ? html`<button type="button" class="tqt" onclick=${() => go(m.answers.id)}><b>${m.answers.name ?? 'You'}</b> <span>${gist(m.answers)}</span></button>` : '')
 /** Over the box while you answer one: which, and how it begins. `re` is null for one that isn't loaded here. */
@@ -107,8 +107,9 @@ export function foundIn(text, q) {
   const bits = text.slice(from, from + 300).split(/([\p{L}\p{N}\p{M}]+)/u)
   return html`${from ? '… ' : ''}${bits.map((w, i) => { const n = i % 2 ? hit(w)?.length : 0; return n ? html`<mark>${[...w].slice(0, n).join('')}</mark>${[...w].slice(n).join('')}` : w })}`
 }
-/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
+/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. What you wrote there and did not send comes first. */
 export function lastSaid(r) {
+  const own = unsent(r.id); if (own) return `Not sent yet: ${own}`
   const m = r.last
   if (!m || m.kind !== 'said') return ''
   const by = m.creature === null ? 'You' : r.kind === 'room' ? nameOf(byId(m.creature)) || m.name || 'Someone' : '', words = m.gone ? 'taken back' : oneLine(m)

@@ -194,6 +194,13 @@ test('who has read it, unread for the owner, and pages', () => {
   assert.equal(room().last!.text, 'three')
   chat.see(r)
   assert.equal(room().unread, 0)
+  // new again from one of them on, until it is seen the next time; what was read stays read
+  const three = chat.words(r).at(-1)!.id, readTo = room().readTo
+  chat.seeAgain(r, three)
+  assert.deepEqual([room().again, room().unread, room().readTo], [1, 0, readTo])
+  no(() => chat.seeAgain(r, id), /no such message/, 404)
+  chat.see(r)
+  assert.equal(room().again, 0)
   assert.deepEqual(chat.words(r, { after: id }).map((w) => w.text), ['two', 'three'])
   assert.deepEqual(chat.words(r, { limit: 1 }).map((w) => w.text), ['three'])
   for (let i = 2; i < HOUR_WORDS; i++) chat.sayAs(me(2), { room: 1, text: 'more' })

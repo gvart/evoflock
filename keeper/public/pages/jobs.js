@@ -2,6 +2,7 @@
 import { get, patch, post } from '../lib/api.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { took } from '../lib/jar.js'
+import { chip, live, segs, whose } from '../lib/parts.js'
 import { when } from '../lib/time.js'
 import { rich } from '../lib/rich.js'
 import { icon, pick } from '../lib/ui.js'
@@ -32,19 +33,26 @@ function came(cx, j) {
   if (!c) return ''
   return html`<p class="by">Started by <a href=${cx.href('starts', { sub: c.start })}>${c.name}</a></p>${c.text ? html`<details class="jvo" key="came"><summary>What came from outside</summary><div class="jtx" tabindex="0" role="region" aria-label="What came from outside">${c.text}</div></details>` : ''}${c.link ? html`<p class="by"><a href=${c.link} target="_blank" rel="noopener noreferrer">Open it where it came from<span class="vh"> (opens a new page)</span></a></p>` : ''}`
 }
+/** Whose it is, since when it stands so, and how: as on the card in Talk. */
+function top(j, r, st) {
+  const who = r?.who ?? j.who, at = (ms) => (ms ? when(ms) : ''), since = at(r?.since ?? r?.at)
+  const [from, right] = { ready: [`handed in ${since}`, r?.fresh ? chip('New', 'on') : ''], good: [`handed in ${at(r?.turns.findLast((t) => t.kind === 'result')?.at ?? r?.since)}`, chip('Done', 'ok')], asks: [`asks you, ${since}`, chip('Needs you', 'need')], cannot: [`since ${since}`, chip('Needs you', 'need')], gone: ['', chip('Needs you', 'need')],
+    working: [`job, started ${at(r?.takenAt ?? r?.since)}`, r?.still ? chip('Needs you', 'need') : live('Working')], given: [`job, given ${since}`, r?.still ? chip('Needs you', 'need') : chip('On its list')], back: ['job', chip('Taken back')], later: ['job', chip(j.repeat ? 'Comes again' : 'Later')] }[st] ?? ['job', '']
+  return whose({ sign: face(who, 22), name: nameIn(who), from, right })
+}
 function paper(cx, d) {
   const j = d.job, S = cx.state, chosen = d.runs.find((x) => String(x.id) === String(S.run)), now = d.runs[0] ?? null, r = chosen ?? now, old = r !== now, n = nameIn(r?.who ?? j.who)
   const st = old ? r.state : j.state, res = r?.result, title = heading(j, r, st), mine = r?.turns.findLast((t) => t.by === 'you'), still = !old && r?.still
   const again = (o) => does(cx, j, 'again', { body: o }), answer = (o) => does(cx, j, 'answer', { body: o })
   const back = html`<button type="button" class="btn" onclick=${() => does(cx, j, 'take-back')}>Take it back</button>`
   const p = r?.progress, part = p?.of ? p.done / p.of : null
-  return html`<div class="ppr" key=${`j${j.id}`}><span class="pk">${face(r?.who ?? j.who, 76, { awake: true, face: ['ready', 'good'].includes(st) ? 'happy' : 'awake' })}</span><h2>${title}</h2>
+  return html`<div class="ppr" key=${`j${j.id}`}>${top(j, r, st)}<h2>${title}</h2>
 ${title === j.text ? '' : html`<p class="by">${j.by ? 'It was asked' : 'You asked'}: “${j.text}”</p>`}${came(cx, j)}${j.by ? html`<p class="by">Called by <a href=${cx.href('home', { c: j.by.id })}>${j.by.name ?? `Agent ${j.by.id}`}</a>. What comes of it goes back to it.</p>` : ''}${['ready', 'good'].includes(st) && mine?.kind === 'change' ? html`<p class="by">Then you wanted: “${mine.text}”</p>` : ''}${files(j.files)}
 ${!old && ['given', 'working'].includes(st) && mine && ['answer', 'change'].includes(mine.kind) ? undone(cx, j, r, mine.kind === 'change' ? `${n} does it again. You asked: “${mine.text}”` : `You answered: “${mine.text}”`) : ''}
-${st === 'later' && !j.repeat ? html`<p class="by">${n} begins ${soon(j.nextAt)}.</p>` : ''}
+${st === 'later' && !j.repeat ? html`<p class="by">${j.nextAt < Date.now() - 60_000 ? `${n} was to begin ${when(j.nextAt)}, and has not yet` : `${n} begins ${soon(j.nextAt)}`}.</p>` : ''}
 ${still ? html`<p class="jwr">${icon('warn', 18)}Nothing came of it for a day. Give it to somebody else, or take it back.</p>` : ''}
 ${st === 'given' && !still && !(mine && mine.kind !== 'question') ? html`<p class="by">${n} has it on its list. You find the result here, and a dot at Work tells you when it’s there.</p>` : ''}
-${st === 'working' && !still ? html`<div class="jpg">${part === null ? '' : html`<span class="tr" aria-hidden="true"><span style=${`width:${Math.round(part * 100)}%`}></span></span>`}<p>${p ? `${p.of ? `${p.done} of ${p.of}` : p.done ?? ''} ${p.text}`.trim() : `${n} is at it since ${when(r.takenAt ?? r.since)}.`}</p></div>` : ''}
+${st === 'working' && !still ? html`<div class="jpg">${part === null ? '' : p.of <= 24 ? segs(Array.from({ length: p.of }, (_, i) => (i < p.done ? 'ok' : i === p.done ? 'go' : '')), `${p.done ?? 0} of ${p.of} done`) : html`<span class="tr" aria-hidden="true"><span style=${`width:${Math.round(part * 100)}%`}></span></span>`}<p>${p ? `${p.of ? `${p.done} of ${p.of}` : p.done ?? ''} ${p.text}`.trim() : `${n} is at it since ${when(r.takenAt ?? r.since)}.`}</p></div>` : ''}
 ${st === 'cannot' ? html`<p class="jwr">${icon('warn', 18)}${n} can’t do it: ${r.said}</p>` : ''}
 ${st === 'gone' ? html`<p class="jwr">${icon('warn', 18)}Whoever did it is not there any more. Give it to somebody else.</p>` : ''}
 ${st === 'back' ? (j.by && r?.turns.at(-1)?.kind === 'cannot' ? html`<p class="by">${n} did not do it: ${r.turns.at(-1).text}</p>` : undone(cx, j, r ?? { undo: true }, 'You took it back.')) : ''}
@@ -55,7 +63,7 @@ ${st === 'cannot' ? words(cx, { label: 'What would help it?', go: 'Try again', s
 ${st === 'ready' && !S.fix && !j.by ? html`<div class="tg jac"><button type="button" class="btn grn" onclick=${() => does(cx, j, 'good')}>Good, thanks</button><button type="button" class="btn" onclick=${() => { cx.set({ fix: true }); cx.el.querySelector('#jf')?.focus() }}>Change something</button></div>` : ''}
 ${st === 'good' && !S.fix ? undone(cx, j, r, `Done. ${n} knows that you liked it.`) : ''}
 ${['ready', 'good'].includes(st) && S.fix ? words(cx, { label: 'What should be different?', hold: 'What should it do differently?', go: 'Do it again', send: again, open: false }) : ''}
-${j.repeat ? html`<div class="tg jrep"><span class="lab">${j.series === 'on' && j.nextAt ? `Comes ${r ? 'again ' : ''}${soon(j.nextAt)}` : j.series === 'paused' ? 'On pause' : 'Stopped. It doesn’t come any more.'}</span>${j.series === 'stopped' ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'go')}>Start again</button>` : html`${pick({ value: j.repeat.days.join(), label: 'On which days', options: dayOptions(j.repeat.days.join()), onchange: (v) => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { days: v.split(',') } } }) })}<label class="vh" for="ht">At what time</label>${timeField({ id: 'ht', value: j.repeat.time, onchange: (v) => v !== j.repeat.time && change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { time: v } } }) })}<button type="button" class="btn" onclick=${() => does(cx, j, j.series === 'paused' ? 'go' : 'pause')}>${j.series === 'paused' ? 'Go on' : 'Pause'}</button><button type="button" class="btn" onclick=${() => does(cx, j, 'stop')}>Stop it</button>`}</div>` : ''}
+${j.repeat ? html`<div class="tg jrep"><span class="lab">${j.series === 'on' && j.nextAt ? `Comes ${r ? 'again ' : ''}${soon(j.nextAt)}` : j.series === 'paused' ? 'On pause' : 'Stopped. It doesn’t come any more.'}</span>${j.series === 'stopped' ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'go')}>Start again</button>` : html`${pick({ value: j.repeat.days.join(), label: 'On which days', options: dayOptions(j.repeat.days.join()), onchange: (v) => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { days: v.split(',') } } }) })}<label class="vh" for="ht">At what time</label>${timeField({ id: 'ht', value: j.repeat.time, onchange: (v) => v !== j.repeat.time && change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { time: v } } }) })}<button type="button" class="btn" onclick=${() => does(cx, j, j.series === 'paused' ? 'go' : 'pause')}>${j.series === 'paused' ? 'Go on' : 'Pause'}</button><button type="button" class="btn" onclick=${() => does(cx, j, 'stop')}>Stop it</button>`}${j.once ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'once')}>Do it once now</button>` : ''}</div>` : ''}
 ${['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(st) && !(j.repeat && !r) ? html`<div class="tg jac">${whoPick(cx, j)}${st === 'later' ? html`<button type="button" class="btn" onclick=${() => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { when: 'now' } })}>Do it now</button>` : ''}${back}</div>` : j.repeat && j.series !== 'stopped' ? html`<div class="tg jac">${whoPick(cx, j)}</div>` : ''}`}</div>`
 }
 /** What it cost, as far as there is a price. Null: not known yet, so nothing is said. */

@@ -133,7 +133,7 @@ export function chatRoutes(c: ChatContext) {
   const locals = (v: unknown): unknown => (Array.isArray(v) ? v.map(local) : v)
   const wordOut = (w: WordView) => ({ ...w, creature: w.creature === null ? null : id_(w.creature), readBy: w.readBy.map(id_), to: w.to && w.to.map(id_), only: w.only && { ...w.only, creature: id_(w.only.creature) }, faces: w.faces.map((f) => ({ ...f, who: f.who.map(id_) })), ask: w.ask && w.ask.map((o) => ({ ...o, who: o.who.map(id_) })) })
   const unreadIn = (r: RoomView) => (r.kind === 'one' && !r.closed && !isAfar(r.creature!) ? c.talkUnread(r.creature!) : r.unread)
-  const unread = (r: RoomView) => ({ ...r, unread: unreadIn(r), creature: r.creature === null ? null : id_(r.creature), lead: r.lead === null ? null : id_(r.lead), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
+  const unread = (r: RoomView) => ({ ...r, unread: Math.max(unreadIn(r), r.again), creature: r.creature === null ? null : id_(r.creature), lead: r.lead === null ? null : id_(r.lead), members: r.members.map((m) => ({ ...m, creature: id_(m.creature) })), last: r.last && wordOut(r.last) })
 
   // ---- words for one alone. They are taken at once and kept until its place has them, however busy its computer is
   const waiting = new Map<number, (r: Result) => void>(), going = new Set<number>(), tries = new Map<number, number>(), timers = new Map<number, NodeJS.Timeout>()
@@ -259,7 +259,7 @@ export function chatRoutes(c: ChatContext) {
       if (url === null) throw new No('cross-origin request refused', 403)
       return { ok: true, url }
     }
-    const r = /^\/rooms\/(\d{1,15})(\/messages|\/read|\/catch-up)?$/.exec(at)
+    const r = /^\/rooms\/(\d{1,15})(\/messages|\/read|\/again|\/catch-up)?$/.exec(at)
     if (r) {
       const id = Number(r[1]), room = ch.rooms().find((x) => x.id === id)
       if (!room) throw new No('no such room', 404)
@@ -282,6 +282,7 @@ export function chatRoutes(c: ChatContext) {
         if (room.kind === 'one' && !room.closed && !isAfar(room.creature!)) c.markTalk(room.creature!)
         return { ok: true }
       }
+      if (r[2] === '/again' && method === 'POST') { ch.seeAgain(id, (await body()).message); return { ok: true } }
       if (r[2] === '/catch-up' && (method === 'GET' || method === 'POST')) {
         if (room.kind === 'one' && !room.closed && !isAfar(room.creature!)) sync(ch, room.creature!)
         const b = method === 'POST' ? await body() : { after: num('after'), upTo: num('upTo') }

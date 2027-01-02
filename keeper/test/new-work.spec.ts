@@ -58,6 +58,14 @@ test('without any work the page says what it is for, and an example is given by 
   expect(wrong).toEqual([])
 })
 
+test('a job for one whose program has stopped says so before it is given', async ({ page }) => {
+  await page.route(/\/api\/creatures(\?|$)/, async (r) => { const v = await (await r.fetch()).json(); for (const c of v.creatures) if (c.name === 'Moss') { c.awake = false; c.reach = { now: false, why: 'stopped', until: null, times: [], onCall: false } } await r.fulfill({ json: v }) })
+  await enter(page, '#/work')
+  await what(page).fill('Find a train to Bremen')
+  await choose(page, 'Who does it', 'Moss')
+  await expect(page.getByText('The program of Moss does not run, so it begins once that is started again.')).toBeVisible()
+})
+
 test('what is for you comes first, then what is on the way, the rest is folded, and each leads to its page', async ({ page }) => {
   const { asks, ready, plan, run } = busy()
   const wrong = await enter(page, '#/work')

@@ -1,7 +1,7 @@
 // Starts the app: signs in, draws the menu, and puts the page that the address names under it.
 import { loadAhead, watchLinks } from './lib/ahead.js'
 import { atOnce, get, lookBack, onSignedOut } from './lib/api.js'
-import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat } from './lib/chat.js'
+import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat, unsent } from './lib/chat.js'
 import { colourOf, creature, drafted } from './lib/creature.js'
 import { atWork, lineOf } from './lib/trainings.js'
 import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
@@ -122,6 +122,8 @@ function marksOf(room) {
 const markOf = (m) => (m.n ? html`<span class=${`wtn${m.waits ? (m.hot ? '' : ' g') : ' nw'}`} aria-hidden="true">${m.n > 99 ? '99+' : m.n}</span>` : '')
 const saysOf = (m) => (m.waits ? `${m.n} waiting` : `${m.n} new`)
 /** What a project is at, under its name. */
+/** Words that wait in the box of a chat that isn't open. */
+const left = (room, open = false) => { const t = open ? '' : unsent(room); return t ? `Not sent yet: ${t}` : '' }
 const lineAt = (x) => { const p = x.project; if (!p) return placeOf(x.room)?.says ?? ''; return p.state === 'planning' ? 'Makes the plan' : p.state === 'planned' ? (p.endless ? 'Its list waits' : 'The plan waits') : p.state === 'paused' ? 'On pause' : stepNow(p)?.title ?? (p.endless ? rests(p) : farSays(p)) }
 function side(at, cur, waits, warn, hot) {
   const on = (m) => (at === m ? 'page' : null), rail = RAIL.matches, tip = (t) => (rail ? t : null), talk = has('talk')
@@ -129,10 +131,12 @@ function side(at, cur, waits, warn, hot) {
   // in the narrow menu a count of new things is a dot; who listens still hears the count
   const fresh = (n, at) => (rail && n && !at ? html`<span class="vh">, ${n} new</span><span class="dotw nw" aria-hidden="true"></span>` : newMark(n, at))
   const needy = new Set((house.needs?.creatures ?? []).map((r) => String(r.id))), { list, rest } = inMenu(cur), n = living().filter((c) => !c.onTask && !c.temp).length, stay = [...list].sort((a, b) => Number(!!b.home) - Number(!!a.home) || Number(!!a.temp) - Number(!!b.temp))
-  const who = (c) => { const st = stateOf(c), m = marksOf(roomWith(c.id)?.id), asks = needy.has(String(c.id)); return html`<a class="tn" key=${`c${c.id}`} href=${toAgent(c.id)} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="sdnn"><span class="el">${nameOf(c)}</span><span class="vh">, ${m.n ? saysOf(m) : asks ? 'needs you' : st.word}. </span>${c.temp ? html`<span class="ppz"><span class="ppt">Here for ${c.temp.work}</span></span>` : c.home ? html`<span class="ppz"><span class="ppt">Looks after your home</span></span>` : purpose(c)}</span>${m.n ? markOf(m) : html`<span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span>`}</a>` }
-  const fewOf = (l) => { const open = l.findIndex((x) => at === `r${x.room}`); return l.length <= FEW ? l : l.filter((_x, i) => i < FEW - 1 - (open >= FEW - 1 ? 1 : 0) || i === open) }
+  const who = (c) => { const st = stateOf(c), m = marksOf(roomWith(c.id)?.id), asks = needy.has(String(c.id)); return html`<a class="tn" key=${`c${c.id}`} href=${toAgent(c.id)} data-cx="creature" data-id=${c.id} aria-current=${String(cur) === String(c.id) ? 'page' : null} data-tip=${tip(nameOf(c))}>${creature(c, 26)}<span class="sdnn"><span class="el">${nameOf(c)}</span><span class="vh">, ${m.n ? saysOf(m) : asks ? 'needs you' : st.word}. </span>${left(roomWith(c.id)?.id, String(cur) === String(c.id)) ? html`<span class="ppz"><span class="ppt">${left(roomWith(c.id)?.id)}</span></span>` : c.temp ? html`<span class="ppz"><span class="ppt">Here for ${c.temp.work}</span></span>` : c.home ? html`<span class="ppz"><span class="ppt">Looks after your home</span></span>` : purpose(c)}</span>${m.n ? markOf(m) : html`<span class=${`sddt ${asks ? 'w' : st.is}`} aria-hidden="true"></span>`}</a>` }
+  // of many: the open one, then those with something for you, then the newest; they keep their order
+  const rankOf = (x) => { const m = marksOf(x.room); return at === `r${x.room}` ? 0 : m.waits ? 1 : m.n || left(x.room) ? 2 : 3 }
+  const fewOf = (l) => { if (l.length <= FEW) return l; const keep = new Set([...l].sort((a, b) => rankOf(a) - rankOf(b)).slice(0, FEW - 1)); return l.filter((x) => keep.has(x)) }
   const places = shared(), few = fewOf(places), rooms = talks(), fewRooms = fewOf(rooms)
-  const place = (x) => { const p = placeOf(x.room), m = marksOf(x.room), name = p?.name ?? x.project?.name ?? 'A room', line = lineAt(x); return html`<a class="tn" key=${x.key} href=${toShared(x)} data-cx=${x.project ? null : 'room'} data-id=${x.room} aria-current=${on(`r${x.room}`)} data-tip=${tip(name)}>${p ? crowd(p, 26) : icon(PROJ, 20)}<span class="sdnn"><span class="el">${name}</span>${m.n ? html`<span class="vh">, ${saysOf(m)}. </span>` : html`<span class="vh">. </span>`}${line ? html`<span class="ppz"><span class="ppt">${line}</span></span>` : ''}</span>${markOf(m)}</a>` }
+  const place = (x) => { const p = placeOf(x.room), m = marksOf(x.room), name = p?.name ?? x.project?.name ?? 'A room', line = left(x.room, at === `r${x.room}`) || lineAt(x); return html`<a class="tn" key=${x.key} href=${toShared(x)} data-cx=${x.project ? null : 'room'} data-id=${x.room} aria-current=${on(`r${x.room}`)} data-tip=${tip(name)}>${p ? crowd(p, 26) : icon(PROJ, 20)}<span class="sdnn"><span class="el">${name}</span>${m.n ? html`<span class="vh">, ${saysOf(m)}. </span>` : html`<span class="vh">. </span>`}${line ? html`<span class="ppz"><span class="ppt">${line}</span></span>` : ''}</span>${markOf(m)}</a>` }
   // a draft has its own place in the menu, below
   const inDrafts = untried().length > 0 && (DRAFT_OPEN() !== null || (here?.route?.name === 'agents' && here.sub[0] === 'drafts'))
   const name = html`<div class="sdwm"><img src="icon.svg" alt="" width="28" height="28"><span class="sdtx">evoflock</span></div>`

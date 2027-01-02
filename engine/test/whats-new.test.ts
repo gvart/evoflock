@@ -36,7 +36,7 @@ function mind() {
 
 /** What a release says is new and agents are not told of: their person sees or does it, or it tells itself. By pull request. */
 const NOT_TOLD: Record<string, number[]> = {
-  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472, 483, 484, 485, 486, 487, 490, 492, 493, 504],
+  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472, 483, 484, 485, 486, 487, 490, 492, 493, 502, 504, 505, 507],
   "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444, 462, 475],
   "told in every wake or by the tool when it matters": [305],
   "what happens when their person takes a connection away": [325],
@@ -228,6 +228,6 @@ test("the one that looks after a home with others hears of all it can use, over 
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
   const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers"].includes(i)));
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out"].includes(i)));
   assert.deepEqual(told[3], []);
 });

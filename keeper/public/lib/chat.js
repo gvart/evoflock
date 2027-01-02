@@ -3,6 +3,7 @@ import { Failed, get, post, patch, del, put } from './api.js'
 import { nameOf, byId, house, refresh } from './house.js'
 import { agentTalks } from './features.js'
 import { ask, say as tell } from './ui.js'
+import { clock, dayKey } from './time.js'
 
 export const chat = {
   /** GET /api/chat: each with unread and last. kind 'one': you and one creature; 'room': more */ rooms: [], creatures: [], known: [],
@@ -31,6 +32,21 @@ const SOME = 60
 /** room id -> which question for its newest words was answered last: an answer that was overtaken by a later one is old */
 const heard = new Map()
 let asks = 0
+/** All that was said in a room, as a text to keep: who, when, and the words as they were written. Files are named. */
+export async function asText(room) {
+  const all = []
+  for (;;) {
+    const { messages } = await get(`/chat/rooms/${room.id}/messages?limit=200${all.length ? `&before=${all[0].id}` : ''}`)
+    if (!messages.length) break
+    all.unshift(...messages);
+  }
+  let day = ''
+  const lines = all.filter((m) => m.kind === 'said' && !m.gone).map((m) => {
+    const d = dayKey(m.at), head = d === day ? '' : `## ${d}\n\n`; day = d
+    return `${head}**${m.creature === null ? 'You' : m.name ?? 'Someone'}**, ${clock(m.at)}${m.aside ? ', aside' : ''}\n\n${[m.text.trim(), ...m.files.map((f) => `(File: ${f.name})`)].filter(Boolean).join('\n\n')}\n`
+  })
+  return `# ${roomName(room)}\n\n${lines.join('\n')}`
+}
 /** The newest words of a room; `older` adds those before. Resolves true when there are more before. */
 export async function loadWords(id, { older = false } = {}) {
   const first = chat.words.get(id)?.[0]?.id, turn = ++asks
@@ -48,9 +64,15 @@ export async function loadWords(id, { older = false } = {}) {
 }
 export async function sawRoom(id) {
   const r = roomOf(id), last = (chat.words.get(id) ?? []).at(-1)
-  if (!r || !last || !r.unread) return
+  if (!r || !last || !r.unread || marked === id) return
   r.unread = 0; changed()
   await post(`/chat/rooms/${id}/read`, { message: last.id }).catch(() => {})
+}
+/** The room that was marked as new again and is still open: it counts as read when it is opened the next time. */
+let marked = null
+export async function newFrom(m) {
+  await post(`/chat/rooms/${m.room}/again`, { message: m.id }); marked = m.room
+  const r = roomOf(m.room); if (r) { r.unread = (chat.words.get(m.room) ?? []).filter((x) => x.id >= m.id && x.kind === 'said' && x.creature !== null).length; changed() }
 }
 /** draft: {text, files: [file ids], about, answers, aside, ask, only}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
@@ -108,6 +130,8 @@ const drafts = new Map(), nothing = () => ({ ...writing(), /** while something g
 const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
 const KEPT_FILES = 'draft-files', A_WHILE = 20 * 3600_000, brought = () => { try { return JSON.parse(localStorage.getItem(KEPT_FILES) ?? '{}') } catch { return {} } }
 export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) { const l = brought()[room]; drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '', files: Array.isArray(l) ? l.filter((f) => f?.id && f.at > Date.now() - A_WHILE) : [] }) } return d }
+/** What was written in a chat and not sent, for the lists that lead to it; '' when there is nothing. */
+export const unsent = (room) => { if (room === null || room === undefined) return ''; const d = draftOf(room), by = d.edit ? d.before ?? writing() : d; return by.text.trim().replace(/\s+/g, ' ').slice(0, 120) || by.files[0]?.name || '' }
 export function keepDrafts() {
   const all = store(), files = brought()
   for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room]; const l = [...d.before?.files ?? [], ...d.files].filter((f) => f.at); if (l.length) files[room] = l; else delete files[room] }
@@ -246,7 +270,7 @@ export const takeBack = (room, grant) => del(`/access/grants/${grant}`).finally(
 
 let timer = null, watching = null
 /** The room whose words are on the screen: asked for more often. null: none. */
-export const watch = (id) => { watching = id; if (id !== null) void loadWords(id).then(() => watching === id && sawRoom(id)).catch(() => {}) }
+export const watch = (id) => { if (marked !== id) marked = null; watching = id; if (id !== null) void loadWords(id).then(() => watching === id && sawRoom(id)).catch(() => {}) }
 export function startChat() {
   clearInterval(timer)
   let n = 0

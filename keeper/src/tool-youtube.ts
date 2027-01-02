@@ -2,7 +2,7 @@ import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
 import { GOOGLE, tokenOf } from './google-sign.ts'
 import { shownTime } from './ical.ts'
-import { answerOf, clockOf, forgotten, laterTime, partOf, remembered, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, clockOf, forgotten, fromThen, laterTime, partOf, remembered, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool, WENT_LATE } from './tool-kit.ts'
 
 /** A channel on YouTube, by YouTube's own API and the person's own key. Nothing here can delete or change what is there. */
 type Obj = Record<string, any>
@@ -59,8 +59,8 @@ const num = (v: unknown) => (v === undefined ? null : Number(v))
 
 /** What is wrong with a video before anybody is asked. */
 /** When a video that goes up now is to be seen by everyone. */
-function planned(a: Obj, at: At): number | null {
-  const t = laterTime(a.publish_at, at)
+function planned(a: Obj, at: At, agreed = false): number | null {
+  const t = laterTime(a.publish_at, at, agreed)
   if (t !== null && (a.visibility ?? 'public') !== 'public') throw new Refused(400, 'with publish_at everyone sees the video from then on: leave out visibility, or say public')
   return t
 }
@@ -302,14 +302,14 @@ export const YOUTUBE: Tool[] = [
     async shows(a, at, files) {
       check(a, files)
       const when = planned(a, at)
-      return { channel: line('Channel', String((await channel(at)).snippet?.title ?? '')), title: null, visibility: [...line('Title', String(a.title)), ...line('Seen by', when === null ? WHO[String(a.visibility ?? 'private')]! : `Everyone from ${clockOf(when, at)}, until then only you`)], publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? 'Yes, and YouTube is told' : 'No'), made_for_kids: line('Made for children', a.made_for_kids ? 'Yes' : 'No') }
+      return { channel: line('Channel', String((await channel(at)).snippet?.title ?? '')), title: null, visibility: [...line('Title', String(a.title)), ...line('Seen by', when === null ? WHO[String(a.visibility ?? 'private')]! : `${fromThen(when, at)}. Until then only you`)], publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? 'Yes, and YouTube is told' : 'No'), made_for_kids: line('Made for children', a.made_for_kids ? 'Yes' : 'No') }
     },
     async run(a, at, files) {
-      const { video, picture } = check(a, files), when = planned(a, at), asked = when === null ? String(a.visibility ?? 'private') : 'private'
+      const { video, picture } = check(a, files), when = planned(a, at, true), late = when === null && a.publish_at !== undefined, asked = when !== null ? 'private' : late ? 'public' : String(a.visibility ?? 'private')
       const v = await send(at, { snippet: { title: a.title, description: a.description ?? '', ...(a.tags ? { tags: a.tags } : {}) }, status: { privacyStatus: asked, ...(when === null ? {} : { publishAt: new Date(when).toISOString() }), selfDeclaredMadeForKids: a.made_for_kids, containsSyntheticMedia: a.made_with_ai } }, video)
       forgotten(at, 'channel')
       const now = String(v.status?.privacyStatus ?? asked), no = picture ? await cover(at, v.id as string, picture) : null, link = `${GOOGLE.video}${v.id}`, from = when !== null && now === 'private' && v.status?.publishAt ? shownTime(when, at.zone) : null
-      return { ...answerOf({ id: v.id, link, visibility: now, ...(from ? { everyone_sees_it_from: from } : {}), ...(now === asked && (when === null || from) ? {} : { note: when !== null ? `You asked for it to be seen by everyone from ${shownTime(when, at.zone)}, but YouTube ${now === 'public' ? 'published it already' : 'did not take that time'}. Tell your person.` : `You asked for ${asked}, but YouTube made it ${now}.` }), ...(picture ? { cover: no ? `not set: ${no}` : 'set' } : {}), next: 'YouTube needs some minutes to prepare it. find_videos with its id shows when it is done. Remember what you tried in it and what you expect. About three days after people can see it, look at video_numbers and where_viewers_leave. In a step of a project, hand it in with look_in, so that you are woken then.' }), say: `${link} (${WHO[now]?.toLowerCase() ?? now} can see it${from ? ` until ${clockOf(when!, at)}, then everyone` : ''})` }
+      return { ...answerOf({ id: v.id, link, visibility: now, ...(from ? { everyone_sees_it_from: from } : {}), ...(now === asked && (when === null || from) ? late ? { note: WENT_LATE } : {} : { note: when !== null ? `You asked for it to be seen by everyone from ${shownTime(when, at.zone)}, but YouTube ${now === 'public' ? 'published it already' : 'did not take that time'}. Tell your person.` : `You asked for ${asked}, but YouTube made it ${now}.` }), ...(picture ? { cover: no ? `not set: ${no}` : 'set' } : {}), next: 'YouTube needs some minutes to prepare it. find_videos with its id shows when it is done. Remember what you tried in it and what you expect. About three days after people can see it, look at video_numbers and where_viewers_leave. In a step of a project, hand it in, or let it pass, with look_in, so that you are woken then.' }), say: `${link} (${WHO[now]?.toLowerCase() ?? now} can see it${from ? ` until ${clockOf(when!, at)}, then everyone` : ''})` }
     } },
 ]
 export const youtubePlace = () => 'youtube.com'

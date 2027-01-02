@@ -56,7 +56,7 @@ export type FileRef = { id: string; name: string; type: string; size: number }
 export type RoomView = {
   id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number; /** the last message the owner has seen */ readTo: number
   /** a talk between agents: one of them made it, and the owner has said nothing in it */ among: boolean
-  members: { creature: number; name: string | null; since: number; /** its engine knows of rooms */ hears: boolean; /** and of words for one alone in a room */ takesOnly: boolean }[]; unread: number; last: WordView | null
+  members: { creature: number; name: string | null; since: number; /** its engine knows of rooms */ hears: boolean; /** and of words for one alone in a room */ takesOnly: boolean }[]; unread: number; /** how many since the one the owner marked as new again; 0: none is marked */ again: number; last: WordView | null
   /** in a room: who answers words that name nobody, and whether its project says so; null for a room with one alone */ lead: number | null; ledBy: 'project' | 'person' | null
 }
 export type WordView = {
@@ -218,6 +218,8 @@ export class Chat {
       const has = this.all("SELECT name FROM pragma_table_info('words')").map((r) => r.name)
       // up to where the owner put aside what one wrote; what was read before there was this is not asked about anew
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('rooms') WHERE name = 'aside_id'")) this.db.exec('ALTER TABLE rooms ADD COLUMN aside_id INTEGER NOT NULL DEFAULT 0; UPDATE rooms SET aside_id = read_id')
+      // the message from which on the owner wants to read again
+      if (!this.one("SELECT 1 AS y FROM pragma_table_info('rooms') WHERE name = 'again_id'")) this.db.exec('ALTER TABLE rooms ADD COLUMN again_id INTEGER')
       // which agent made it; null for the owner and for a project
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('rooms') WHERE name = 'made_by'")) {
         this.db.exec('ALTER TABLE rooms ADD COLUMN made_by INTEGER')
@@ -297,7 +299,9 @@ export class Chat {
       const name = oneLine(this.people.name(id)), l = this.people.life(id)
       if (here.has(id) || !name || !l || own.has(name)) return []
       const it = { creature: id, life: l.id }
-      if ((by && !this.met(by, it)) || readers.every((r) => this.met(r, it))) return []
+      // one that comes for a task is known to everyone who may call it
+      const knows = (r: Life) => this.met(r, it) || (this.people.comes?.(id)?.agents === true && !this.people.comes(r.creature))
+      if ((by && !knows(by)) || readers.every(knows)) return []
       return texts.some((t) => nameRe(name).test(t)) ? [name] : []
     })
   }
@@ -943,6 +947,7 @@ export class Chat {
         id: r.id as number, kind: r.kind as 'one' | 'room', name: this.roomNow(r), among: r.made_by !== null && this.one("SELECT 1 AS y FROM words WHERE room_id = ? AND creature = ? AND kind = 'said' LIMIT 1", r.id as number, PERSON) === undefined, creature: r.creature as number | null, closed: r.closed_at !== null, head: r.head as string | null, createdAt: r.created_at as number, readTo: r.read_id as number,
         members: this.all('SELECT creature, joined_at FROM members WHERE room_id = ? AND left_at IS NULL ORDER BY creature', r.id as number).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number) ?? this.people.role?.(m.creature as number) ?? null, since: m.joined_at as number, hears: this.hears(m.creature as number), takesOnly: this.mayKnow(m.creature as number, 'only') })),
         unread: (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id > ? AND creature <> 0 AND kind = 'said'", r.id as number, r.read_id as number) as { n: number }).n,
+        again: r.again_id === null ? 0 : (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id >= ? AND creature <> 0 AND kind = 'said'", r.id as number, r.again_id as number) as { n: number }).n,
         last: last ? this.view(last) : null, ...this.leadOf(r),
       }
     })
@@ -956,8 +961,14 @@ export class Chat {
   see(roomId: unknown, wordId?: unknown): Row {
     const r = this.room(roomId)
     const last = (this.one('SELECT coalesce(max(id), 0) AS n FROM words WHERE room_id = ?', r.id as number) as { n: number }).n
-    this.run('UPDATE rooms SET read_id = max(read_id, ?) WHERE id = ?', typeof wordId === 'number' ? Math.min(wordId, last) : last, r.id as number)
+    this.run('UPDATE rooms SET again_id = NULL, read_id = max(read_id, ?) WHERE id = ?', typeof wordId === 'number' ? Math.min(wordId, last) : last, r.id as number)
     return r
+  }
+  /** New again from this message on, until the owner opens the room the next time. What was read before stays read for everybody else who asks. */
+  seeAgain(roomId: unknown, wordId: unknown): void {
+    const r = this.room(roomId)
+    if (typeof wordId !== 'number' || !this.one("SELECT 1 AS y FROM words WHERE id = ? AND room_id = ? AND kind = 'said' AND creature <> ?", wordId, r.id as number, PERSON)) throw new No('there is no such message of an agent here', 404)
+    this.run('UPDATE rooms SET again_id = ? WHERE id = ?', wordId, r.id as number)
   }
   /** Counts as read what was said up to then, in a room whose words came from elsewhere just now. */
   seeUntil(roomId: number, at: number): void {

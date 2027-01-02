@@ -44,6 +44,13 @@ export async function archive(b, on, done) {
   say(on ? 'Archived. It is kept as it is.' : 'It is back, and can be worked on again.', on ? { undo: () => archive(b, false, done) } : {})
   await done()
 }
+const TWO = 'M9 8h11v12H9zM6 16H4V4h11v2'
+/** Makes a second one of it and shows that. */
+async function copy(b, open) {
+  let v
+  try { v = (await post(`/whiteboards/${b.id}/copy`, {})).whiteboard } catch (err) { return fail(err.status === 404 ? { message: 'This home is too old to copy a whiteboard. Update it in App settings.' } : err) }
+  say(`This is the copy: “${v.title}”.`); open(v)
+}
 /** Those being deleted: an open one is not asked for again while its page is left. */
 export const leaving = new Set()
 /** Deletes one after a question, or archives it when that is enough. `gone`: after it was deleted. */
@@ -58,8 +65,8 @@ export async function drop(b, done, gone) {
 }
 /** What can be done with a whole whiteboard, under its three dots. An agent's own stays with it as long as it lives. */
 export const canGo = (b) => b.own === null || b.left === true
-export const moreOf = (b, shut, done, gone) => html`<div data-ui class="wbpop wbmm" role="group" aria-label=${`What to do with ${b.title}`} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); shut() } }}>
-<button type="button" class="wbop" onclick=${() => { shut(); void archive(b, !b.closed, done) }}>${pic(b.closed ? BACK : BOX, 20)}<span><b>${b.closed ? 'Bring it back' : 'Archive'}</b><small>${b.closed ? 'It can be worked on again' : 'Out of the way, kept as it is'}</small></span></button>
+export const moreOf = (b, shut, done, gone, open = null) => html`<div data-ui class="wbpop wbmm" role="group" aria-label=${`What to do with ${b.title}`} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); shut() } }}>
+${open ? html`<button type="button" class="wbop" onclick=${() => { shut(); void copy(b, open) }}>${pic(TWO, 20)}<span><b>Make a copy</b><small>${b.room === null || b.own !== null ? 'For you, to change as you like' : 'For the same people'}</small></span></button>` : ''}<button type="button" class="wbop" onclick=${() => { shut(); void archive(b, !b.closed, done) }}>${pic(b.closed ? BACK : BOX, 20)}<span><b>${b.closed ? 'Bring it back' : 'Archive'}</b><small>${b.closed ? 'It can be worked on again' : 'Out of the way, kept as it is'}</small></span></button>
 <button type="button" class="wbop del" onclick=${() => { shut(); void drop(b, done, gone) }}>${pic(BIN, 20)}<span><b>Delete</b><small>Gone for good, for everyone</small></span></button></div>`
 export const dots = (b, open, press, cls = 'wbmo') => html`<button type="button" data-ui class=${cls} aria-label=${`More: ${b.title}`} aria-expanded=${String(open)} onclick=${press}>${icon('more', 22, 3)}</button>`
 

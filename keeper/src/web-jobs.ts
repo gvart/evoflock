@@ -139,7 +139,7 @@ export function jobRoutes(c: JobContext) {
       if (!jid) return null
       if (word === '') return method === 'PATCH' ? ['changed', (b, t) => all.change(id, ...chosen(b, () => b.text ?? all.get(id).text, t))] : method === 'DELETE' ? ['removed', () => all.remove(id)] : null
       if (method !== 'POST') return null
-      const one: Record<string, Does[1]> = { answer: (b) => all.answer(id, b), again: (b) => all.again(id, b), good: () => all.good(id), 'take-back': () => all.takeBack(id), undo: () => all.undo(id), pause: () => all.pause(id), go: () => all.goOn(id), stop: () => all.stop(id), seen: () => all.see(id) }
+      const one: Record<string, Does[1]> = { answer: (b) => all.answer(id, b), again: (b) => all.again(id, b), good: () => all.good(id), 'take-back': () => all.takeBack(id), undo: () => all.undo(id), pause: () => all.pause(id), go: () => all.goOn(id), stop: () => all.stop(id), once: () => all.once(id), seen: () => all.see(id) }
       return Object.hasOwn(one, word) ? [word, one[word]!] : null
     }
     const d = does()

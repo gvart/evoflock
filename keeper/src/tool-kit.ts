@@ -97,14 +97,20 @@ export function remembered<T>(at: Pick<At, 'key' | 'now'>, what: string, ask: ()
   return value
 }
 export const forgotten = (at: Pick<At, 'key'>, what: string): void => { kept.delete(`${at.key} ${what}`) }
-/** The time from which everyone is to see something, as an agent gives it. null: at once. */
-export function laterTime(v: unknown, at: At): number | null {
+/** The time from which everyone is to see something, as an agent gives it. null: at once. `agreed`: the person said yes to it, which the card
+ *  told them means at once when that time is over by then: nobody asks them a second time. */
+export function laterTime(v: unknown, at: At, agreed = false): number | null {
   if (v === undefined) return null
   const t = typedTime(String(v), at.zone)
   if (!t || t.day) throw new Refused(400, 'publish_at must be a day and a time, such as 2026-12-24T18:00')
   // a service would take it as now, which is not what was asked
+  if (t.at <= at.now && agreed) return null
   if (t.at <= at.now) throw new Refused(400, `publish_at is over: it is ${shownTime(at.now, at.zone)} now. Ask again with a later time`)
   return t.at
 }
+/** What the card says of that time. */
+export const fromThen = (t: number, at: At): string => `Everyone from ${clockOf(t, at)}, or at once if your yes comes later`
+/** What an agent is told when that was so. */
+export const WENT_LATE = 'The time in publish_at was over when your person said yes, so it went out at once.'
 /** 2026-12-24, 18:00 */
 export const clockOf = (t: number, at: At): string => shownTime(t, at.zone).slice(0, 16).replace('T', ', ')
