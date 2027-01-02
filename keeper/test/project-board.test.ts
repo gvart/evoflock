@@ -404,3 +404,51 @@ test('a ticket that is taken out is told to whoever it was given to, also before
   all.stepDrop(p.id, p.steps[0]!.id)
   assert.deepEqual(news(2).filter((e) => e[0] === 'taken'), [['taken', 1, false]])
 })
+
+test('tickets of a file come into a project put aside: nobody is woken, a name is a note, and the same file adds nothing twice', () => {
+  const { all, act, news, now } = world()
+  const p = all.create(GUIDE); all.start(p.id)
+  const told = news.length
+  const file = ['Issue key,Summary,Status,Assignee,Due date,Labels,Comment,Comment', 'SHOP-1,Fix the cart,In Progress,Dana Smith,2027-03-06,web,First look,"Second, with a comma"', 'SHOP-2,Write the welcome letter,To Do,,,,,', 'SHOP-3,Old prices,Done,Jon,,,,', 'SHOP-4,Spring stock,Shipped to customers,,,,,', ',,To Do,,,,,'].join('\n')
+  // first only what would come
+  const would = all.bringIn(p.id, { name: 'work.csv', text: file }).came
+  assert.deepEqual([would.kind, would.would, would.done, would.doing, would.todo, would.have, would.left.empty, would.names, would.added], ['jira', 4, 1, 1, 2, 0, 1, 2, 0])
+  assert.deepEqual(would.ask, [{ word: 'Shipped to customers', n: 1, to: null }])
+  assert.equal(all.get(p.id).steps.length, 3)
+  // then they come, the unknown word where its person says
+  const r = all.bringIn(p.id, { name: 'work.csv', text: file, add: true, states: { 'Shipped to customers': 'done' } })
+  assert.deepEqual([r.came.added, r.came.done], [4, 2])
+  const v = r.project!, by = (t: string) => v.steps.find((s) => s.title === t)!, col = (id: string) => v.columns.find((c) => c.id === id)!.kind
+  assert.deepEqual(['Fix the cart', 'Write the welcome letter', 'Old prices', 'Spring stock'].map((t) => [by(t).state, col(by(t).column)]), [['waits', 'doing'], ['waits', 'todo'], ['done', 'done'], ['done', 'done']])
+  assert.equal(by('Fix the cart').who?.name, 'Alba')
+  assert.equal(by('Fix the cart').due?.on, '2027-03-06')
+  assert.deepEqual(by('Fix the cart').comments.map((c) => c.text), ['From work.csv, there SHOP-1. Dana Smith had it. It stood in “In Progress”. Labels: web.', 'First look', 'Second, with a comma'])
+  // nothing started: nobody heard of it, and settling hands none of them out
+  now.t += 5 * MIN; all.settle()
+  assert.equal(news.length, told)
+  assert.ok(all.get(p.id).steps.filter((s) => s.title === 'Fix the cart' || s.title === 'Write the welcome letter').every((s) => s.state === 'waits'))
+  assert.ok(all.log(p.id).some((l) => l.what === 'brought in' && l.words === '4 from work.csv'))
+  // nor does whoever leads take one up by itself
+  assert.throws(() => act(1, 'take', { step: by('Write the welcome letter').n }), /rests until your person takes it up/)
+  // the same file again adds nothing; one more line adds only that
+  assert.throws(() => all.bringIn(p.id, { name: 'work.csv', text: file, add: true }), /all of them from this file already/)
+  const more = all.bringIn(p.id, { name: 'work.csv', text: `${file}\nSHOP-5,Count the boxes,To Do,,,,,`, add: true }).came
+  assert.deepEqual([more.added, more.have], [1, 4])
+  // its person takes one up: then whoever leads has it
+  const up = all.stepChange(p.id, by('Write the welcome letter').id, { on: true })
+  assert.notEqual(up.steps.find((s) => s.title === 'Write the welcome letter')!.state, 'waits')
+  // a file that is none is refused in words
+  assert.throws(() => all.bringIn(p.id, { name: 'x.csv', text: 'a,b\n1,2' }), /no column says what a ticket is called/)
+  assert.throws(() => all.bringIn(p.id, { name: 'x.csv', text: file, states: { x: 'later' } }), /todo, doing or done/)
+})
+
+test('a large file: what is open past 50 still comes, as it rests, and a board takes no more than it holds', () => {
+  const { all } = world()
+  const p = all.create(GUIDE); all.start(p.id)
+  const file = ['Title,Status', ...Array.from({ length: 600 }, (_, i) => `Ticket ${i + 1},${i % 3 === 0 ? 'Done' : 'To do'}`)].join('\n')
+  const t0 = Date.now(), r = all.bringIn(p.id, { name: 'big.csv', text: file, add: true })
+  assert.deepEqual([r.came.added, r.came.full], [497, 103])
+  assert.ok(Date.now() - t0 < 5_000)
+  // the team can still add one of its own: what rests from a file is not counted as open
+  assert.equal(all.stepAdd(p.id, { title: 'One more', who: 2 }).steps.filter((s) => s.title === 'One more').length, 1)
+})

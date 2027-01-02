@@ -10,12 +10,13 @@ import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { handedTicket } from '../lib/ticket-cards.js'
 import { ago, date, weekday, when } from '../lib/time.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
+import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
 import { sign } from './connections-brands.js'
 import { stripsNow } from '../lib/extension-strip.js'
 import { at, here, idOr, people, something, wants, who } from './projects.js'
+import { fileView } from './project-file.js'
 
 const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 export const boardTo = (cx, p, ...more) => cx.href('projects', { sub: [p.id, 'board', ...more] })
@@ -59,6 +60,7 @@ function restsAs(p, s) {
   if (s.unchecked && s.state === 'done') return 'Nobody else checked it'
   if (s.state === 'done' || needs(p, s)) return ''
   if (s.state === 'stuck') return `Stuck, ${p.lead ? nameIn(p.lead) : 'whoever is in charge'} sees to it`
+  if (s.fromFile) return 'From a file'
   if (s.aside) return s.outside ? 'Waits outside' : 'Put aside'
   if (s.lab) return 'Waits for the Lab'
   if (s.rounds > 0 && !s.station && s.state !== 'waits') return s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`
@@ -75,10 +77,12 @@ function drawn(s) {
   return pic ? html`<img class="pbi" src=${fileUrl(pic.id)} alt="" loading="lazy">` : ''
 }
 /** One ticket on the board: whose it is, what it is, how it stands, and its key. The whole card opens it. */
+/** The mark of a ticket that belongs to nobody yet: it came from a file. */
+const nobody = html`<span class="pbnb" aria-hidden="true">${icon('file', 13)}</span>`
 export function ticketCard(cx, p, s, { drag = null } = {}) {
   const n = s.comments.length, rests = restsAs(p, s)
   return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
-<a href=${boardTo(cx, p, s.id)} draggable="false" onkeydown=${drag ? (e, el) => drag.key(e, s, el) : null} aria-keyshortcuts=${drag ? 'Shift+ArrowLeft Shift+ArrowRight' : null} aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
+<a href=${boardTo(cx, p, s.id)} draggable="false" onkeydown=${drag ? (e, el) => drag.key(e, s, el) : null} aria-keyshortcuts=${drag ? 'Shift+ArrowLeft Shift+ArrowRight' : null} aria-label=${`${s.key}, ${s.title}, ${s.fromFile ? 'nobody yet' : s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: s.fromFile ? nobody : who(s.who, 22), name: s.fromFile ? 'Nobody yet' : s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
 <span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${dueMark(s)}${againMark(s)}${costMark(p, s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
 
@@ -156,6 +160,11 @@ function filtered(cx, p, l) {
  *  ("stuck", "due again", "comes back", "to pay"), so that a board of months can be asked for those. */
 const found = (p, s) => [s.key, s.title, s.who ? nameIn(s.who) : 'you', s.about, s.result ?? '', s.state === 'stuck' ? 'stuck' : '', s.state === 'asks' ? 'asks you' : '', s.state === 'shown' ? 'shows you' : '', restsAs(p, s) ?? '',
   s.again ? `comes back round ${s.again.round}${s.again.late ? ' due again' : ''}` : '', s.cost ? (s.cost.paid ? 'paid' : 'to pay') : '', dueSays(s)?.[0] ?? '', s.outside ? `waits outside ${s.outside.who}` : ''].join(' ').toLowerCase()
+/** Every ticket of the project as a CSV on the person's computer, those that were put away too. */
+async function saveFile(cx, p) {
+  try { const r = await get(at(p, '/tickets.csv')), a = document.createElement('a'), url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv;charset=utf-8' })); a.href = url; a.download = r.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000); say(`${r.tickets} ${r.tickets === 1 ? 'ticket is' : 'tickets are'} in ${r.name}.`) }
+  catch { say('The file could not be made. Try once more.', { bad: true }) }
+}
 /** Between its rounds a ticket that comes back rests: one line under what is to do, with its day. */
 const resting = (cx, p) => {
   const l = filtered(cx, p, here(p).filter((s) => s.again && s.state === 'done' && s.again.next)).sort((a, b) => a.again.next.localeCompare(b.again.next))
@@ -171,7 +180,7 @@ function boardView(cx, p) {
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? [...l.slice(0, cap), ...l.slice(cap).filter((s) => s.id === cx.state.moved)] : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - list.length} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}${c.kind === 'done' && p.away && c.id === p.columns.findLast((x) => x.kind === 'done').id ? html`<a class="pbol" href=${boardTo(cx, p, 'older')}>${p.away} older ${p.away === 1 ? 'one is' : 'ones are'} put away</a>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - list.length} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}${c.kind === 'done' && p.away && c.id === p.columns.findLast((x) => x.kind === 'done').id ? html`<a class="pbol" href=${boardTo(cx, p, 'older')}>${p.away} older ${p.away === 1 ? 'one is' : 'ones are'} put away</a>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}<p class="pbsv"><a class="tx" href=${boardTo(cx, p, 'file')}>Bring tickets in from a file</a>, or <button type="button" class="tx" onclick=${() => saveFile(cx, p)}>save these as a file</button> for a spreadsheet</p>`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 
@@ -204,6 +213,7 @@ function why(cx, p, s, put) {
   // said also when it is done: a ticket must not look checked when only its builder could have
   if (s.unchecked) return box(`Nobody else checked it. ${s.builtBy ? nameIn(s.builtBy) : 'Whoever did it'} did it, and nobody else in the team checks.`, '')
   if (s.state === 'done' || OVER.includes(p.state)) return ''
+  if (s.fromFile) return html`<div class="pby"><p><b>It came from a file and belongs to nobody yet.</b> Nobody works on it. Take it up and ${s.who ? `${nameIn(s.who)} has` : 'you have'} it, or choose somebody else under “Who does it” first.</p><button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” is taken up.`)}>Take it up</button></div>`
   if (s.aside) return box(`${s.who ? nameIn(s.who) : 'Somebody'} put it aside for now.`, s.aside, html`<button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” goes on.`)}>Go on with it</button>`)
   if (s.lab) return box('It waits for a result from the Lab, and goes on by itself then.', '')
   if (s.state === 'stuck' && p.lead && !s.up) return box(`It is stuck. ${nameIn(p.lead)} is in charge, and sees to it.`, s.said)
@@ -233,7 +243,7 @@ function ticketView(cx, p, s, w) {
   const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
   const back = async () => { if (await put({ away: false }, `${s.key} is on the board again.`)) { cx.state.one = null; cx.state.older = null } }
   return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p, ...(s.away ? ['older'] : []))}>${s.away ? 'Put away' : 'Board'}</a>${s.away ? html`<div class="pbaw" role="note"><p><b>Put away ${when(s.away)}.</b> It is kept as it was and is no longer on the board.</p>${OVER.includes(p.state) ? '' : html`<button type="button" class="btn xs" onclick=${back}>Bring it back</button>`}</div>` : ''}${mine.map((x) => wants(cx, p, x))}
-<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${rounds}${comments(cx, p, s)}</div></article>
+<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: s.fromFile ? nobody : who(s.who, 22), name: s.fromFile ? 'Nobody yet' : s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${rounds}${comments(cx, p, s)}</div></article>
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
 ${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}
@@ -241,7 +251,7 @@ ${day ? fact('Has to be by', dayForm()) : s.due ? fact('Has to be by', html`<b>$
 ${!OVER.includes(p.state) && !p.endless && (a || cx.state.again) ? fact('Comes back', html`${pick({ value: a ? `${a.every}:${a.on}` : '', label: 'Comes back', options: againOptions(a), onchange: setAgain })}${a ? html`<span class="pbdw">${a.late ? html`Round ${a.round} is still open, and its next day is here. ${chip('Due again', 'need')} Done now counts once. <button type="button" class="btn xs" onclick=${() => put({ skip: true }, `Round ${a.round} is left out.`)}>Skip round ${a.round}</button>` : s.state === 'done' ? `Round ${a.round} is done. Round ${a.round + 1} begins ${a.next ? dayOf(a.next) : 'then'}.` : `This is round ${a.round}.${a.next ? ` The next begins ${dayOf(a.next)}.` : ''}`}</span>` : ''}`) : a ? fact('Comes back', againSays(a)) : ''}
 ${cost ? fact('Costs you', costForm()) : s.cost ? fact('Costs you', html`<b>${coins(p, s.cost.amount)}</b> ${chip(s.cost.paid ? 'Paid' : 'Promised', s.cost.paid ? 'ok' : '')}<span class="pbdw">Your own money. Evoflock only keeps count.</span>${live_ ? html`<span class="tg"><button type="button" class="btn xs" onclick=${() => put({ paid: !s.cost.paid })}>${s.cost.paid ? 'Not paid yet' : 'It is paid'}</button><button type="button" class="tx" onclick=${() => cx.set({ cost: { n: String(s.cost.amount) } })}>Change it</button></span>` : ''}`) : ''}
 ${s.outside ? html`${fact('Waits for', html`<b>${s.outside.who}</b>`)}${fact('Asked', when(s.outside.asked))}${s.outside.look ? fact('Looks again', html`${when(s.outside.look)}<span class="pbdw">${s.who ? nameIn(s.who) : 'You'} ${s.who ? 'is woken then' : 'look then'}</span>`) : ''}` : ''}
-${fact('Now', s.outside ? 'Waits for somebody outside' : s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a class="pbaf" href=${boardTo(cx, p, x.id)}>${x.key}<span>${x.title}</span></a>`)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
+${fact('Now', s.fromFile ? 'Rests as it came from a file' : s.outside ? 'Waits for somebody outside' : s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a class="pbaf" href=${boardTo(cx, p, x.id)}>${x.key}<span>${x.title}</span></a>`)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
 ${can && !s.due && !day ? html`<button type="button" class="tx pbda" onclick=${setDay}>Give it a day it has to be by</button>` : ''}${live_ && !s.cost && !cost ? html`<button type="button" class="tx pbda" onclick=${() => cx.set({ cost: { n: '' } })}>Say what it costs you</button>` : ''}${can && !a && !cx.state.again && !p.endless ? html`<button type="button" class="tx pbda" onclick=${() => cx.set({ again: true })}>Let it come back</button>` : ''}${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
 }
 
@@ -298,6 +308,7 @@ ${o.list === null ? html`<p class="sm" role="status">Fetching them.</p>` : o.lis
 export function board(cx, p, w) {
   const x = cx.sub[2]
   if (x === 'older') return olderView(cx, p)
+  if (x === 'file') return fileView(cx, p, { boardTo, saveFile })
   let s = /^\d+$/.test(x ?? '') ? here(p).find((t) => t.id === Number(x)) : null
   // one that was put away is not among what the page was sent: it is fetched when it is opened
   if (!s && /^\d+$/.test(x ?? '') && p.away) {

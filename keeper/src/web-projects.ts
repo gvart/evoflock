@@ -4,7 +4,8 @@ import { No, type Chat, type People } from './chat.ts'
 import type { Fit } from './job-fit.ts'
 import type { Day } from './project-hours.ts'
 import { timeOf, type Pace, type Time } from './project-time.ts'
-import { Projects, type ProjectView, type Waiting } from './projects.ts'
+import { Projects, type ProjectView, type StepView, type Waiting } from './projects.ts'
+import { write } from './ticket-files.ts'
 
 /** The projects of a team, for the owner: /api/team-projects and below. (/api/projects is what one creature made in its home.) */
 export type ProjectContext = {
@@ -19,7 +20,7 @@ export type ProjectContext = {
   /** whom this fits best, the best first */
   fits(text: string, many: number): Promise<Fit[]>
   json(res: ServerResponse, status: number, body: unknown): void
-  readBody(req: IncomingMessage): Promise<unknown>
+  readBody(req: IncomingMessage, max?: number): Promise<unknown>
   /** in the log of the page */
   log(payload: Record<string, unknown>): void
   /** who may use a connection of which kind now; null when that cannot be asked */
@@ -84,6 +85,14 @@ export function projectRoutes(c: ProjectContext) {
       if (at === '') return { projects: timed(all.list()), waiting: all.waiting() }
       if (pid && rest === '' && c.kinds && c.people.ids().some((i) => c.people.wants?.(i))) { const k = await c.kinds().catch(() => null); all.has = (i) => (k ? k.get(i) ?? new Set() : null) }
       // the tickets that were put away: the newest first, those with the words, and one of them in full
+      // every ticket of it as a file for a spreadsheet, those put away too: one line each, as the person reads them on the board
+      if (pid && rest === '/tickets.csv') {
+        const v = all.get(id), key = new Map(v.steps.map((s) => [s.n, s.key])), col = new Map(v.columns.map((c) => [c.id, c.name])), day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+        const back = (a: NonNullable<StepView['again']>) => (a.every === 'week' ? `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][a.on]}` : a.every === 'month' ? `Every month on day ${a.on}` : `${a.on} days after it was done`)
+        const rows = v.steps.filter((s) => s.state !== 'dropped').map((s) => ({ key: s.key, title: s.title, about: s.about, status: col.get(s.column) ?? '', who: s.who?.name ?? 'You', priority: s.priority ?? 'normal', due: s.due?.on ?? null, comesBack: s.again ? back(s.again) : null, costs: s.cost?.amount ?? null, paid: s.cost ? s.cost.paid : null,
+          after: s.after.map((n) => key.get(n) ?? '').filter(Boolean), result: s.result, done: s.state === 'done' ? day(s.since) : null, comments: s.comments.map((c) => `${c.who?.name ?? 'You'}: ${c.text}`) }))
+        return { name: `${v.name.replace(/[^\p{L}\p{N} ,.-]+/gu, '').trim().slice(0, 60) || 'Tickets'}.csv`, tickets: rows.length, csv: write(rows) }
+      }
       if (pid && rest === '/away') { const words = (q.get('q') ?? '').trim().toLowerCase(), l = all.get(id).steps.filter((s) => s.away !== null).filter((s) => !words || `${s.key} ${s.title} ${s.about} ${s.result ?? ''} ${s.who?.name ?? 'you'}`.toLowerCase().includes(words)).sort((a, b) => b.since - a.since); return { total: l.length, steps: l.slice(0, 200).map((s) => ({ id: s.id, key: s.key, title: s.title, who: s.who, state: s.state, since: s.since })) } }
       if (pid && step && !step[2]) { const s = all.get(id).steps.find((x) => x.id === Number(step[1])); if (!s) throw new No('no such step', 404); return { step: s } }
       if (pid && rest === '') return { project: whole(all.get(id)), waiting: all.waiting().filter((w) => w.project === id) }
@@ -93,6 +102,16 @@ export function projectRoutes(c: ProjectContext) {
     if (req.headers.origin === undefined) throw new No('cross-origin request refused', 403)
     const read = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw new No((err as Error).message) } }
     // changes nothing: asked while the owner writes
+    // tickets of a file: without `add` it says what would come, with it they come, put aside
+    if (method === 'POST' && pid && rest === '/tickets-file') {
+      let b: Record<string, unknown>
+      try { b = obj(await c.readBody(req, 12_000_000)) } catch (err) { throw new No((err as Error).message) }
+      try {
+        const r = all.bringIn(id, b)
+        if (r.project) c.log({ do: 'team-project-brought-in', ok: true, project: id, tickets: r.came.added })
+        return { ok: true, came: r.came, ...(r.project ? { project: lean(whole(r.project)) } : {}) }
+      } catch (err) { if (err instanceof No && b.add === true) c.log({ do: 'team-project-brought-in', ok: false, project: id, error: err.message }); throw err }
+    }
     if (method === 'POST' && at === '/fit') return { ok: true, fit: await fit((await read()).text) }
     const does = (): [string, (b: Record<string, unknown>) => unknown] | null => {
       if (at === '') return method === 'POST' ? ['made', (b) => all.create(b)] : null
