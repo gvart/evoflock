@@ -93,6 +93,8 @@ export const NEWS: readonly New[] = [
     text: "use_packages can also bring a browser, Chromium, when you live in a container: to look at a page, or to try something you built as people see it. It is large, so your person is asked once for the home. Without the internet it opens only your own pages." },
   { id: "film-page", from: [477], when: (h) => h.commands && h.person && h.films, tools: ["film_page"],
     text: "film_page films a page in the browser while a pointer clicks, types and scrolls as you say: for a video that shows a tool or a website, or to show your person what you built. It tells when each step began, so that a voice, subtitles and cuts can follow." },
+  { id: "look-later", from: [999], when: (h) => h.inProject, tools: ["project_step.yes_to"],
+    text: "When something of a step goes out to people, such as a video, say with project_step in how many days you want to look at it: you are woken then to see how it did, also when the project is done. A step you put aside comes back to you in the same way. And if all of a step was a call your person said yes to, give the id of that call when you hand it in, and they are not asked twice." },
 ];
 
 /** state: the ids of what it was told, as a list */

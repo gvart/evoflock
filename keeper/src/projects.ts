@@ -80,6 +80,8 @@ export type Cost = { id: number; usd: number; counted: boolean; week?: number; m
 export type HandOver = { id: number; of: Life; heir: Life; at: number; /** when the projects and whiteboards were there */ doneAt: number | null; /** what did not go along */ trouble: string | null }
 export type Stretch = { id: number; creature: number; from: number; to: number | null }
 
+/** What one is called with for a step of a project: with it goes, whole, what the steps before it brought. */
+export const MAX_CALL = 20_000
 const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, /* what a creature writes with project_step: the same number stands there */ MAX_TOLD = 2000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_HOURS = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_HOPE = 300, MAX_MINUTES = 30 * 24 * 60
 /** How often one step can be handed out without the owner, and how often it can be taken up: two creatures must not keep each other busy for ever. */
 const MAX_INVOLVE = 20, MAX_RULE = 300, MAX_DECIDED = 500, SHOWN_DECIDED = 50
@@ -173,6 +175,11 @@ export const only = (o: Row, keys: string[]) => { const x = Object.keys(o).filte
 /** What everyone who is called for a step is told last, and always whole. */
 const ITS_PART = 'The files that are meant for it come with this. Hand in what you made as files, and say in a few lines what you made, what you assumed, and what should be checked. For everything in it that is not your own work (music, pictures, sounds, a voice, words of others), say where it is from and under which licence it may be used; if you do not know, say so.'
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
+const daysIn = (v: unknown): number | null => {
+  if (v === undefined || v === null) return null
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 90) throw new No('look_in must be a whole number of days from 1 to 90')
+  return v
+}
 const minutesIn = (v: unknown): number | null => {
   if (v === undefined || v === null) return null
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > MAX_MINUTES) throw new No(`minutes must be a whole number from 1 to ${MAX_MINUTES}`)
@@ -515,7 +522,8 @@ export class Projects {
     this.setStep(s, 'ready')
     if (what === 'back') this.callOff(s, false)
     this.run(`UPDATE steps SET up = 0${what === 'back' ? ', called = NULL' : ''} WHERE id = ?`, s.id)
-    if (!quiet) this.tell(p, doer(s), what, { step: s, words: said, by, wakes: true })
+    // who only checks what somebody called for it makes is woken by that one's result, not before there is one
+    if (!quiet) this.tell(p, doer(s), what, { step: s, words: said, by, wakes: s.calls === null || (what !== 'step' && what !== 'back') })
   }
   /** What can begin now begins, and a project whose steps are all done is done. */
   private advance(id: number, by: Life | null, quiet = false): void {
@@ -724,10 +732,14 @@ export class Projects {
       const p = this.project(s.project), by = s.who === PERSON ? leadOf(p) : doer(s)
       if (by.creature === PERSON) return []
       const rests = this.restsOn(s).filter((x) => x.state === 'done' || x.state === 'shown')
-      const text = [`This is one step of the project ${JSON.stringify(p.name)}${p.about ? `, which is about: ${short(p.about, 600)}` : ''}`, `Your step: ${s.title}${s.about ? `\n${s.about}` : ''}`, ...(s.said ? [`Asked of it now: ${s.said}`] : []),
-        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${short(x.result ?? '', 500)}`)].join('\n\n')
-      const files = [...this.taken(p, s), ...rests.flatMap((x) => JSON.parse(x.files) as FileRef[])]
-      return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: `${short(text, 4000 - ITS_PART.length)}\n\n${ITS_PART}`, files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
+      // what was made before, when it is done again: whoever is called knows nothing of an earlier time
+      const before = s.said && s.result !== null ? s : null
+      // what it does first, as its task is called by that; what it works from last and whole: a text to speak stands there
+      const text = [`${s.title}: one step of the project ${JSON.stringify(p.name)}${p.about ? `, which is about: ${short(p.about, 600)}` : ''}`, ...(s.about ? [s.about] : []), ...(s.said ? [`Asked of it now: ${s.said}`] : []), ITS_PART,
+        ...(before ? [`What was made for it before, which is to be different now: ${before.result}`] : []),
+        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${x.result ?? ''}`)].join('\n\n')
+      const files = [...this.taken(p, s), ...rests.flatMap((x) => JSON.parse(x.files) as FileRef[]), ...(before ? JSON.parse(before.files) as FileRef[] : [])]
+      return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: short(text, MAX_CALL), files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
     })
   }
   /** It was called for a step, as the job `job`; 0: it could not be called, and whoever does the step sees to it. */
@@ -1485,15 +1497,16 @@ export class Projects {
       })
       case 'leave': return this.tx(() => {
         // with a reason it rests, and is not theirs to do until somebody takes it up again
-        const why = text(v.text, 'why you put it aside', MAX_TOLD), s = mineStep(why ? ['ready', 'working'] : ['working'])
+        const why = text(v.text, 'why you put it aside', MAX_TOLD), s = mineStep(why ? ['ready', 'working'] : ['working']), days = daysIn(v.look_in)
+        if (days !== null && !why) throw new No('say in text why it rests until then')
         this.checkNames([why], this.team(p), me, false)
         this.stopWork(s)
         if (!why) { this.setStep(s, 'ready'); this.note(p, me, 'left', s); return say('You left it for now. It is still yours to do next. If it should rest, leave it again and say why in text.') }
         this.setStep(s, 'waits')
-        this.run('UPDATE steps SET aside = ? WHERE id = ?', why, s.id)
+        this.run('UPDATE steps SET aside = ?, look_at = ? WHERE id = ?', why, days === null ? null : this.now() + days * DAY, s.id)
         this.note(p, me, 'put aside', s, why)
         const next = this.alone(p) ? this.goOn(me) : null
-        return say(`Step ${s.n} is put aside. It is not yours to do until you take it up again, or your person wants it done.${next ? ` ${next}` : ''}`)
+        return say(`Step ${s.n} is put aside. ${days === null ? 'It is not yours to do until you take it up again, or your person wants it done.' : `You are woken for it in ${days} day${days === 1 ? '' : 's'}; until then nothing in it is yours to do.`}${next ? ` ${next}` : ''}`)
       })
       // the names were looked up in the lab before this
       case 'wait': return this.tx(() => {
@@ -1506,7 +1519,7 @@ export class Projects {
         return say(`Step ${s.n} rests until the lab has the result of ${drafts.map((d) => JSON.stringify(d)).join(', ')}. Nothing in it is yours to do until then; you are woken for it, so do not look again and again.${next ? ` ${next}` : ''}`)
       })
       case 'hand_in': {
-        const s = mineStep(['ready', 'working']), result = text(v.text, 'what came of it', MAX_RESULT)
+        const s = mineStep(['ready', 'working']), result = text(v.text, 'what came of it', MAX_RESULT), lookIn = daysIn(v.look_in)
         if (s.station !== null) throw new No(s.station === 'check' ? 'this is somebody else\'s work that you check: let it pass or send it back with project_check' : 'this was checked, and you send it out: say with project_check whether it is out', 409)
         if (!result) throw new No('say in a few words what came of it')
         const pull = pullOf(v.pull_request)
@@ -1518,13 +1531,17 @@ export class Projects {
           this.stopWork(now)
           this.run('UPDATE steps SET result = ?, result_by = ?, files = ?, handed_at = ? WHERE id = ?', result, me.creature, JSON.stringify(files), this.now(), now.id)
           if (p.endless) this.outcome(p, now, { helped: v.helped, learned: v.learned, look_in: v.look_in, by: me }, false)
+          else this.run('UPDATE steps SET look_at = ? WHERE id = ?', lookIn === null ? null : this.now() + lookIn * DAY, now.id)
           this.unshow(now)
           if (single) this.chat().hold(files, `result ${now.id}`)
           this.note(p, me, 'handed in', now, result)
+          if (!p.endless && lookIn !== null) this.note(p, me, 'looks later', now)
           // another one looks at it before it counts, where the team has somebody for that
           this.run('UPDATE steps SET built_by = ?, built_life = ?, checked_by = NULL, checked_life = NULL, out_by = NULL, out_life = NULL, commit_sha = NULL, pull = ? WHERE id = ?', me.creature, me.life, pull ?? now.pull, now.id)
           if (!single && this.toStation(p, this.stepOf(p, now.id), 'check', me, result)) return say('Handed in. Somebody else in the team checks it before it counts as done: you are told when it passed, or what should be different. Do not take it further yourself.')
-          if (this.needsYes(p, now)) { this.setStep(now, 'shown'); const next = single ? this.goOn(me) : null; return say(single ? `Handed in. Your person finds it under Work; you are told if something should be different. Say to them in a line or two what they have now.${next ? ` ${next}` : ''}` : 'Handed in. Your person looks at it first; you are told if something should be different.') }
+          // what the person said yes to, and was then done just so, is not asked about a second time
+          const agreed = typeof v.agreedAt === 'number' && v.agreedAt >= Math.max(p.created_at, ...this.restsOn(now).map((x) => x.handed_at ?? 0))
+          if (!agreed && this.needsYes(p, now)) { this.setStep(now, 'shown'); const next = single ? this.goOn(me) : null; return say(single ? `Handed in. Your person finds it under Work; you are told if something should be different. Say to them in a line or two what they have now.${next ? ` ${next}` : ''}` : 'Handed in. Your person looks at it first; you are told if something should be different.') }
           this.finished(p, now, me, single)
           if (p.endless) return say('Kept with what was tried. Add what it made you think of to the list, or rest: you are woken when it is time to go on.')
           if (single) { const next = this.goOn(me); return say(next ? `Handed in. ${next}` : 'Handed in.') }
@@ -1822,6 +1839,20 @@ export class Projects {
       })
     }
     this.flush()
+  }
+  /** What is to be looked at again on a day: how something did that is out in the world by now, also when its project is done
+   *  long ago, and a step that was put aside until then. */
+  again(): void {
+    for (const s of this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE s.look_at <= ? AND ((s.state = 'done' AND p.endless = 0 AND p.state IN ('running', 'done', 'ended')) OR (s.state = 'waits' AND s.aside IS NOT NULL AND p.state = 'running'))", this.now())) this.tx(() => {
+      const p = this.project(s.project)
+      this.run('UPDATE steps SET look_at = NULL WHERE id = ?', s.id)
+      if (s.state === 'waits') { this.hand(p, s, null, 'step', `You put it aside until now: ${s.aside}`); return }
+      if (p.state === 'ended') return
+      // whoever made it, or else whoever is in charge
+      const me = doer(s), to = me.creature !== PERSON && this.people.life(me.creature)?.id === me.life ? me : leadOf(p)
+      this.note(p, to, 'looks again', s)
+      this.tell(p, to, 'look', { step: s, words: s.result, wakes: true })
+    })
   }
   /** Projects without an end: whoever is in charge is told when it is time to go on, and once a week that a report is due. */
   turns(): void {

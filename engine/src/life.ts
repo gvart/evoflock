@@ -14,7 +14,7 @@ import { describeBody } from "./hardware.ts";
 import type { FaceState } from "./face/server.ts";
 import { FIVE_HOURS, energyLevel, fiveDelta, mayWake, parseUsage, restInterval, weekDelta } from "./energy.ts";
 import { activeWindow, kindAt, restCap, restMinutes } from "./schedule.ts";
-import { goesOnIn, hiddenWork, IDLE_KEY, ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
+import { ASKED_YES_KEY, goesOnIn, hiddenWork, IDLE_KEY, ON_CALL, ON_CALL_JOB, ON_CALL_PROJECT, kindLine, takeTask, taskLine, workNow } from "./day.ts";
 import type { EnergyState, Usage } from "./energy.ts";
 import { birthText } from "./birth.ts";
 import { WAKE_INBOX_FILE, deliver } from "./nudge.ts";
@@ -1084,7 +1084,7 @@ export class Life {
     // at work for its person it goes on soon, unless it was sent to rest
     if (this.atWork()) {
       brain.setState(IDLE_KEY, brain.state(MOVED_KEY) === String(r.id) ? "0" : String((Number(brain.state(IDLE_KEY)) || 0) + 1));
-      const soon = r.ending === "asked" || status === "limit" || status === "error" ? null : goesOnIn(brain, kindAt(c.schedule, now, c.timeZone));
+      const soon = r.ending === "asked" || (status === "rested" && brain.state(ASKED_YES_KEY) === String(r.id)) || status === "limit" || status === "error" ? null : goesOnIn(brain, kindAt(c.schedule, now, c.timeZone));
       const w0 = brain.wakeById(r.id)!;
       if (soon !== null && w0.nextWakeAt !== null && w0.nextWakeAt > now + soon) brain.rest(r.id, { note: w0.note ?? MINIMAL_NOTE, nextWakeAt: now + soon, deepNext: w0.deepNext });
     }
