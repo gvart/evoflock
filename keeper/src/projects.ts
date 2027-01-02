@@ -7,7 +7,7 @@ import { No, PERSON, type Chat, type FileRef, type Life, type People } from './c
 import { DAYS, isZone, nextTime, type Day, type Repeat } from './job-times.ts'
 import { readStamp, type Stamp } from './steady.ts'
 import type { Seen } from './temporary.ts'
-import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
+import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, fitted, forAll, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
 
 /** Projects that several creatures work on together (KEEPER_DATA/board/projects.db): steps that rest on each other, who does
  *  each, who is in charge, and what it may cost. The web app and the board service each hold it open, as they do the chat.
@@ -57,7 +57,7 @@ export type Endless = { rhythm: Rhythm; /** when it is taken up next; null befor
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
   /** the letters before the number of its tickets, */ code: string; /** the columns of its board, */ columns: Column[]; /** whether they are its own, */ ownColumns: boolean
-  /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
+  /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** its person chose one layout for all projects (a project with `own` keeps its own), */ all: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
   /** every number the home counts of it, */ numbers: NumberView[]; /** and what was done and came in on each of the last seven days, the oldest first */ days: { done: number[]; came: number[] }
   id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]; /** who has which role; without a checker nothing is checked by another one */ roles: { who: Who; role: Role }[]
   /** of a team with roles: what it did in the last seven days, or in this week of one without an end */ work: TeamWork | null
@@ -235,6 +235,8 @@ export class Projects {
     this.db.exec(SCHEMA)
     this.db.exec('CREATE TABLE IF NOT EXISTS looks (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, step INTEGER NOT NULL, place TEXT NOT NULL, url TEXT NOT NULL, since INTEGER NOT NULL, due_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0)')
     this.db.exec('CREATE TABLE IF NOT EXISTS decided (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL, by_life INTEGER NOT NULL, step INTEGER, text TEXT NOT NULL)')
+    // what its person chose for all projects of the home: `overview` is the layout every project shows that has none of its own
+    this.db.exec('CREATE TABLE IF NOT EXISTS home (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
     this.db.exec('CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, step INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL, by_life INTEGER NOT NULL, text TEXT NOT NULL)')
     this.db.exec('CREATE INDEX IF NOT EXISTS comments_step ON comments(step)')
     this.db.exec('CREATE TABLE IF NOT EXISTS step_calls (step INTEGER NOT NULL, job INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (step, job))')
@@ -351,6 +353,9 @@ export class Projects {
       days: { done: days((f, t) => doneIn(f, t + (t >= now ? 1 : 0)).length), came: days((f, t) => logged(['came in'], f, t + (t >= now ? 1 : 0))) },
     }
   }
+  /** The layout of a project that has none of its own: the one its person chose for all projects, or the home's. */
+  private forAllOf(): Overview | null { const r = this.one<{ value: string }>("SELECT value FROM home WHERE key = 'overview'"); return r ? JSON.parse(r.value) as Overview : null }
+  private layout(p: Project): Overview { if (p.overview !== null) return overviewOf(p.overview); const all = this.forAllOf(); return all ? fitted(all, this.columns(p)) : OVERVIEW }
   /** The Overview is arranged anew. What it was is kept once, so that one change can be taken back. */
   private setOverview(p: Project, v: unknown, by: Life): void {
     if (v === 'undo') {
@@ -368,8 +373,16 @@ export class Projects {
       this.setOverview(this.project(p.id), JSON.parse(p.overview_want), of)
       return
     }
-    const next = v === null ? null : JSON.stringify(overviewFrom(v, overviewOf(p.overview), this.columns(p), this.team(p).map((l) => l.creature)))
-    if (next === p.overview || (next !== null && p.overview === null && next === JSON.stringify(OVERVIEW))) return
+    // one layout for every project: this one's, without what belongs to it alone. Only its person chooses that
+    if (v === 'all' || v === 'all-off') {
+      if (by.creature !== PERSON) throw new No('only your person chooses a layout for all projects', 403)
+      if (v === 'all') this.run("INSERT INTO home (key, value) VALUES ('overview', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", JSON.stringify(forAll(this.layout(p))))
+      else this.run("DELETE FROM home WHERE key = 'overview'")
+      this.note(p, by, v === 'all' ? 'overview for all' : 'overview for all off')
+      return
+    }
+    const next = v === null ? null : JSON.stringify(overviewFrom(v, this.layout(p), this.columns(p), this.team(p).map((l) => l.creature)))
+    if (next === p.overview || (next !== null && p.overview === null && next === JSON.stringify(this.layout(p)))) return
     this.run('UPDATE projects SET overview = ?, overview_was = ?, overview_by = ?, overview_life = ?, overview_at = ? WHERE id = ?', next, p.overview, by.creature, by.life, this.now(), p.id)
     this.note(p, by, 'overview')
   }
@@ -415,7 +428,7 @@ export class Projects {
     const said = new Map<number, Comment[]>()
     for (const c of this.all<{ id: number; step: number; at: number; by: number; by_life: number; text: string }>('SELECT c.* FROM comments c JOIN steps s ON s.id = c.step WHERE s.project = ? ORDER BY c.id', p.id)) said.set(c.step, [...(said.get(c.step) ?? []), { id: c.id, at: c.at, who: this.whoIn(p, { creature: c.by, life: c.by_life }), text: c.text }])
     return {
-      code, columns: cols, ownColumns: p.columns !== null, overview: { ...overviewOf(p.overview), own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
+      code, columns: cols, ownColumns: p.columns !== null, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
@@ -1425,7 +1438,7 @@ export class Projects {
     const name = (l: Life) => (l.creature === PERSON ? 'your person' : same(l, me) ? 'you' : team.some((t) => same(t, l)) ? this.nameIn(p, l) ?? 'a newcomer' : 'someone')
     const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : clean(t))
     return { project: n, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map(file) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, ...(() => { const g = this.pageOf(p); return g ? { page: { ...(g.repo ? { repo: g.repo } : {}), ...(g.how ? { how: read(g.how, g.by?.id ?? PERSON) } : {}), places: g.places.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, k === 'url' ? v : read(v, g.by?.id ?? PERSON)]))), ...(g.errors ? { errors: read(g.errors, g.by?.id ?? PERSON) } : {}) } } : {} })(), ...(p.hands_off ? { handsOff: true, involve: JSON.parse(p.involve) as string[] } : {}), team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
-      board: this.columns(p).map((c) => c.name), overview: overviewOf(p.overview),
+      board: this.columns(p).map((c) => c.name), overview: this.layout(p),
       steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, key: `${p.code ?? codeOf(p.name)}-${s.n}`, column: columnOf(this.columns(p), s, s.col).name, ...(s.priority === null ? {} : { priority: s.priority }), ...(() => { const c = this.all<{ by: number; by_life: number; text: string }>('SELECT by, by_life, text FROM (SELECT * FROM comments WHERE step = ? ORDER BY id DESC LIMIT 10) ORDER BY id', s.id); return c.length ? { comments: c.map((x) => ({ by: name({ creature: x.by, life: x.by_life }), text: read(x.text, x.by) })) } : {} })(), title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', ...(s.called === 0 ? { notThere: true } : {}), takes: this.taken(p, s).map((f) => clean(f.name)) }),
         ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now() }) } : {}), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
         ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map(file) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
@@ -1646,8 +1659,8 @@ export class Projects {
         const to = { ...(o.numbers === undefined ? {} : { numbers: o.numbers }), ...(panels === undefined ? {} : { panels }) }
         if (p.overview_asks) {
           // their person wants to be asked first: it is kept as a suggestion, the newest one only
-          const want = JSON.stringify(overviewFrom(to, overviewOf(p.overview), names, this.team(p).map((l) => l.creature)))
-          if (want === (p.overview ?? JSON.stringify(OVERVIEW))) return say('The Overview shows exactly that already.')
+          const want = JSON.stringify(overviewFrom(to, this.layout(p), names, this.team(p).map((l) => l.creature)))
+          if (want === JSON.stringify(this.layout(p))) return say('The Overview shows exactly that already.')
           this.run('UPDATE projects SET overview_want = ?, want_by = ?, want_life = ?, want_at = ? WHERE id = ?', want, me.creature, me.life, this.now(), p.id)
           this.note(p, me, 'overview asks')
           return say('Your person wants to be asked before this page changes. They see on the Overview what you suggest, and take it or not. Nothing changed yet, and there is nothing more for you to do about it.')
