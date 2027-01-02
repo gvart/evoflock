@@ -40,6 +40,11 @@ how = SynthesisConfig(speaker_id=a.get("speaker"), length_scale=voice.config.len
 rate = voice.config.sample_rate
 sounds = lambda l: [c for p in l for c in p if unicodedata.category(c)[0] == "L" and c not in "ˈˌːˑ"]
 
+def sound(s):
+    """The same with each name as it is said; the words that are given back stay as they are written."""
+    for x in a.get("say_as", []): s = re.sub(r"(?<!\w)" + re.escape(x["word"]) + r"(?!\w)", lambda _: x["as"], s)
+    return s
+
 def align(mine, said):
     """For each sound of the words alone, where it stands in what was said."""
     n, m = len(mine), len(said)
@@ -66,7 +71,7 @@ with wave.open(a["out"], "wb") as f:
             if not tokens: continue
             if words: still(0.25)
             begin, said, times = now, [], []
-            for c in voice.synthesize(s, how, include_alignments=True):
+            for c in voice.synthesize(sound(s), how, include_alignments=True):
                 f.writeframes(c.audio_int16_bytes)
                 t = now
                 if c.phoneme_alignments:
@@ -74,7 +79,7 @@ with wave.open(a["out"], "wb") as f:
                         for x in sounds([p.phoneme]): said.append(x); times.append((t, t + int(p.num_samples)))
                         t += int(p.num_samples)
                 now += len(c.audio_int16_array)
-            own = [sounds([x for l in voice.phonemize(w) for x in l]) or ["?"] for w in tokens]
+            own = [sounds([x for l in voice.phonemize(sound(w)) for x in l]) or ["?"] for w in tokens]
             mine = [x for o in own for x in o]
             if said:
                 at, k = align(mine, said), 0
@@ -94,7 +99,7 @@ export type Word = { text: string; start: number; end: number };
 export type Spoken = { seconds: number; exact: boolean; words: Word[] };
 /** Why Python stopped. */
 const lastLine = (s: string) => s.trim().split("\n").at(-1)?.slice(0, 300) ?? "";
-export function speak(set: string, a: { text: string; out: string; speaker?: number; pace?: number }, python = "python3"): Promise<Spoken> {
+export function speak(set: string, a: { text: string; out: string; speaker?: number; pace?: number; say_as?: { word: string; as: string }[] }, python = "python3"): Promise<Spoken> {
   const at = path.join(set, "voice");
   return new Promise((ok, no) => {
     const p = execFile(python, ["-I", "-c", PROGRAM], { timeout: MINUTES * 60_000, maxBuffer: 32 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: os.homedir(), OMP_NUM_THREADS: "2" } }, (err, stdout, stderr) => {
@@ -117,6 +122,7 @@ export function speakTool(server: McpServer, homeDir: string, ask: (a: Record<st
       language: z.enum(["en", "de", "ru"]).describe("of the text; there are free voices for these only"),
       voice: z.string().regex(/^[a-z]{2,20}$/).optional().describe("only when your person wants a certain one: joe, linda or cori speak English, thorsten and kerstin German, denis Russian. Else the one they chose speaks"),
       pace: z.number().min(0.6).max(1.6).optional().describe("how fast: 1 is as the voice speaks by itself, 1.1 a little faster"),
+      say_as: z.array(z.object({ word: z.string().regex(/^\S{1,60}$/).describe("one word of the text, as it is written there"), as: z.string().min(1).max(200).describe("how it is said, in plain words of the language") })).max(50).optional().describe("names and short forms the voice would say wrong, such as GrapesJS as grapes jay ess. The times keep the word as you wrote it, so subtitles are right"),
       why: z.string().min(1).max(500).describe("what it is for, in a sentence; your person reads it if they are asked for a voice"),
     },
   }, async (a): Promise<CallToolResult> => {
@@ -130,7 +136,7 @@ export function speakTool(server: McpServer, homeDir: string, ask: (a: Record<st
       if (!fs.existsSync(set.path)) throw new Error("The voice is here, but you can only reach it after your next start. Rest with restart: true, then call speak again");
       fs.mkdirSync(path.dirname(to), { recursive: true });
       const wav = mp3 ? `${to.slice(0, -4)}.${process.pid}.tmp.wav` : to;
-      const mine = turn.then(async () => { try { const s = await by(set.path, { text: a.text, out: wav, ...(set.voice?.speaker === undefined ? {} : { speaker: set.voice.speaker }), ...(a.pace ? { pace: a.pace } : {}) }); if (mp3) await toMp3(wav, to); return s; } finally { if (mp3) fs.rmSync(wav, { force: true }); } });
+      const mine = turn.then(async () => { try { const s = await by(set.path, { text: a.text, out: wav, ...(set.voice?.speaker === undefined ? {} : { speaker: set.voice.speaker }), ...(a.pace ? { pace: a.pace } : {}), ...(a.say_as?.length ? { say_as: a.say_as } : {}) }); if (mp3) await toMp3(wav, to); return s; } finally { if (mp3) fs.rmSync(wav, { force: true }); } });
       turn = mine.catch(() => {});
       const s = await mine, times = `${to.slice(0, -4)}.words.json`, rel = (p: string) => path.relative(home, p);
       fs.writeFileSync(times, JSON.stringify({ words: s.words }));
@@ -138,7 +144,7 @@ export function speakTool(server: McpServer, homeDir: string, ask: (a: Record<st
       const text = [`${rel(to)}: ${s.seconds} seconds, spoken by ${v?.name ?? "the voice"}.${says}`,
         `${rel(times)}: when each of its ${s.words.length} words is heard${s.exact ? "" : ", roughly, as this voice does not say it exactly"}. Give both to timeline_file, or cut by them.`,
         ...(v?.credit ? [`Whoever shows this in public has to name the source. Put this line under the film or in its description: “${v.credit}”`] : []),
-        "You can't hear it: names, short forms and words of another language may be said wrong. Write such a word as it sounds and speak the text again, if it matters."].join("\n");
+        "You can't hear it: names, short forms and words of another language may be said wrong. If it matters, give it in say_as as it sounds and speak the text again."].join("\n");
       return { content: [{ type: "text", text }] };
     } catch (e) {
       return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
