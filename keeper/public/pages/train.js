@@ -1,6 +1,7 @@
 // Get better at one thing: what to practise, how it goes while it goes, and what of it may stay.
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
+import { isFar } from '../lib/from-afar.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
 import { when } from '../lib/time.js'
@@ -85,7 +86,7 @@ function lastOf(full, c, test) {
 const dashes = (right, of) => html`<span class="tr-ds"><span aria-hidden="true">${Array.from({ length: of }, (_, i) => html`<i class=${i < right ? 'y' : ''}></i>`)}</span><b>${right} of ${of}</b></span>`
 
 function choosing(cx, { tests, models, shown, full, trains }) {
-  const all = here(), st = cx.state
+  const all = here(), st = cx.state, far = cx.sub[0] === 'new' && isFar(cx.sub[1]) ? byId(cx.sub[1]) : null
   if (!all.length) return labPage(cx, 'train', [head({ title: 'What should it get better at?' }), empty('Nobody lives here yet', 'As soon as somebody does, it can practise here.', html`<a class="btn pri" href=${cx.href('birth')}>Wake the first one</a>`)])
   const me = all.find((c) => String(c.id) === String(st.who ?? (cx.sub[0] === 'new' ? cx.sub[1] : cx.creature?.id))) ?? all[0], name = nameOf(me)
   const wrote = !!st.wrote, words = st.words ?? ''
@@ -104,6 +105,7 @@ function choosing(cx, { tests, models, shown, full, trains }) {
   const tonight = async (e, b) => { const r = await begin(b, '/trials', { ...body(), when: 'tonight' }, 'Do it tonight'); if (r) cx.go('train', { sub: r.run.id }) }
   const own = st.own || !!words.trim(), many10 = many(of), tile = (key, on, name, below, press) => html`<button type="button" key=${key} aria-pressed=${String(on)} onclick=${press}><b>${name}</b>${below}</button>`
   return labPage(cx, 'train', [
+    far ? note(html`<b>${nameOf(far)}</b> lives on another computer, so only a copy of it can practise here.`, html`<a class="btn" href=${cx.href('practice', { c: far.id })}>Take a copy</a>`) : '',
     whos({ at: st, one: true, label: 'Who practises', items: all.map((c) => ({ value: c.id, name: nameOf(c), pic: (w) => creature(c, w, { awake: true }), sub: test && lastOf(full, c, test) ? `${lastOf(full, c, test).right} of ${lastOf(full, c, test).of}` : '' })), on: (id) => id === me.id, onpick: (id) => cx.set({ who: id }), redraw: cx.draw }),
     models.length ? '' : noBrain(),
     lockOf(cx, me) ? note(html`<b>${name} is locked,</b> so it can practise but keep nothing of it until you unlock it.`, html`<a class="btn" href=${cx.href('versions', { c: me.id })}>Unlock it</a>`, true) : '',

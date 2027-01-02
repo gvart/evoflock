@@ -1,9 +1,10 @@
 // Practice: how good one agent is at each thing it was tested in, what it practised, and what to practise next.
 import { get } from '../lib/api.js'
+import { copyHere, isFar } from '../lib/from-afar.js'
 import { nameOf } from '../lib/house.js'
 import { band, bar, empty } from '../lib/parts.js'
 import { date } from '../lib/time.js'
-import { icon } from '../lib/ui.js'
+import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 const score = (m) => `${m.right} of ${m.of}`
@@ -21,11 +22,13 @@ function run(cx, r) {
 export default {
   css: true, every: 15_000,
   async load(cx) {
+    if (isFar(cx.id)) return { runs: [], tests: [] }
     const [list, shown] = await Promise.all([get('/trials', cx.signal), get('/trials/progress', cx.signal)]), mine = (c) => String(c) === String(cx.id)
     return { runs: (list.runs ?? []).filter((r) => r.kind === 'train' && mine(r.creature)).sort((a, b) => b.at - a.at), tests: (shown.progress ?? []).find((p) => mine(p.creature))?.tests ?? [] }
   },
   view(cx) {
     const me = cx.creature, d = cx.data, name = nameOf(me)
+    if (isFar(cx.id)) return html`${band({ who: me, title: `${name}’s practice`, line: 'It lives on another computer.' })}<div class="mainx">${empty(`A copy of ${name} can practise here`, `The Lab works with who lives on this computer. It takes a copy of ${name}’s genes, tests and trains that, and ${name} stays as it is. Its memories don’t come along.`, html`<button type="button" class="btn pri" onclick=${() => did(async () => { const g = await copyHere(cx.id); cx.go('version', { sub: ['new', 'g', g.id] }) })}>Take a copy to the Lab</button>`)}</div>`
     const go = me.alive ? html`<a class="btn pri" href=${cx.href('train', { sub: ['new', me.id] })}>Practise something</a>` : ''
     // the lowest first: that is what practice is for
     const tests = [...d.tests].sort((a, b) => a.now.right / a.now.of - b.now.right / b.now.of)

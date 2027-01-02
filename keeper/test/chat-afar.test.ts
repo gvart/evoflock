@@ -219,6 +219,28 @@ test('what one wrote before its host was paired is not new', async () => {
   assert.deepEqual((await w.call('GET', '/chat/find?q=long')).messages.map((m: any) => m.creature), [`h1:${skerry}`])
 })
 
+test('alone with one of a paired host: files go there and come from there, whole', async () => {
+  const s = w.there(skerry), one = (await w.call('GET', '/chat')).rooms.find((r: any) => r.creature === `h1:${skerry}`).id
+  const big = Buffer.alloc(5_000_000, 9), file = await w.upload('map.bin', big)
+  await s.ask()
+  const sent = await w.call('POST', `/chat/rooms/${one}/messages`, { text: 'the map', files: [file.id] })
+  assert.equal(sent.ok, true, sent.error)
+  const { readdirSync } = await import('node:fs'), { readParcel } = await import('../../engine/src/chat.ts')
+  const parcel = readParcel(join(s.inbox, readdirSync(s.inbox).find((x) => x.endsWith('.json'))!))!
+  assert.deepEqual([parcel.text, parcel.files?.map((f) => f.name)], ['the map', ['map.bin']])
+  assert.ok(Buffer.from(await new Response((await s.client.file(parcel.files![0]!.id)).body).arrayBuffer()).equals(big))
+  s.brain.receive(parcel.text, parcel)
+  const back = join(w.k, 'back.bin'); writeFileSync(back, Buffer.alloc(5_000_000, 4))
+  const up = await s.client.upload(back, 'back.bin')
+  w.later()
+  s.brain.say('Marked it.', s.brain.startWake('message', 'x').id, { files: [up] })
+  await w.fed.poll()
+  const l = (await said(one)).slice(-2)
+  assert.deepEqual(l.map((m: any) => [m.text, m.files.map((f: any) => f.name)]), [['the map', ['map.bin']], ['Marked it.', ['back.bin']]])
+  const got = await fetch(`${w.base}/api/chat/files/${l[1].files[0].id}`, { headers: { cookie: w.cookie } })
+  assert.deepEqual([got.status, (await got.arrayBuffer()).byteLength], [200, 5_000_000])
+})
+
 test('a host that is away: its creature stays in the room and hears it later; one that is removed takes them along', async () => {
   const f = w.there(fjord)
   await w.away()
