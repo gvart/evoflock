@@ -900,3 +900,17 @@ test('what was sent counts as sent, also when the chat can’t be read right aft
   const { messages } = await api<{ messages: { text: string }[] }>(page, 'GET', `/chat/rooms/${r.id}/messages?limit=5`)
   expect(messages.filter((m) => m.text === 'Only once, please')).toHaveLength(1)
 })
+
+test('the chat stays where it is while the home does not answer for a moment', async ({ page }) => {
+  await enter(page); await room(page, Array.from({ length: 40 }, (_, i) => `Word number ${i}`))
+  const list = page.locator('.tks'), top = () => list.evaluate((e) => e.scrollTop)
+  await expect.poll(top).toBeGreaterThan(200)
+  const was = await top()
+  await list.evaluate((e) => { (e as HTMLElement & { same?: number }).same = 1 })
+  await page.route('**/api/**', (x) => x.abort())
+  await expect(page.getByText('Evoflock doesn’t answer.')).toBeVisible({ timeout: 15_000 })
+  await page.unroute('**/api/**')
+  await expect(page.getByText('Evoflock doesn’t answer.')).toHaveCount(0, { timeout: 15_000 })
+  expect(await list.evaluate((e) => (e as HTMLElement & { same?: number }).same)).toBe(1)
+  await expect.poll(async () => Math.abs(await top() - was)).toBeLessThan(5)
+})

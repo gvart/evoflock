@@ -232,7 +232,8 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  // the line that says so has a key, so that the page under it stays the same elements: how far it is scrolled, and what plays there
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" key="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   // the page's own buttons in the head of its place
   const place = placeHere()
