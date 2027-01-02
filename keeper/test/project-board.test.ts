@@ -1,11 +1,12 @@
 import { test } from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Chat, No, type Life } from '../src/chat.ts'
 import { Projects } from '../src/projects.ts'
-import { OVERVIEW, codeOf, columnOf, columnsFrom, kindOf, overviewFrom, PLAIN_COLUMNS, TEAM_COLUMNS } from '../src/project-board.ts'
+import { OVERVIEW, codeFor, codeOf, columnOf, columnsFrom, kindOf, overviewFrom, PLAIN_COLUMNS, TEAM_COLUMNS } from '../src/project-board.ts'
 
 const T0 = Date.UTC(2026, 11, 24), MIN = 60_000, DAY = 24 * 60 * MIN
 function world() {
@@ -331,4 +332,25 @@ test('a project takes tickets as long as fewer than fifty are open: what is done
   const open = all.get(p).steps.filter((s) => s.state !== 'done' && s.state !== 'dropped')
   all.stepDrop(p, open[0]!.id)
   assert.equal(all.stepAdd(p, { title: 'Fits again', who: null }).steps.some((s) => s.title === 'Fits again'), true)
+})
+
+test('a home that is updated keeps the keys of its tickets, also when a project is renamed; only a new project skips a leading article', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'board-keys-')), who = new Map<number, string>([[1, 'Alba'], [2, 'Moss']])
+  const people = { ids: () => [...who.keys()], name: (id: number) => who.get(id) ?? null, comes: () => null, wants: () => null, life: (id: number) => (who.has(id) ? { id: 1, bornAt: T0, alone: false } : undefined) }
+  const open = () => { const chat = new Chat(join(dir, 'chat.db'), () => T0, people), all = new Projects(join(dir, 'projects.db'), () => T0, people, () => chat); chat.lent = (id, by) => all.lends(id, by); return { all, chat } }
+  let h = open()
+  const old = h.all.create({ ...GUIDE, name: 'The bakery’s month' }).id, bird = h.all.create({ ...GUIDE, name: 'A bird guide' }).id
+  h.all.close(); h.chat.close()
+  // as such a home was before: no letters kept, they came from the name each time
+  const db = new DatabaseSync(join(dir, 'projects.db')); db.exec('UPDATE projects SET code = NULL'); db.close()
+  h = open()
+  assert.deepEqual([h.all.get(old).steps[0]!.key, h.all.get(bird).steps[0]!.key], ['THE-1', 'ABG-1'])
+  assert.equal(h.all.change(old, { name: 'Month of the bakery' }).steps[0]!.key, 'THE-1')
+  // a new one: past the article, and kept from the first day
+  const fresh = h.all.create({ ...GUIDE, name: 'The bakery’s year' })
+  assert.deepEqual([fresh.code, h.all.change(fresh.id, { name: 'Another name' }).code], ['BAKE', 'BAKE'])
+  // letters of one's own stay, and "from the name again" takes the name of now
+  assert.equal(h.all.change(fresh.id, { code: 'YEAR' }).code, 'YEAR')
+  assert.equal(h.all.change(fresh.id, { code: null }).code, 'ANOT')
+  assert.deepEqual(['The bakery’s month', 'A guide', 'An', 'The', 'Tide clock'].map(codeFor), ['BAKE', 'GUID', 'A', 'THE', 'TIDE'])
 })
