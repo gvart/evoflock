@@ -14,6 +14,7 @@ import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { farSays, stepNow } from '../lib/work-card.js'
 import { clock, date } from '../lib/time.js'
+import { askedFor } from './home-needs.js'
 import { isTeam, loadTeam } from './home-team.js'
 import { tilesNow } from '../lib/extension-tiles.js'
 import { sign } from './connections-brands.js'
@@ -32,7 +33,7 @@ const voice = (text) => html`<span class="fr-v sf">${text}</span>`
 /** How what was said begins: its first paragraph, without a table or code that follows. */
 const opening = (text) => flat(text.trim().split(/\n\s*\n|\n(?=\s*(?:\||```))/)[0])
 /** The question itself, without the words that say what it is about. */
-const asked = (w) => { const t = flat(w?.text ?? ''), q = w?.project && w.what === 'question' ? /^It asks about “[^”]*” for “[^”]*”: (.+)$/.exec(t) : null; return q ? q[1] : t }
+const asked = (w) => flat(w?.project ? askedFor(w) : w?.text ?? '')
 const firstOf = (row) => { const x = row?.reasons.find((y) => y.kind === 'asks') ?? row?.reasons[0]; return x?.waits?.[0] ?? x }
 
 /** What waits: the count, and who asks first. */
