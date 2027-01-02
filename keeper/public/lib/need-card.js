@@ -32,6 +32,7 @@ export function wordOf(it) {
   if (!w) return it.kind === 'wrote' ? says('question', 'Wrote', 'acc') : says('wrong', it.kind === 'failed' ? 'Failed' : it.kind === 'odd' ? 'Looks odd' : 'Spends a lot', it.tone)
   if (w.from === 'temp') return says('yes', w.what === 'erase' ? 'Asks' : 'Suggests', w.what === 'erase' ? 'warn' : 'acc')
   if (w.from === 'files') return says('wrong', 'Little room', 'warn')
+  if (w.start) return says('wrong', 'Starts nothing', 'warn')
   if (w.answer === 'look') return says('wrong', 'Stands still', 'warn')
   if (w.answer === 'done') return says('look', 'Yours to do', 'acc')
   if (w.answer === 'words') return says('question', w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : 'Asks', 'warn')
@@ -41,7 +42,7 @@ export function aboutOf(it) {
   const w = it.wait
   if (!w) return ''
   if (w.temp) return w.temp.work
-  return w.about ? w.about : w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? (w.what === 'question' && w.project.step ? `${w.project.step.title}, ${w.project.name}` : w.project.name) : w.job ? w.job.name : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
+  return w.about ? w.about : w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? (w.what === 'question' && w.project.step ? `${w.project.step.title}, ${w.project.name}` : w.project.name) : w.job ? w.job.name : w.start ? 'Automatic job' : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
 }
 /** Where all of it is, when it has a page. */
 function placeOf(cx, it) {
@@ -49,6 +50,7 @@ function placeOf(cx, it) {
   if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? [it.reason.what.startsWith('plan') ? 'See what it may use' : 'See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
   if (w.temp) return byId(w.temp.creature)?.alive ? [`Look at ${w.temp.name}`, cx.href('home', { c: w.temp.creature })] : ['Open Past agents', cx.href('agents', { sub: 'past' })]
   if (w.from === 'files') return ['See its largest', whereOf(cx, w)]
+  if (w.start) return ['Open the automatic job', whereOf(cx, w)]
   if (w.whiteboard) return ['Open the whiteboard', whereOf(cx, w)]
   if (w.project) return ['Open the project', whereOf(cx, w)]
   if (w.job) return ['Open the job', whereOf(cx, w)]

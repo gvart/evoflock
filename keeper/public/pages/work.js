@@ -19,7 +19,7 @@ import { farSays } from '../lib/work-card.js'
 import { aboutWaits, linkTo, nameOfRoom, others } from './talk-waiting.js'
 import { appMark } from './talk-parts.js'
 import { projectCard } from './project-card.js'
-import { FITS, partsOf, WORDS } from './work-rows.js'
+import { FITS, foldJobs, partsOf, rowsOf, WORDS } from './work-rows.js'
 
 const PICS = { w: 'ask', r: 'eye', g: 'jobs', p: 'day', d: 'check' }
 /** So many rows at first where there are very many. */
@@ -45,10 +45,10 @@ const OVER = ['done', 'ended'], LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8
 const CARDS = 6, PIECES = 12
 /** How far a job is, drawn: a piece for each part it counts, or for each tenth where there are many. */
 function far(r) {
-  const g = r.job?.run?.progress
-  if (r.s !== 'g' || !g?.of) return ''
+  const g = r.far ?? r.job?.run?.progress
+  if ((r.s !== 'g' && !r.far) || !g?.of) return ''
   const n = Math.min(g.of, PIECES), done = Math.floor((g.done / g.of) * n)
-  return segs(Array.from({ length: n }, (_, i) => (i < done ? 'ok' : i === done ? 'go' : '')))
+  return segs(Array.from({ length: n }, (_, i) => (i < done ? 'ok' : i === done && !g.still ? 'go' : '')))
 }
 /** One job, or a project that has no card, as a line. */
 function line(cx, r) {
@@ -61,6 +61,8 @@ function columns(l) {
   const n = isPhone() ? 1 : Math.max(1, Math.min(l.length, 3, Math.floor((innerWidth - 330) / 320)))
   return Array.from({ length: n }, (_, i) => l.filter((_x, j) => j % n === i))
 }
+/** What is ready to be looked at since this morning: it stands above, and counts as done. */
+const rowsToday = (d, isNow) => rowsOf({ jobs: d.jobs.filter((j) => j.came && j.state === 'ready') }).filter((r) => r.s === 'r' && isNow(r))
 /** The page in its parts: which projects are cards, and what stands as a line. Of the projects it shows the active ones, or with `over` the finished ones. */
 function sorted(d, p, over) {
   const waiting = d.projects?.waiting ?? [], waits = (x) => waiting.filter((w) => w.project === x.id), rank = (x) => (waits(x).length ? 0 : x.state === 'paused' ? 2 : 1), isOver = (x) => OVER.includes(x.state) && !waits(x).length, all = d.projects?.projects ?? []
@@ -70,7 +72,7 @@ function sorted(d, p, over) {
   // what begins today says so by its hour alone
   const soon = p.later.filter((r) => single(r) && r.job?.nextAt && dayKey(r.job.nextAt) === today).map((r) => ({ ...r, how: r.job.nextAt < Date.now() - 60_000 ? 'Was to begin, and has not yet' : 'Begins later today' })), isNow = (r) => r.job && now_(r), done = p.done.filter(isNow).map((r) => ({ ...r, how: [r.how, r.cost].filter(Boolean).join(', ') })), left = p.done.filter((r) => r.job && !isNow(r))
   return { cards: cards.map((x) => [x, waits(x)]), active: active.length, past: past.length, fresh: past.some((x) => x.fresh > 0), over: seen === past, more: [...p.way, ...p.later, ...p.self, ...p.done].filter((r) => rest.has(r.key)), you: p.you.filter((r) => !(ofIt(r) && shown.has(r.group))),
-    jobs: [...p.way.filter(single), ...soon, ...done], self: p.self.filter(single), later: p.later.filter((r) => single(r) && !soon.some((x) => x.key === r.key)), done: left }
+    jobs: foldJobs([...p.way.filter(single), ...soon, ...done], d.starts, rowsToday(d, now_)), self: p.self.filter(single), later: p.later.filter((r) => single(r) && !soon.some((x) => x.key === r.key)), done: left }
 }
 /** The projects: the active ones, and on a press those that are over. */
 function projects(cx, p) {
@@ -93,11 +95,11 @@ function list(cx, d, parts, asks, its) {
   const s = cx.state, older = s.older ?? cx.data.older ?? 0, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter((x) => halted(x.e)), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x.e))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
   const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length || (k === 'done' && older)), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
   // the number is the one of the menu and of Home: what stands on the card of a project is among it, a finished job to look at is not
-  const ready = p.you.filter((r) => r.s === 'r').length, below = inCards(p.cards, its), n = all.length - ready + below
+  const ready = p.you.reduce((n, r) => n + (r.s === 'r' ? r.n ?? 1 : 0), 0), jobs = p.jobs.reduce((n, r) => n + (r.n ?? 1), 0), below = inCards(p.cards, its), n = all.length - p.you.filter((r) => r.s === 'r').length + below
   const where = [below ? (below === n ? (n === 1 ? 'It stands in its project below.' : 'They stand in their projects below.') : `${below} of them in the projects below.`) : '', ready && n ? `${ready === 1 ? 'One finished job is' : `${ready} finished jobs are`} ready to look at.` : ''].filter(Boolean).join(' ')
   return html`${all.length || below ? html`<section aria-label="Waits for you"><h2>${n ? 'Waits for you' : 'Ready to look at'} <small>${n || ready}</small></h2>${where ? html`<p class="sm">${where}</p>` : ''}${few.length ? html`<ul class="wy">${few}</ul>` : ''}${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
 ${any ? projects(cx, p) : ''}
-${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
+${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${jobs}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
 ${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length + (k === 'done' && !its ? older : 0) || ''}</span></button>`)}</div>
 ${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : open[0] === 'done' && older ? html`<button type="button" class="tx" aria-disabled=${s.bringing ? 'true' : null} onclick=${() => bring(cx)}>${s.bringing ? 'Bringing them' : its ? 'Look through older ones' : `Show older, ${older} more`}</button>` : ''}` : ''}</section>` : ''}`
 }
