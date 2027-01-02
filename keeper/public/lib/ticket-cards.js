@@ -5,9 +5,10 @@ import { creature } from './creature.js'
 import { byId, house } from './house.js'
 import { projectIn } from './places.js'
 import { chip, live, segs, whose } from './parts.js'
+import { flat } from './rich.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
-import { standsAs, ticketsIn } from './tickets.js'
+import { standsAs, ticketFrom, ticketsIn } from './tickets.js'
 import { href } from '../routes.js'
 
 const face = (s, w) => (s.who ? creature(byId(s.who.id) ?? { id: s.who.id }, w) : html`<span class="tkc-y" aria-hidden="true">${icon('smile', Math.round(w * 0.7))}</span>`)
@@ -21,6 +22,16 @@ export function ticketCards(text) {
     return html`<a key=${s.key} class="k-up tkc" href=${to(p, s)} aria-label=${`${s.key}, ${s.title}, ${st.words}`}><span class="k-in">${whose({ sign: face(s, 22), name: s.who?.name ?? (s.who ? `Agent ${s.who.id}` : 'You'), from: `${s.key}, ${p.name}`, right: st.need ? chip(st.words, 'need') : st.live ? live('Works') : '' })}<b class="tkc-t">${s.title}</b><span class="tkc-f">${st.need || !st.column ? '' : html`<span>${st.column}</span>`}${s.state === 'working' && g?.of ? html`<span>${g.done} of ${g.of} done</span>` : ''}${s.priority === 'high' ? html`<span>wanted soon</span>` : ''}${n ? html`<span>${n} ${n === 1 ? 'comment' : 'comments'}</span>` : ''}</span></span></a>` })}</div>`
 }
 const OVER = ['done', 'ended'], SEGS = 24
+/** The project of a room that takes a new ticket now, or null. */
+export const takesTicket = (room) => { const p = projectIn(room); return p && boarded(p) && !OVER.includes(p.state) ? p : null }
+let handed = null
+/** Opens the form of a new ticket with what was said in it; from there it goes back to the conversation. */
+export function makeTicket(p, m) {
+  handed = { project: p.id, ...ticketFrom(m.text, flat, m.files.map((f) => f.name)), back: href('talk', { sub: m.room }) }
+  location.hash = href('projects', { sub: [p.id, 'board', 'new'] })
+}
+/** What was handed to the form, once. */
+export function handedTicket(project) { const h = handed; handed = null; return h && h.project === project ? { title: h.title, about: h.about, back: h.back } : null }
 /** Above the conversation of a project: how its tickets stand, drawn, what of it waits for you, and the way to its board.
  *  Nothing for a room without a project, a project that is over, and one that has no board. */
 export function projectStrip(room) {

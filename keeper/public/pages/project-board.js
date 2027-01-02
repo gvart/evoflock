@@ -8,6 +8,7 @@ import { has } from '../lib/features.js'
 import { sort } from '../lib/media.js'
 import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
+import { handedTicket } from '../lib/ticket-cards.js'
 import { ago, when } from '../lib/time.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -182,20 +183,23 @@ ${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class
 
 // ---- a new ticket
 function newView(cx, p) {
-  const f = (cx.state.fresh ??= { title: '', about: '', who: p.lead?.id ?? YOU, priority: 'normal', now: false }), set = (o) => { Object.assign(f, o); cx.draw() }
+  const said = handedTicket(p.id)
+  if (said) cx.state.fresh = null
+  const f = (cx.state.fresh ??= { title: '', about: '', who: p.lead?.id ?? YOU, priority: 'normal', now: false, ...said }), set = (o) => { Object.assign(f, o); cx.draw() }
   const doing = p.columns.find((c) => c.kind === 'doing'), run = p.state === 'running'
   const add = async (e) => {
     e.preventDefault()
     if (!f.title.trim()) return
     const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
-    if (r) { cx.state.fresh = null; location.hash = boardTo(cx, p) }
+    if (r) { cx.state.fresh = null; location.hash = f.back ?? boardTo(cx, p) }
   }
-  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a><form class="k-card pbu new" onsubmit=${add}><h1>New ticket</h1>
+  const away = f.back ?? boardTo(cx, p), leave = () => { if (f.back) cx.state.fresh = null }
+  return html`<div class="pbo"><a class="btn bk qt" href=${away} onclick=${leave}>${f.back ? 'Talk' : 'Board'}</a><form class="k-card pbu new" onsubmit=${add}><h1>New ticket</h1>
 <label for="pbti">What is to do</label><input id="pbti" class="fd" maxlength="120" autocomplete="off" value=${f.title} oninput=${(_e, t) => set({ title: t.value })}>
 <label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="5" maxlength="2000" placeholder="What it is for, what must be true when it is done" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea>
 <div class="pby"><label>Who does it ${pick({ value: f.who, label: 'Who does it', options: people(p), onchange: (v) => set({ who: v === YOU ? v : Number(v) }) })}</label><label>How soon ${pick({ value: f.priority, label: 'How soon', options: HOW_SOON, onchange: (v) => set({ priority: v }) })}</label></div>
 ${doing && f.who !== YOU ? html`<label class="jck"><input type="checkbox" ?checked=${f.now} onchange=${(_e, t) => set({ now: t.checked })}>${run ? `Begin now: ${nameIn(p.team.find((x) => x.id === f.who) ?? { id: f.who, name: null })} is woken for it` : `Put it into ${doing.name}, to begin when the project starts`}</label>` : ''}
-<div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Add it</button><a class="btn qt" href=${boardTo(cx, p)}>Never mind</a></div></form></div>`
+<div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Add it</button><a class="btn qt" href=${away} onclick=${leave}>Never mind</a></div></form></div>`
 }
 
 // ---- its columns

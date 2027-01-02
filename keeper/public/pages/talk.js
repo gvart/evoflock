@@ -39,7 +39,7 @@ import { answer as answerWait } from './home-needs.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 import { linkCards } from '../lib/link-cards.js'
-import { projectStrip, ticketCards } from '../lib/ticket-cards.js'
+import { makeTicket, projectStrip, takesTicket, ticketCards } from '../lib/ticket-cards.js'
 import { answersLine, toWhom } from '../lib/whom.js'
 import { sign } from './connections-brands.js'
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
@@ -157,6 +157,7 @@ const write = (cx) => { if (chat.write === null) return; chat.write = null; setT
 const besides = (cx, m) => { go(cx, m.id); cx.state.asideOf = m.id; cx.draw(); setTimeout(() => cx.el.querySelector('#tas')?.focus(), 0) }
 const more = (cx, m) => [
   { icon: 'talk', text: 'Say something aside', key: 'd', do: () => besides(cx, m) }, { icon: 'next', text: 'Pass it on', key: 'p', do: () => { cx.state.menu = ''; cx.draw(); void passOn(m) } },
+  ...(m.text && takesTicket(m.room) ? [{ icon: 'jobs', text: 'Make it a ticket', key: 'm', do: () => { cx.state.menu = ''; makeTicket(takesTicket(m.room), m) } }] : []),
   ...(m.creature === null ? [{ icon: 'pen', text: 'Say it better', key: 'b', do: () => better(cx, m) }, { icon: 'undo', text: 'Take it back', key: 't', bad: true, do: () => { cx.state.menu = ''; cx.draw(); void take(m) } }] : []),
 ]
 const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(); if (cx.state.menu) cx.el.querySelector('.flo button')?.focus({ preventScroll: true }) }
@@ -190,7 +191,7 @@ function acts(cx, S, m, up, small) {
   const b = (text, pic, go_, o = {}) => html`<button type="button" class=${`acb${o.on ? ' on' : ''}`} aria-label=${text} data-tip=${small ? text : null} aria-pressed=${o.pressed ?? null} aria-expanded=${o.open ?? null} onclick=${go_}>${icon(pic, 18, o.thick)}${small || o.bare ? '' : text}</button>`
   return html`<div class="tac">${b('Answer', 'undo', () => answer(cx, m))}${b('Feel', 'smile', () => open(cx, 'feel'), { open: String(S.menu === 'feel') })}${b(m.pinned ? 'Kept' : 'Keep', 'star', () => keep(m), { pressed: String(m.pinned), on: m.pinned })}${b('More', 'more', () => open(cx, 'more'), { open: String(S.menu === 'more'), bare: true, thick: 2.4 })}
 ${S.menu === 'feel' ? html`<div class=${`flo tff${up ? ' up' : ''}`} key="feel" role="group" aria-label="How it feels">${FACES.map((f) => html`<button type="button" aria-label=${`${f}, ${faceSays(f)}`} aria-pressed=${String(ownFace(m, f))} data-tip=${f} onclick=${() => feel(cx, m, f)}>${face(f, 34)}</button>`)}</div>` : ''}
-${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${more(cx, m).map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`
+${S.menu === 'more' ? html`<div class=${`flo tmm${up ? ' up' : ''}`} key="more" role="group" aria-label="More">${[...(m.text ? [{ icon: 'copy', text: 'Copy the words', do: () => { cx.state.menu = ''; cx.draw(); void copyText(m.text) } }] : []), ...more(cx, m)].map((i) => html`<button type="button" class=${`mi${i.bad ? ' bad' : ''}`} onclick=${i.do}>${icon(i.icon, 18)}${i.text}</button>`)}</div>` : ''}</div>`
 }
 /** What they felt, each with its number, to press. */
 const feltBy = (cx, m, w) => (m.faces.length ? html`<ul class="tfa" aria-label="What they felt">${m.faces.map((f) => { const names = f.who.map((x) => (x === 0 ? 'you' : nameOf(byId(x)) || 'someone')); return html`<li key=${f.face}><button type="button" aria-pressed=${String(f.who.includes(0))} aria-label=${`${f.face}, ${all(names)}`} data-tip=${all(names)} onclick=${() => feel(cx, m, f.face)}>${face(f.face, w)}<span>${f.who.length}</span></button></li>` })}</ul>` : '')
