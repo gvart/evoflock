@@ -5,7 +5,7 @@ import { creature } from '../lib/creature.js'
 import { nameOf } from '../lib/house.js'
 import { bars, chip, empty, num, whose } from '../lib/parts.js'
 import { date } from '../lib/time.js'
-import { icon } from '../lib/ui.js'
+import { icon, whole } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { colourFor } from './draft-parts.js'
 import { go, learnedSince, livingAs, seenBy, setOff, there, things } from './publish-parts.js'
@@ -47,7 +47,7 @@ function card(cx, a, username) {
 }
 export function publishedView(cx) {
   const d = cx.data.site, again = html`<button type="button" class="btn pri" onclick=${async () => { cx.data.site = await loadPublished(cx); cx.draw() }}>Try again</button>`
-  if (d.wrong) return empty('evoflock.com can’t be asked now', d.wrong, again)
+  if (d.wrong) return empty('evoflock.com can’t be asked now', whole(d.wrong), again)
   if (d.account.state !== 'in') return empty('You are not signed in there', 'With an account on evoflock.com you publish your agents and see here how they do.', html`<a class="btn pri" href=${cx.href('account', { sub: ['then', location.hash] })}>Sign in</a>`)
   if (!d.agents.length) return empty('Nothing is published yet', 'Open a draft and press “Publish it”. You read all of it before anybody else can see it.', html`<a class="btn" href=${cx.href('agents', { sub: 'drafts' })}>To the drafts</a>`)
   const l = d.agents, counted = l.filter((a) => a.month), rated = l.filter((a) => a.stars), from = sum(rated.map((a) => a.stars.from)), known = l.filter((a) => a.whole), grades = known.flatMap((a) => a.whole.grades), good = grades.filter((g) => g.confirmed > g.differed).length
