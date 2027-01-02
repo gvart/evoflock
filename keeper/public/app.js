@@ -175,7 +175,9 @@ function drawMenu() {
 }
 
 // ---- pages
-const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
+/** What the house answers is a few words; on a page of its own it is a sentence. */
+const whole = (t) => { const s = String(t ?? '').trim(); return s && `${s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? '' : '.'}` }
+const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${whole(err.message)}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
 /** One that was only just made has no mind to read before it opens its eyes for the first time, and one whose life is over took its mind along. */
 const mindless = (c, err) => !!c && (!c.alive || c.state === 'waking') && (err.status === 503 || err.status === 409)
 const Mindless = (c) => c.alive ? html`<div class="none" role="status"><h1>${nameOf(c)} has not been awake yet</h1><p>What it thinks, learns and does stands here after it wakes for the first time.</p><a class="btn pri" href=${href('home', { c: c.id })}>See how it is</a></div>` : html`<div class="none" role="status"><h1>${nameOf(c)}’s life is over</h1><p>What it did day by day, and what it believed, stands in the look back at its life.</p><a class="btn pri" href=${c.lifeId == null ? href('lives') : href('lives', { sub: [c.id, c.lifeId] })}>Look back at its life</a></div>`
