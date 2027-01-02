@@ -162,8 +162,8 @@ export function rightsForCreature(o: RightsServe) {
       } else if (what === 'GET /rights/agents') {
         const words = (new URL(req.url ?? '/', 'http://x').searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)
         if (!words) throw new No('say in a few words what you look for')
-        // those it knows: of any other it hears nothing, as everywhere else
-        const here = known.flatMap((x) => { const l = o.people.life(x); return l && !l.copy && !l.alone ? [{ id: x, name: nameOf(x), lives: o.people.comes?.(x) ? 'comes' : 'here', can: o.can?.(x) ?? [] }] : [] })
+        // those it knows: of any other it hears nothing, as everywhere else. Whoever looks after the home puts teams together from everybody who lives in it
+        const here = (o.home?.(id) ? o.people.ids().filter((x) => x !== id) : known).flatMap((x) => { const l = o.people.life(x); return l && !l.copy && !l.alone ? [{ id: x, name: nameOf(x), lives: o.people.comes?.(x) ? 'comes' : 'here', can: o.can?.(x) ?? [] }] : [] })
         let site: Awaited<ReturnType<NonNullable<RightsServe['find']>>> | null = null, siteSaid: string | undefined
         if (o.find) try { site = (await o.find(words)).slice(0, 12) } catch (err) { siteSaid = (err as Error).message.slice(0, 200) }
         send(res, 200, { here, site, ...(siteSaid ? { siteSaid } : {}) })

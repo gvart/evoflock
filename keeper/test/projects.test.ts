@@ -1131,13 +1131,16 @@ test('a step carries its pull request, the check says which commit it saw, and o
   assert.deepEqual([step(all, p.id, 1).pull, step(all, p.id, 1).commit], ['gvart/tide-clock#12', null])
   act(3, 'pass', { step: 1, text: 'Built it.', commit: 'd'.repeat(40) })
   act(4, 'pass', { step: 1, text: 'Merged and deployed.' })
-  // once it is out, everyone in the team can take it back, until somebody does
+  // once it is out, everyone in the team can take it back, also after the step was given back: whoever says so first still has to undo it
   const d = all.delivery()
   assert.deepEqual([d.passes, d.undo.map((u) => [u.creature, u.number]).sort()], [[], [[1, 12], [2, 12], [3, 12], [4, 12]]])
   act(3, 'take_back', { step: 1, text: 'Errors since it went out.' })
-  assert.deepEqual(all.delivery().undo, [])
+  assert.equal(all.delivery().undo.length, 4)
+  // that pull request is over: what is built now takes another one
+  assert.equal(step(all, p.id, 1).pull, null)
+  no(() => act(2, 'hand_in', { step: 1, text: 'Fixed.', pull_request: 'gvart/tide-clock#12' }), /was taken back.*Open a new one/)
+  act(2, 'hand_in', { step: 1, text: 'Fixed.', pull_request: 'gvart/tide-clock#13' })
   // a project on pause lets nothing out
-  act(2, 'hand_in', { step: 1, text: 'Fixed.' })
   act(3, 'pass', { step: 1, text: 'Looked.', commit: C })
   assert.equal(all.delivery().passes.length, 1)
   all.pause(p.id)

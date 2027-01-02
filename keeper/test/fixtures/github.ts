@@ -18,7 +18,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
   // no two are the same: what is remembered of one is not for the next
   const FIRST = { key: `SENTINEL-key-${randomBytes(4).toString('hex')}`, next: 'SENTINEL-next-0', until: null as number | null }, signed = { owner: 'gvart', user: 4242, choose: 'https://github.com/apps/evoflock/installations/new', grant: JSON.stringify(FIRST) }
   const dir = mkdtempSync(join(tmpdir(), 'github-')), git = (repo: string, ...a: string[]) => execFileSync('git', ['-C', join(dir, `${repo}.git`), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], /** the site makes keys of the app itself: for which projects it did, or why not */ app: null as null | { made: string[]; no?: number }, /** as whom each change came: the app in one project, or the person */ as: [] as string[], git, at: '', dir, /** pull requests that a team sends out, by number: what each is at, and how its checks went */ pulls: {} as Record<number, { sha: string; merged?: boolean; base?: string; checks?: [string, string][]; /** GitHub does not merge it yet */ held?: string }>, /** builds, by number */ runs: {} as Record<number, { name: string; status: string; conclusion: string | null }> }
+  const g = { repos: [] as Repo[], asked: [] as string[], keys: 0, /** these are good now */ good: new Set<string>([FIRST.key]), next: FIRST.next, /** the site does not answer */ away: false, sent: [] as { path: string; body: any }[], /** the site makes keys of the app itself: for which projects it did, or why not */ app: null as null | { made: string[]; no?: number }, /** as whom each change came: the app in one project, or the person */ as: [] as string[], git, at: '', dir, /** pull requests that a team sends out, by number: what each is at, and how its checks went */ pulls: {} as Record<number, { sha: string; merged?: boolean; base?: string; checks?: [string, string][]; /** GitHub does not merge it yet */ held?: string; title?: string; /** its branch: what is pushed there is in it */ ref?: string; text?: string; /** where the main branch was before it came in */ before?: string }>, /** pull requests are made, merged and undone in the real git, and this hears of what is in the main branch then, and of workflows that are started by hand */ lives: null as null | { main(repo: string, commit: string): void; starts(file: string, body: any): void }, /** builds, by number */ runs: {} as Record<number, { name: string; status: string; conclusion: string | null; [more: string]: unknown }> }
   const add = (full_name: string, more: Partial<Repo> = {}) => {
     const path = join(dir, `${full_name}.git`), work = mkdtempSync(join(dir, 'w-'))
     mkdirSync(path, { recursive: true })
@@ -29,6 +29,10 @@ export async function github(t: Pick<TestContext, 'after'>) {
     for (const a of [['add', '.'], ['commit', '-qm', 'first'], ['push', '-q', path, 'main', 'main:refs/heads/theirs']]) execFileSync('git', ['-C', work, ...a], { env })
     g.repos.push({ id: 100 + g.repos.length, full_name, private: true, default_branch: 'main', html_url: `${g.at}/${full_name}`, ...more })
   }
+  /** What a tree holds, as one commit on top of the main branch. */
+  const onMain = (repo: string, tree: string, says: string) => git(repo, 'commit-tree', tree, '-p', 'main', '-m', says)
+  const headOf = (repo: string, x: { sha: string; ref?: string; merged?: boolean }) => { if (x.ref && !x.merged) x.sha = git(repo, 'rev-parse', `refs/heads/${x.ref}`); return x.sha }
+  const moveMain = (repo: string, commit: string) => { git(repo, 'update-ref', 'refs/heads/main', commit); g.lives!.main(repo, commit) }
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     const u = new URL(req.url!, 'http://x'), auth = req.headers.authorization ?? '', say = (v: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
     g.asked.push(`${req.method} ${u.pathname}`)
@@ -76,6 +80,12 @@ export async function github(t: Pick<TestContext, 'after'>) {
       g.sent.push({ path: 'POST /graphql', body })
       const of = Number(String(body.variables.id).slice(3)), sha = 'd'.repeat(40)
       if (!g.pulls[of]?.merged) return say({ errors: [{ message: 'Pull request is not merged' }] })
+      if (g.lives) {
+        const name = g.repos.find((r) => !r.left)!.full_name, n = Math.max(...Object.keys(g.pulls).map(Number)) + 1, ref = `revert-${of}`, title = String(body.variables.title)
+        git(name, 'update-ref', `refs/heads/${ref}`, onMain(name, `${g.pulls[of]!.before}^{tree}`, title))
+        g.pulls[n] = { sha: '', ref, title, text: body.variables.body }
+        return say({ data: { revertPullRequest: { revertPullRequest: { number: n, url: `https://x/pull/${n}`, headRefOid: headOf(name, g.pulls[n]!) } } } })
+      }
       g.pulls[of + 1] = { sha, ...(g.pulls[of]!.held ? { held: g.pulls[of]!.held } : {}) }
       return say({ data: { revertPullRequest: { revertPullRequest: { number: of + 1, url: `https://x/pull/${of + 1}`, headRefOid: sha } } } })
     }
@@ -86,13 +96,25 @@ export async function github(t: Pick<TestContext, 'after'>) {
     const cmp = /^\/compare\/(.+)\.\.\.(.+)$/.exec(rest)
     if (cmp) { const [a, b] = [cmp[1]!, cmp[2]!].map(decodeURIComponent) as [string, string]; const n = Number(git(repo.full_name, 'rev-list', '--count', `${a}..${b}`)); return say({ ahead_by: n, files: n ? [{ filename: 'x', additions: 3, deletions: 1 }] : [] }) }
     const sent = /^\/pulls\/(\d+)(\/merge)?$/.exec(rest), one = sent ? g.pulls[Number(sent[1])] : undefined
+    if (g.lives && rest === '/pulls' && body) {
+      const n = Math.max(0, ...Object.keys(g.pulls).map(Number)) + 1
+      g.pulls[n] = { sha: '', ref: body.head, title: body.title, text: body.body }; headOf(repo.full_name, g.pulls[n]!)
+      return say({ number: n, html_url: `${repo.html_url}/pull/${n}` }, 201)
+    }
+    if (one && g.lives) headOf(repo.full_name, one)
     if (one && sent![2]) {
       if (one.held) return say({ message: one.held }, 405)
       if (body.sha !== one.sha) return say({ message: 'Head branch was modified. Review and try the merge again.' }, 409)
       one.merged = true
+      if (g.lives) {
+        one.before = git(repo.full_name, 'rev-parse', 'main')
+        const commit = onMain(repo.full_name, git(repo.full_name, 'merge-tree', '--write-tree', 'main', one.sha), `${one.title} (#${sent![1]})`)
+        moveMain(repo.full_name, commit)
+        return say({ merged: true, sha: commit })
+      }
       return say({ merged: true, sha: 'e'.repeat(40) })
     }
-    if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: 'Show summer time', state: one.merged ? 'closed' : 'open', merged: one.merged === true, merged_at: one.merged ? '2026-12-31T10:00:00Z' : null, mergeable: one.merged ? null : !one.held, head: { ref: 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
+    if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: one.title ?? 'Show summer time', body: one.text, state: one.merged ? 'closed' : 'open', merged: one.merged === true, merged_at: one.merged ? '2026-12-31T10:00:00Z' : null, mergeable: one.merged ? null : !one.held, head: { ref: one.ref ?? 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
     const checked = /^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/.exec(rest), its = checked ? Object.values(g.pulls).find((x) => x.sha === checked[1]) : undefined
     if (its) return say(checked![2] === 'status' ? { statuses: [] } : { check_runs: (its.checks ?? [['tests', 'success']]).map(([name, s]) => ({ name, status: ['queued', 'in_progress'].includes(s) ? s : 'completed', conclusion: ['queued', 'in_progress'].includes(s) ? null : s })) })
     // what the extension's cards and lists read by their paths
@@ -104,7 +126,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
     const built = /^\/actions\/runs\/(\d+)(\/rerun-failed-jobs)?$/.exec(rest), build = built ? g.runs[Number(built[1])] : undefined
     if (build && built![2]) Object.assign(build, { status: 'queued', conclusion: null })
     if (build) return built![2] ? say({}, 201) : say({ id: Number(built![1]), ...build })
-    if (/^\/actions\/workflows\/[\w.-]+\/dispatches$/.test(rest) && body) { res.writeHead(204); return void res.end() }
+    if (/^\/actions\/workflows\/[\w.-]+\/dispatches$/.test(rest) && body) { g.lives?.starts(rest.split('/')[3]!, body); res.writeHead(204); return void res.end() }
     if (rest === '/pulls' && body) return say({ number: 12, html_url: `${repo.html_url}/pull/12` }, 201)
     if (rest === '/pulls') return say([{ number: 12, title: 'Show summer time', body: 'It was late', user: { login: 'gvart' }, author_association: 'OWNER', state: 'open', created_at: '2026-12-29T10:00:00Z', head: { ref: 'fix/clock' }, base: { ref: 'main' } }])
     if (rest === '/pulls/12') return say({ number: 12, title: body?.title ?? 'T', state: body?.state ?? 'open', head: { ref: 'fix/clock', sha: 'abc', repo: { id: repo.id } }, base: { ref: 'main' }, html_url: `${repo.html_url}/pull/12` })
