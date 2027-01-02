@@ -1,7 +1,8 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { chat, loadWords, takeBack, undoCommand } from './chat.js'
+import { chat, loadWords, roomOf, takeBack, undoCommand, words } from './chat.js'
+import { creature } from './creature.js'
 import { byId, nameOf, refresh } from './house.js'
 import { media } from './media.js'
 import { bare, flat, inline } from './rich.js'
@@ -61,6 +62,15 @@ export function choices(m) {
   // two works of a draft in training: side by side, as they were chosen from, and whose is whose
   if (m.asks.which) return html`<div class="ab2 abd">${m.ask.slice(0, 2).map((o) => { const f = fileOf(o); return html`<div key=${o.text} class=${won(o) ? 'on' : ''}>${f ? media([f]) : ''}<b>${won(o) ? tick : ''}${o.text.slice(0, 1)}${makerOf(m.asks.which, o.text.slice(0, 1)) ? html`<span class="by">by ${makerOf(m.asks.which, o.text.slice(0, 1))}</span>` : ''}</b></div>` })}</div>${whose(m.asks.which) ? html`<p class="chw">${tick}<span>${whose(m.asks.which)}</span></p>` : ''}`
   return html`<ul class="chs">${m.ask.map((o) => { const f = fileOf(o); return html`<li key=${o.text} class=${won(o) ? 'on' : ''}>${won(o) ? tick : ''}<span>${o.text}${won(o) ? html`<span class="vh">, your answer</span>` : ''}</span>${f ? media([f]) : ''}</li>` })}</ul>`
+}
+/** A question to everyone in a room: each answer with who picked it, under the question itself. Pressing one picks it, or takes that back. */
+export function votes(m) {
+  if (!m.ask || m.asks || m.gone) return ''
+  const r = roomOf(m.room), of = (r?.members?.length ?? 0) + 1, said = new Set(m.ask.flatMap((o) => o.who)).size
+  return html`<div class="vot" role="group" aria-label="The answers">${m.ask.map((o, i) => {
+    const me = o.who.includes(0), n = o.who.length, whose = o.who.map((w) => (w === 0 ? 'You' : nameOf(byId(w)) || 'Someone')).join(', ')
+    return html`<button type="button" key=${i} aria-pressed=${String(me)} ?disabled=${!!r?.closed} onclick=${() => did(() => words.answer(m.room, m.id, me ? null : i))}><i aria-hidden="true" style=${`width:${said ? Math.round((n / said) * 100) : 0}%`}></i>${me ? icon('check', 16) : ''}<b>${o.text}</b><span class="vow">${whose}</span>${n ? html`<span class="vof" aria-hidden="true">${o.who.filter((w) => w !== 0).slice(0, 4).map((w) => creature(byId(w) ?? { id: w }, 22))}</span>` : ''}<span class="von">${n}<span class="vh"> ${n === 1 ? 'answer' : 'answers'}</span></span></button>`
+  })}<p class="sm">${said ? `${said} of ${of} answered` : 'Nobody has answered yet'}</p></div>`
 }
 /** The files of a message that belong to no answer. */
 export const others = (m) => (m.asks ? m.files.filter((f) => !m.ask.some((o) => o.file === f.id)) : m.files)
