@@ -148,7 +148,7 @@ test('the Lab opens out of its flask, the cross stands where that was, and leads
 
 test('on a phone there are lists of projects and agents, and each opens with its views', async ({ page }) => {
   const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
-  await expect(menu(page).getByRole('link').locator('.el')).toHaveText(['Everything', 'Projects', 'Agents', 'More'])
+  await expect(menu(page).getByRole('link').locator('.el')).toHaveText(['Home', 'Everything', 'Projects', 'Agents', 'More'])
   await menu(page).getByRole('link', { name: /^Projects/ }).click()
   await expect(page.locator('#page > .body')).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
@@ -193,7 +193,7 @@ test('a room that is for no project stands under Talks, and a talk between agent
   await expect(page.getByText('One talk between agents is hidden.')).toBeVisible()
   await page.getByRole('button', { name: 'Show it' }).click()
   await expect(rows).toHaveCount(3)
-  await expect(rows.filter({ hasText: 'Moss and Pip' })).toContainText('A talk between agents')
+  await expect(rows.filter({ hasText: 'Moss and Pip' })).toContainText('Between agents, Moss: The seeds')
   expect(wrong).toEqual([])
 })
 

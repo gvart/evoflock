@@ -536,11 +536,11 @@ test('what was put off, and a note about the recording, can be found when nothin
   await expect(body(page).getByRole('button', { name: 'Bring it back' })).toBeVisible()
 })
 
-test('on a phone all that waits stands on the first tab, each leads to its chat, and that tab leads back', async ({ page }) => {
+test('on a phone all that waits stands on the tab Everything, each leads to its chat, and that tab leads back', async ({ page }) => {
   await change(page, '/needs', NEEDS)
   const wrong = await enter(page, house.base, '#/agents', { size: 'lab', width: 390, height: 844 })
   const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('link'), here = body(page)
-  await expect(tabs).toHaveCount(4)
+  await expect(tabs).toHaveCount(5)
   await tabs.filter({ hasText: 'Everything' }).click()
   await here.getByRole('button', { name: 'Show all 6' }).click()
   await expect(waits(page)).toHaveCount(6)

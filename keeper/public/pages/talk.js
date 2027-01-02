@@ -31,7 +31,7 @@ import { html } from '../lib/view.js'
 import { href } from '../routes.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
 import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-cards.js'
-import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
+import { all, appMark, closedRoom, faces, findDialog, homeRoom, inOrder, lastSaid, night, openRoom, passOn, roomDialog, rooms, who } from './talk-parts.js'
 import { dropVoice, voiceRow } from '../lib/voice.js'
 import { staysSoon } from '../lib/temporary.js'
 import { answer as answerWait } from './home-needs.js'
@@ -272,7 +272,7 @@ function poll(cx, S, r) {
 function here(cx, S, r) {
   const l = (r.kind === 'one' ? [r.creature] : r.members.map((m) => m.creature)).map(byId).filter((c) => c?.alive), w = l.length < 3 ? 74 : l.length < 5 ? 52 : 40
   const first_ = l.find((c) => S.voices?.get(String(c.id)))
-  return html`<div class=${`twh${l.length > 4 ? ' many' : ''}`}>${l.map((c) => {
+  return html`<div class=${`twh${l.length > 3 ? ' many' : ''}`}>${l.map((c) => {
     const to = r.kind === 'room' ? roomWith(c.id) : null, state = hereNow(c, stateOf(c)), v = c === first_ ? S.voices.get(String(c.id)) : ''
     return html`<a class="cr8" key=${c.id} data-cx="creature" data-id=${c.id} href=${to ? href('talk', { sub: to.id }) : href('home', { c: c.id })} data-tip=${to ? `Talk to ${nameOf(c)} alone` : `Go to ${nameOf(c)}`}>${v ? html`<span class="thb sf"><span class="vh">thinks: </span><span class="thk">${v}</span></span>` : ''}${creature(c, w)}<b>${nameOf(c)}</b><span class="thw">${state}</span></a>`
   })}</div>`
@@ -351,9 +351,9 @@ const drops = (cx) => {
 
 /** On a phone all chats are a list of their own too, those with something that waits first. */
 function chats(cx) {
-  const order = [...inOrder().map((r) => ({ r, w: entriesIn(r.id) }))].sort((a, b) => (b.w.length > 0) - (a.w.length > 0) || stops(b.w) - stops(a.w)), app = entriesIn(APP)
+  const order = [...inOrder().map((r) => ({ r, w: entriesIn(r.id) }))].sort((a, b) => (b.w.length > 0) - (a.w.length > 0) || stops(b.w) - stops(a.w) || !!b.r.unread - !!a.r.unread || (b.r.last?.at ?? 0) - (a.r.last?.at ?? 0)), app = entriesIn(APP)
   const row = (key, to, pic, name, line, end) => html`<li key=${key}><a class="wrw" href=${to}><span class="wfc">${pic}</span><span><b class="el">${name}</b><span class="el">${line}</span></span>${end}</a></li>`
-  const last = (r) => (r.last ? `${r.last.creature === null && r.last.kind === 'said' ? 'You: ' : ''}${r.last.kind === 'said' ? plain(r.last) : event(r.last)}` : about(r))
+  const last = (r) => lastSaid(r) || (r.last ? event(r.last) : about(r))
   return html`<div class="tkph wpl">${night()}<header class="tpl"><h1>Talk</h1><button type="button" class="rnd" aria-label="Find" onclick=${() => void find(cx)}>${icon('find', 21)}</button><button type="button" class="rnd" aria-label="Open a room" onclick=${() => void openRoom(cx)}>${icon('plus', 21)}</button></header>
 <ul class="wcl" aria-label="Your chats">${app.length ? row(APP, href('talk', { sub: APP }), appMark(30), 'Evoflock', app[0].items[0].text, mark(app)) : ''}${order.map(({ r, w }) => row(r.id, href('talk', { sub: r.id }), faces(r, r.kind === 'one' ? 38 : 21), roomName(r), w.length ? bare(w[0].items[0].text) : last(r), w.length ? mark(w) : r.unread ? html`<span class="pnn">${r.unread > 99 ? '99+' : r.unread}<span class="vh"> new</span></span>` : ''))}</ul></div>`
 }
