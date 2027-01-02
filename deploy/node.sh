@@ -14,7 +14,7 @@ if (( node_major < 26 )); then
   arch=$(dpkg --print-architecture)
   [[ $arch == amd64 || $arch == arm64 ]] || { echo "There is no Node 26 for this kind of processor ($arch)." >&2; exit 1; }
   install -d -m 0755 /usr/share/keyrings
-  curl -fsSL --retry 3 "$at/gpgkey/nodesource-repo.gpg.key" -o "$key.new" || { rm -f "$key.new"; echo "Node could not be fetched from deb.nodesource.com. Is this computer online?" >&2; exit 1; }
+  curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 "$at/gpgkey/nodesource-repo.gpg.key" -o "$key.new" || { rm -f "$key.new"; echo "Node could not be fetched from deb.nodesource.com. Is this computer online?" >&2; exit 1; }
   chmod 644 "$key.new"; mv "$key.new" "$key"
   rm -f /etc/apt/sources.list.d/nodesource.list
   printf 'Types: deb\nURIs: %s/node_26.x\nSuites: nodistro\nComponents: main\nArchitectures: %s\nSigned-By: %s\n' "$at" "$arch" "$key" > "$list"

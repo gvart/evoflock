@@ -41,6 +41,8 @@ export const forwards = (k: Forwarded) => [
 export type LinuxOptions = Pick<HereOptions, 'source' | 'kept' | 'changed' | 'answers' | 'wait'> & {
   run: Run; env: Record<string, string | undefined>; arch: string; home: string; cpus: number; memory: number
   fetch: typeof fetch; freePort?: typeof freePort; sha256?: string
+  /** how long a download may say nothing, for the tests */
+  silent?: number
   as?: As
 }
 
@@ -77,14 +79,29 @@ export class InLinux {
   /** Fetches Lima once. Only the very file that is named here is ever run. */
   private async fetchLima(): Promise<void> {
     if (existsSync(this.bin)) return
-    const r = await this.o.fetch(limaUrl(this.o.arch), { ...(this.ending ? { signal: this.ending.signal } : {}) })
-    if (!r.ok || !r.body) throw new Error(`GitHub answers ${r.status}.`)
-    const all = Number(r.headers.get('content-length')) || 0, parts: Uint8Array[] = []
-    let size = 0, told = -1
-    for await (const p of r.body as unknown as AsyncIterable<Uint8Array>) {
-      parts.push(p); size += p.length
-      const percent = all ? Math.floor(size / all * 100) : 0
-      if (percent !== told) { told = percent; this.say({ line: `${percent}%` }) }
+    let parts: Uint8Array[] = [], size = 0, told = -1
+    // a connection that breaks off, or says nothing for a minute, is tried again and goes on where it was
+    for (let n = 1; ; n++) {
+      const silent = new AbortController(), wait = this.o.silent ?? MINUTE
+      let refused = false
+      let t = setTimeout(() => silent.abort(), wait)
+      try {
+        const r = await this.o.fetch(limaUrl(this.o.arch), { signal: this.ending ? AbortSignal.any([this.ending.signal, silent.signal]) : silent.signal, ...(size ? { headers: { range: `bytes=${size}-` } } : {}) })
+        refused = r.status >= 400 && r.status < 500
+        if (!r.ok || !r.body) throw new Error(`GitHub answers ${r.status}.`)
+        if (r.status !== 206) { parts = []; size = 0 }
+        const all = size + (Number(r.headers.get('content-length')) || NaN)
+        for await (const p of r.body as unknown as AsyncIterable<Uint8Array>) {
+          clearTimeout(t); t = setTimeout(() => silent.abort(), wait)
+          parts.push(p); size += p.length
+          const percent = Math.floor(size / all * 100) || 0
+          if (percent !== told) { told = percent; this.say({ line: `${percent}%` }) }
+        }
+        break
+      } catch (err) {
+        if (n === 4 || refused || this.ending?.signal.aborted) throw silent.signal.aborted ? new Error('GitHub said nothing for a minute.') : err
+        await new Promise((done) => setTimeout(done, this.o.silent ?? n * 3000))
+      } finally { clearTimeout(t) }
     }
     const file = Buffer.concat(parts)
     if (createHash('sha256').update(file).digest('hex') !== (this.o.sha256 ?? LIMA.sha256[this.o.arch])) throw new Error('What was fetched is not what it should be, so it was not used.')

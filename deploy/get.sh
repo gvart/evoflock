@@ -27,7 +27,16 @@ SITE=https://evoflock.com
 NAME=evoflock LABEL=com.evoflock.house   # as in desktop/src/here.ts
 
 stop() { printf '\n%s\n' "$*" >&2; exit 1; }
-get() { curl -fsSL --proto '=https' --retry 3 "$@"; }
+get() { # a download that breaks off is tried again, and one that says nothing for a minute is given up and tried again too
+  local i r
+  for i in 1 2 3; do
+    r=0; curl -fsSL --proto '=https' --retry 2 --connect-timeout 20 --speed-limit 100 --speed-time 60 "$@" || r=$?
+    # 22: the other side said no. 28: too slow, which curl has tried again by itself. 23: no room to write it
+    case $r in 0 | 22 | 23 | 28) return $r ;; esac
+    [[ $i == 3 ]] || { echo "The connection broke off. Trying again." >&2; sleep $((i * 5)); }
+  done
+  return $r
+}
 root() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 terminal() { { exec 3</dev/tty; } 2>/dev/null || stop "This asks a question, so run it in a terminal."; }
 
@@ -79,7 +88,7 @@ fetch() { # puts deploy/, engine/ and keeper/ into a new folder, $work
   fi
   echo "Getting Evoflock $version"
   get -o "$work/all.tar.gz" "https://github.com/$REPO/archive/refs/tags/$version.tar.gz" || stop "Evoflock $version could not be downloaded."
-  tar -C "$work" --no-same-owner --strip-components=1 -xzf "$work/all.tar.gz"
+  tar -C "$work" --no-same-owner --strip-components=1 -xzf "$work/all.tar.gz" || stop "Evoflock $version could not be unpacked. Is there room on the disk of this computer?"
   rm "$work/all.tar.gz"
 }
 
@@ -273,7 +282,7 @@ in_docker() {
     stop "The house does not start. The line above says why.${old:+ The one from before runs again.}"
   fi
   for (( i = 0; i < 1200; i++ )); do
-    ! curl -fs -o /dev/null --noproxy '*' "http://127.0.0.1:$port/" || break
+    ! curl -fs -m 20 -o /dev/null --noproxy '*' "http://127.0.0.1:$port/" || break
     count=$(d container inspect --format '{{.RestartCount}}' $NAME)
     if (( count >= 3 || i == 1199 )); then
       d logs --tail 30 $NAME >&2

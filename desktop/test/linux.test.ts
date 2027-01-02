@@ -9,7 +9,7 @@ import { fitsLinux, InLinux, LIMA, limaUrl, limaYaml } from '../src/linux.ts'
 
 const GB = 1024 ** 3
 /** A Mac with a pretended Lima, whose Linux is `is`. */
-function world(o: { kept?: Kept; sha?: string; create?: number; install?: number; as?: 'place'; /** it starts, but does not say so, until what is in it was brought up to date */ mute?: boolean; /** its first start ends without a word, though it runs */ quiet?: boolean } = {}) {
+function world(o: { kept?: Kept; sha?: string; create?: number; install?: number; as?: 'place'; /** it starts, but does not say so, until what is in it was brought up to date */ mute?: boolean; /** what GitHub answers to each try */ fetch?: (n: number, from: string | null, signal: AbortSignal) => Response; silent?: number; /** its first start ends without a word, though it runs */ quiet?: boolean } = {}) {
   const source = mkdtempSync(join(tmpdir(), 'linux-')), home = mkdtempSync(join(tmpdir(), 'home-'))
   for (const p of ['deploy', 'engine', 'keeper']) { mkdirSync(join(source, p)); writeFileSync(join(source, p, 'a'), p) }
   const is = { linux: null as string | null, up: false, install: o.install ?? 0, fetched: 0, mended: false }
@@ -38,7 +38,7 @@ function world(o: { kept?: Kept; sha?: string; create?: number; install?: number
   const file = Buffer.from('lima')
   const l = new InLinux({
     ...(o.as ? { as: o.as } : {}), run, source, home, env: {}, arch: 'arm64', cpus: 10, memory: 16 * GB, sha256: o.sha ?? createHash('sha256').update(file).digest('hex'),
-    fetch: async () => { is.fetched++; return new Response(file) }, freePort: async (n) => n + 1,
+    fetch: async (_url, init) => { const n = ++is.fetched; return o.fetch?.(n, new Headers(init?.headers).get('range'), init!.signal!) ?? new Response(file) }, ...(o.silent ? { silent: o.silent } : {}), freePort: async (n) => n + 1,
     kept: { get: () => kept, set: (k) => { kept = k } }, changed: () => {}, answers: async () => is.up, wait: async () => {},
   })
   return { l, is, calls, sent, yamls, source, home, kept: () => kept, verbs: () => calls.splice(0).map((c) => c[0]) }
@@ -68,6 +68,25 @@ test('the first start makes the Linux and installs the house in it; the next one
   assert.deepEqual(w.verbs(), ['copy', 'shell'])
   assert.equal(w.is.fetched, 1)
   assert.equal(w.kept()!.key, k.key)
+})
+
+test('a download that breaks off, or goes silent, goes on where it was', async () => {
+  const asked: (string | null)[] = []
+  const some = (text: string, end: (c: ReadableStreamDefaultController<Uint8Array>) => void, status = 200) => new Response(new ReadableStream({ start(c) { c.enqueue(Buffer.from(text)); setTimeout(() => end(c), 5) } }), { status })
+  const w = world({ silent: 40, fetch: (n, from, signal) => {
+    asked.push(from)
+    if (n === 1) return some('li', (c) => c.error(new Error('terminated')))
+    if (n === 2) return some('m', (c) => signal.addEventListener('abort', () => c.error(signal.reason)), 206)
+    return some('a', (c) => c.close(), 206)
+  } })
+  assert.equal(await w.l.up(), true)
+  assert.deepEqual(asked, [null, 'bytes=2-', 'bytes=3-'])
+  // a server that gives all of it again is not added to what was there
+  const again = world({ silent: 40, fetch: (n) => (n === 1 ? some('li', (c) => c.error(new Error('terminated'))) : some('lima', (c) => c.close())) })
+  assert.equal(await again.l.up(), true)
+  const gone = world({ silent: 40, fetch: () => new Response('', { status: 404 }) })
+  assert.equal(await gone.l.up(), false)
+  assert.equal(gone.is.fetched, 1)
 })
 
 test('no folder of the Mac is in it, and only the port of its page leads out', () => {
