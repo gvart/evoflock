@@ -29,6 +29,8 @@ const GUIDE = { name: 'Bird guide for the shop', team: [1, 2], lead: 1, steps: [
 test('the letters of a ticket come from the name of its project, and a ticket stands where its work is', () => {
   assert.deepEqual(['Tide clock shop', 'A bird guide', 'Ünïcode, the page', '??', 'Go'].map(codeOf), ['TIDE', 'ABG', 'UNIC', 'T', 'G'])
   assert.deepEqual([{ state: 'waits', station: null }, { state: 'ready', station: null }, { state: 'working', station: null }, { state: 'asks', station: null }, { state: 'stuck', station: null }, { state: 'shown', station: null }, { state: 'ready', station: 'check' }, { state: 'working', station: 'out' }, { state: 'done', station: null }].map(kindOf), ['todo', 'todo', 'doing', 'doing', 'doing', 'review', 'review', 'out', 'done'])
+  // one that was begun stays with what is worked on while it can go on; one that was put aside rests where it was
+  assert.deepEqual([{ state: 'ready', station: null, begun: true }, { state: 'ready', station: null, begun: false }, { state: 'waits', station: 'out', begun: true }, { state: 'waits', station: null, begun: true }].map(kindOf), ['doing', 'todo', 'out', 'todo'])
   // without a column for what goes out, it stands with what is looked at
   assert.equal(columnOf(PLAIN_COLUMNS, { state: 'ready', station: 'out' }, null).id, 'review')
   assert.equal(columnOf(TEAM_COLUMNS, { state: 'ready', station: 'out' }, null).id, 'out')
@@ -211,4 +213,29 @@ test('the numbers of a project are held against the week before, or against thei
   const w = all.get(p.id)
   assert.deepEqual(w.numbers.find((x) => x.id === 'pace')!.value, 120 * MIN)
   assert.deepEqual(w.days.done, [0, 0, 0, 0, 0, 0, 1])
+})
+
+test('a ticket that was begun stays in progress when it comes back, is left for a moment, or the project pauses', () => {
+  const { all, act, at } = world()
+  const p = all.start(all.create({ ...GUIDE, show: 'each' }).id)
+  assert.deepEqual(at(p.id), { 1: 'todo', 2: 'todo', 3: 'todo' })
+  act(2, 'take', { step: 1 })
+  act(2, 'hand_in', { step: 1, text: 'Seven birds.' })
+  assert.equal(at(p.id)[1], 'review')
+  // its person wants it different: it is worked on again, and no new ticket
+  all.answer(all.waiting().find((w) => w.kind === 'result')!.id, false, 'The robin is too quiet.')
+  const s = all.get(p.id).steps[0]!
+  assert.deepEqual([s.state, s.column, s.said], ['ready', 'doing', 'The robin is too quiet.'])
+  // left for a moment, and while the project rests, it stays where it was; one nobody began with stays to do
+  act(2, 'take', { step: 1 })
+  act(2, 'leave', { step: 1 })
+  assert.deepEqual([all.get(p.id).steps[0]!.state, at(p.id)], ['ready', { 1: 'doing', 2: 'todo', 3: 'todo' }])
+  act(1, 'take', { step: 2 })
+  all.pause(p.id)
+  assert.deepEqual([all.get(p.id).steps[1]!.state, at(p.id)], ['ready', { 1: 'doing', 2: 'doing', 3: 'todo' }])
+  // put aside with a reason, it rests with what is to do, and says why
+  all.go(p.id)
+  act(2, 'leave', { step: 1, text: 'The robin is away until spring.' })
+  const r = all.get(p.id).steps[0]!
+  assert.deepEqual([r.state, r.column, r.aside], ['waits', 'todo', 'The robin is away until spring.'])
 })
