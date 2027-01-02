@@ -59,25 +59,30 @@ const from = (v) => (typeof v !== 'object' ? v : v.a.length && v.b.length ? 'bot
 
 // ---- changing it. One after the other, so that the last answer is what stays
 let line = Promise.resolve()
-/** `body` can be a function: it gets the mix as it is once everything before it was saved. */
+/** `body` can be a function: it gets the mix as it is once everything before it was saved. True when it was saved. */
 function change(cx, body) {
   const id = cx.state.id
   return line = line.then(async () => {
-    if (typeof body === 'function') { if (cx.state.id !== id) return; body = body(cx.data.mix) }
-    try { const { mix } = await put(`/mix/${id}`, body); if (cx.state.id === id) { cx.data.mix = mix; cx.draw() } } catch (err) {
-      if (err.status === 401) return
+    if (typeof body === 'function') { if (cx.state.id !== id) return false; body = body(cx.data.mix) }
+    try { const { mix } = await put(`/mix/${id}`, body); if (cx.state.id === id) { cx.data.mix = mix; cx.draw() } return true } catch (err) {
+      if (err.status === 401) return false
       say(err.status === 404 ? 'This mix is not kept any more, so it is begun again.' : err.message, { bad: true })
       if (err.status === 404) void cx.reload()
+      return false
     }
   })
 }
 const go = (cx, at) => { clearTimeout(cx.state.t); cx.set({ at, one: null }) }
 function answer(cx, q, v) {
   clearTimeout(cx.state.t)
-  void change(cx, q.clash ? { clashes: { [q.id]: v } } : { genes: { [q.id]: v } })
+  const { id, at } = cx.state, pressed = performance.now(), saved = change(cx, q.clash ? { clashes: { [q.id]: v } } : { genes: { [q.id]: v } })
   cx.set({ one: null })
-  // the next one comes by itself, unless somebody wants things to stand still
-  if (!still()) cx.state.t = setTimeout(() => cx.set({ at: Math.min(cx.state.at + 1, questions(cx.data.mix).length) }), 520)
+  // the next one comes by itself once this one is saved, unless somebody wants things to stand still
+  if (!still()) void saved.then((ok) => {
+    if (!ok || cx.signal.aborted || cx.state.id !== id || cx.state.at !== at) return
+    clearTimeout(cx.state.t)
+    cx.state.t = setTimeout(() => cx.set({ at: Math.min(at + 1, questions(cx.data.mix).length) }), Math.max(0, 520 - (performance.now() - pressed)))
+  })
 }
 function single(cx, gene, side, key, on) {
   // worked out from the newest answer, not from the drawn one: two quick ticks both count

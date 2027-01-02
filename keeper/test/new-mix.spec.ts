@@ -130,6 +130,19 @@ test('when the connection breaks while another one is chosen, the page stays wit
   expect(page.url()).not.toBe(was)
 })
 
+test('an answer that was not saved does not move on to the next question', async ({ page }) => {
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.route('**/api/mix/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback()))
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await expect(page.getByText('Evoflock can’t be reached.')).toBeVisible()
+  await page.waitForTimeout(700)
+  await expect(page.getByRole('heading', { name: 'What does it look like?' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Both/, pressed: true })).toBeVisible()
+  await page.unroute('**/api/mix/*')
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await expect(page.getByRole('heading', { name: 'What is its nature?' })).toBeVisible()
+})
+
 test('a mix that is not kept any more is begun again with the same two', async ({ page }) => {
   await enter(page, house.base, '#/mix/00000000deadbeef/1/2')
   await expect(page.getByText('That mix was not kept any more.')).toBeVisible()
