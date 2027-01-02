@@ -161,7 +161,7 @@ const PARTS = 5
 function gets(cx, p) {
   const l = here(p).filter(something), open = !OVER.includes(p.state), used_ = took({ usd: p.spent, week: p.week, hours: p.hours })
   return html`<aside class="jgt"><section class="pjk"><h2 class="lab">${open ? 'What is there' : 'What you got'}</h2>${l.length ? html`<ul class="pjl_">${l.slice(-PARTS).reverse().map((s) => html`<li key=${s.id}><button type="button" aria-label=${`Open “${s.title}”, ${s.state === 'done' ? 'done' : 'not finished'}`} onclick=${() => look(cx, p, s)}>${s.state === 'done' ? html`<i class="ok">${icon('check', 14, 3)}</i>` : html`<i class="go"></i>`}<span><b>${s.title}</b><span class="sm">${nameIn(s.who)}${s.state === 'done' ? `, ${when(s.handedAt ?? s.since)}` : ', not finished'}</span></span></button></li>`)}</ul><button type="button" class="tx" onclick=${() => look(cx, p)}>Look inside${p.fresh ? `, ${p.fresh} new` : ''}</button>` : html`<p class="sm">Nothing yet. Each finished part stands here, to open.</p>`}</section>
-<section class="pjk"><h2 class="lab">${open ? 'What it may use' : 'What it used'}</h2><p class="sm">${used_ ? `Used ${used_}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp">${purse(cx, p)}</div>` : ''}${p.hours > 0 ? html`<p class="sm">Where a model has no price, the time awake is counted.</p>` : ''}${open && p.alone ? html`<p class="sm">${nameIn(p.lead)} goes on until this is done, with short rests. It stops in its hours for sleep, and when its energy or its money is used up.</p>` : ''}</section></aside>`
+<section class="pjk"><h2 class="lab">${open ? 'What it may use' : 'What it used'}</h2><p class="sm">${used_ ? `Used ${used_}` : 'Nothing used yet'}${open ? '' : '.'}</p>${open ? html`<div class="jmp">${purse(cx, p)}</div>` : ''}${p.hours > 0 ? html`<p class="sm">Where a model has no price, the time awake is counted.</p>` : ''}${open && p.alone ? html`<p class="sm">${nameIn(p.lead)} goes on until this is done, with short rests. It stops in its hours for sleep, and when its energy or its money is used up.</p>` : ''}</section>${open && checkedPick(cx, p) ? html`<section class="pjk"><h2 class="lab">What needs your yes</h2><div class="tg">${checkedPick(cx, p)}</div></section>` : ''}</aside>`
 }
 
 // ---- what waits for the person
@@ -171,6 +171,9 @@ export function field(cx, w, { label, go, send, must = true, more = '' }) {
   const k = `${w.kind}${w.id}`, id = `w${k}`
   return html`<form class="jwf" onsubmit=${async (e) => { e.preventDefault(); const text = typed(cx, k).trim(); if (must && !text) return; if (await send(text)) cx.set({ words: { ...cx.state.words, [k]: '' }, no: null }) }}><label class="vh" for=${id}>${label}</label><input id=${id} class="fd" maxlength="1000" placeholder=${label} value=${typed(cx, k)} oninput=${type(cx, k)}><button type="submit" class="btn pri" ?disabled=${must && !typed(cx, k).trim()}>${go}</button>${more}</form>`
 }
+/** Cards are for a few: past three, one line says how many more wait, and a press shows them all. */
+const WANTS = 3
+const wantsFew = (cx, p, w) => (w.length <= WANTS + 1 || cx.state.allWants ? w.map((x) => wants(cx, p, x)) : html`${w.slice(0, WANTS).map((x) => wants(cx, p, x))}<p class="sm">${w.length - WANTS} more wait for you in this project. <button type="button" class="tx" onclick=${() => cx.set({ allWants: true })}>Show all ${w.length}</button></p>`)
 export function wants(cx, p, w) {
   const its = p.endless && w.kind === 'still' && !w.step ? endlessWants(cx, p, w) : null
   if (its) return its
@@ -186,6 +189,8 @@ export function wants(cx, p, w) {
 }
 
 // ---- before the start
+/** Whether a ticket that somebody other than its builder checked still waits for a yes: only where the team has somebody who checks. */
+const checkedPick = (cx, p) => (p.roles.some((r) => r.role === 'checker') || p.checkedOk ? html`<label>What somebody else checked ${pick({ value: p.checkedOk ? 'done' : 'shown', label: 'What somebody else checked', options: [{ value: 'shown', label: 'waits for your yes' }, { value: 'done', label: 'is done without your yes' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { checkedOk: v === 'done' }, words: v === 'done' ? 'From now on what somebody else checked is done without your yes.' : 'You are asked about each result again.' }) })}</label>` : '')
 export const leads = (cx, p) => pick({ value: p.lead?.id ?? YOU, label: 'In charge', options: [...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { lead: idOr(v) } }) })
 function planning(cx, p) {
   const c = byId(p.lead?.id), n = nameIn(p.lead)
@@ -205,7 +210,7 @@ function planned(cx, p, w) {
   if (!p.of) return html`<div class="jpl"><div><h2>Which steps does it take?</h2><p class="sm">Each step is done by one of the team, or by you. They start when you say so.</p></div>${adds(cx, p)}</div>`
   return html`<section class="jpl"><div class="jph">${who(p.lead, 46)}<div><h2>${p.lead ? `${n} would do it like this` : 'Your plan'}</h2><p class="sm">Press a step to change it or to give it to somebody else.</p></div></div>
 <div class="lnb">${board(cx, p, false)}</div>${stepBox(cx, p, selected(cx, p))}
-<div class="tg jmr">${adds(cx, p)}${plan ? html`<button type="button" class="tx" aria-expanded=${String(cx.state.no === plan.id)} onclick=${() => cx.set({ no: cx.state.no === plan.id ? null : plan.id })}>Ask for another plan</button>` : ''}<label>In charge ${leads(cx, p)}</label><label>Shows you ${pick({ value: p.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { show: v } }) })}</label></div>
+<div class="tg jmr">${adds(cx, p)}${plan ? html`<button type="button" class="tx" aria-expanded=${String(cx.state.no === plan.id)} onclick=${() => cx.set({ no: cx.state.no === plan.id ? null : plan.id })}>Ask for another plan</button>` : ''}<label>In charge ${leads(cx, p)}</label><label>Shows you ${pick({ value: p.show, label: 'Shows you', options: [{ value: 'each', label: 'every finished step' }, { value: 'end', label: 'only the end' }], onchange: (v) => change(cx, (b) => patch(at(p), b), { body: { show: v } }) })}</label>${checkedPick(cx, p)}</div>
 ${plan && cx.state.no === plan.id ? field(cx, plan, { label: 'What should be different?', go: 'Ask again', send: (why) => change(cx, (v) => post(`/asks/${plan.id}?seen=${plan.plan}`, v), { body: { yes: false, why }, words: `${n} makes another plan.` }) }) : ''}
 ${needsBox(p)}<div class="jgo"><div><p class="sm">You get</p><p class="jgw">${p.gives ?? short(p.name, 60)}</p><p class="sm">${[ready(p), waits(p)].filter(Boolean).join('. ').replace('..', '.')}</p></div><label>May use ${purse(cx, p)}</label><button type="button" class="btn pri big" onclick=${(_e, b) => start(cx, p, b)}>Start the team</button></div></section>`
 }
@@ -225,8 +230,8 @@ export function log(cx, p) {
 function running(cx, p, w) {
   const over = OVER.includes(p.state)
   // a team that runs it by itself: every ticket by where it is, and beside it the team, where you are asked, and the week
-  if (isTeam(p)) return html`${w.map((x) => wants(cx, p, x))}<div class="jrn tm"><div class="jrm">${over ? result(p) : ''}${teamBoard(p, cx.state.sel ? selected(cx, p) : null, (s) => cx.set({ sel: s.id, form: null }))}${cx.state.sel ? stepBox(cx, p, selected(cx, p)) : ''}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${gets(cx, p)}${log(cx, p)}</div><div class="tsa">${teamSide(cx, p, !over)}</div></div>`
-  return html`${w.map((x) => wants(cx, p, x))}<div class=${`jrn${p.alone ? ' solo' : ''}`}><div class="jrm">${over ? result(p) : ''}${p.alone ? stepList(cx, p) : html`${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}`}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
+  if (isTeam(p)) return html`${wantsFew(cx, p, w)}<div class="jrn tm"><div class="jrm">${over ? result(p) : ''}${teamBoard(p, cx.state.sel ? selected(cx, p) : null, (s) => cx.set({ sel: s.id, form: null }))}${cx.state.sel ? stepBox(cx, p, selected(cx, p)) : ''}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${gets(cx, p)}${log(cx, p)}</div><div class="tsa">${teamSide(cx, p, !over)}</div></div>`
+  return html`${wantsFew(cx, p, w)}<div class=${`jrn${p.alone ? ' solo' : ''}`}><div class="jrm">${over ? result(p) : ''}${p.alone ? stepList(cx, p) : html`${isPhone() ? html`<h2 class="lnh">Who does what</h2>` : ''}<div class="lnb">${board(cx, p, true)}</div>${stepBox(cx, p, selected(cx, p))}`}${over ? '' : html`<div class="tg jmr">${adds(cx, p)}</div>`}${log(cx, p)}</div>${gets(cx, p)}</div>`
 }
 function sub(p) {
   if (p.endless) return endlessSub(p)

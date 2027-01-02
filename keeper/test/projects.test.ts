@@ -1470,3 +1470,25 @@ test('results that somebody else checked get one yes together, and a project can
   assert.deepEqual(all.log(p.id).filter((l) => l.what === 'checked is done').length, 1)
   assert.equal(all.change(p.id, { checkedOk: false }).checkedOk, false)
 })
+
+test('a check counts only while whoever made it is still in the team, and an agent born anew does not pass what it built before', () => {
+  const { all, act, who } = world()
+  const p = all.start(all.create({ ...SHOP, show: 'each', roles: { 2: 'builder', 3: 'checker' }, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [] }, { title: 'Prices', who: 2, after: [] }] }).id)
+  const id = (n: number) => step(all, p.id, n).id
+  const results = () => all.waiting().filter((w) => w.kind === 'result').map((w) => [w.step!.n, w.checked ?? null])
+  for (const n of [1, 2]) { act(2, 'take', { step: n }); act(2, 'hand_in', { step: n, text: 'Built.' }); act(3, 'take', { step: n }); act(3, 'pass', { step: n, text: 'Tried.' }) }
+  assert.deepEqual(results(), [[1, 'Pip'], [2, 'Pip']])
+  // the builder hands in a third, is born anew and is made the one who checks: its own work from before is not its to pass
+  act(2, 'take', { step: 3 }); act(2, 'hand_in', { step: 3, text: 'Built.' })
+  who.get(2)!.life = 2; all.settle()
+  all.change(p.id, { team: [1, 2, 3] }); all.change(p.id, { roles: { 2: 'checker' } })
+  assert.equal(step(all, p.id, 3).station, 'check')
+  for (const what of ['take', 'pass']) assert.throws(() => all.act({ creature: 2, life: 2 }, { do: what, step: 3, text: 'Mine.' }, null), /nobody passes their own work|you built this|somebody else|not yours/, what)
+  // the checker ends: what it let pass no longer counts as checked by somebody who can be asked
+  who.get(3)!.dead = true; all.settle()
+  assert.deepEqual(results().filter(([n]) => n !== 3), [[1, null], [2, null]])
+  assert.throws(() => all.yesAll(p.id, { steps: [id(1), id(2)] }), /none of them waits for a yes any more/)
+  // each can still get its own yes
+  const w = all.waiting().find((x) => x.kind === 'result' && x.step!.n === 1)!
+  assert.equal(all.answer(w.id, true, undefined).state, 'done')
+})

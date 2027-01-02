@@ -648,8 +648,12 @@ export class Projects {
   /** One agent does it for its person, and nobody else is in it: then it has no room of its own, only the talk of the two. */
   private alone(p: Project): boolean { return p.lead !== PERSON && this.chat().isBetweenTwo(p.room) }
   /** With `end`, only what nothing rests on is shown: the end itself. */
-  /** Somebody other than its builder looked at it and let it pass, and nothing of it goes outside: no pull request, nothing sent out. */
-  private byOther(s: Step): boolean { return s.checked_by !== null && s.built_by !== null && !(s.checked_by === s.built_by && s.checked_life === s.built_life) && s.pull === null && s.out_by === null }
+  /** Somebody other than its builder looked at it and let it pass, is still there, and nothing of it goes outside: no pull request, nothing sent out. */
+  private byOther(s: Step): boolean {
+    // the same agent in a later life is not somebody else; and a check counts while whoever made it is still in the team to be asked
+    return s.checked_by !== null && s.built_by !== null && s.checked_by !== s.built_by && s.pull === null && s.out_by === null
+      && this.one('SELECT 1 AS y FROM team WHERE project = ? AND creature = ? AND life = ? AND left_at IS NULL', s.project, s.checked_by, s.checked_life) !== undefined
+  }
   private needsYes(p: Project, s: Step): boolean { return !p.hands_off && !(p.checked_ok === 1 && this.byOther(s)) && (p.show === 'each' || (!p.endless && !this.restingOn(s).some((x) => x.state !== 'dropped'))) }
 
   // ---- nobody passes their own work
@@ -1771,7 +1775,7 @@ export class Projects {
         const s = mineStep(['ready', 'working'])
         if (s.station === null) throw new No('this step is yours to do, not to check: hand it in with project_step', 409)
         const made = builder(s)
-        if (s.station === 'check' && made && same(made, me)) throw new No('you built this: nobody passes their own work', 403)
+        if (s.station === 'check' && made && made.creature === me.creature) throw new No('you built this: nobody passes their own work', 403)
         const commit = what === 'pass' && s.station === 'check' && s.pull !== null ? commitOf(v.commit, s.pull) : null
         const said = words(v.text, what === 'pass' ? (s.station === 'check' ? 'what you looked at and tried' : 'where it is out, and what you saw there') : 'what should be different, so that it can be done without asking you', MAX_TOLD)
         this.checkNames([said], this.team(p), me, false)
