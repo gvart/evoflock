@@ -11,7 +11,7 @@ import { face as faceOf, titleOf } from '../lib/need-list.js'
 import { inPlace, placeOf } from '../lib/places.js'
 import { ago, clock, dayKey } from '../lib/time.js'
 import { hill, live, seg, segs } from '../lib/parts.js'
-import { did, icon, isPhone } from '../lib/ui.js'
+import { did, icon, isPhone, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { chosen, form, spreads } from './jobs-form.js'
 import { able, copy, face, remove, short } from './jobs-parts.js'
@@ -88,13 +88,13 @@ function partIn(cx, its) {
   return html`<section aria-label="In projects"><h2>In projects <small>${l.length}</small></h2><ul class="wjs">${l.map((p) => { const [what, how, need] = doing(p); return html`<li key=${p.id}><a class="wjl inp" href=${cx.href('projects', { sub: p.id })}><span class="wjf">${p.team.slice(0, 3).map((w) => whoIs(w, 24))}</span><span class="wjt el">${p.name}</span><span class="wjh"><span class="el">${what}${how ? html`, <span class=${need ? 'ned' : null}>${how}</span>` : ''}</span></span><span class="wjw sm el">${farSays(p)}</span></a></li>` })}</ul></section>`
 }
 function list(cx, d, parts, asks, its) {
-  const s = cx.state, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter((x) => halted(x.e)), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x.e))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
-  const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
+  const s = cx.state, older = s.older ?? cx.data.older ?? 0, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter((x) => halted(x.e)), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x.e))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
+  const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length || (k === 'done' && older)), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
   return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
 ${any ? projects(cx, p) : ''}
 ${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
-${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length}</span></button>`)}</div>
-${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : ''}` : ''}</section>` : ''}`
+${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length + (k === 'done' && !its ? older : 0) || ''}</span></button>`)}</div>
+${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : open[0] === 'done' && older ? html`<button type="button" class="tx" aria-disabled=${s.bringing ? 'true' : null} onclick=${() => bring(cx)}>${s.bringing ? 'Bringing them' : its ? 'Look through older ones' : `Show older, ${older} more`}</button>` : ''}` : ''}</section>` : ''}`
 }
 
 /** What everyone used today, asked for once a minute: it is counted anew each time. */
@@ -109,6 +109,15 @@ async function spentToday(signal) {
 }
 /** While nothing was ever asked: what this page is for, in three steps, so that half of it isn't empty. */
 const HOW = html`<ol class="wkhow" aria-label="How work goes">${[['ask', 'You say what you need', 'One sentence is enough.'], ['jobs', 'An agent does it', 'You can leave, it goes on without you.'], ['check', 'The result waits here', 'Look at it when you like.']].map(([pic, t, l], i) => html`<li class="k-card"><span class="wkhn">${icon(pic, 22)}<span class="k-num">${i + 1}</span></span><b>${t}</b><span class="sm">${l}</span></li>`)}</ol>`
+/** The page's list has the newest finished jobs; the ones before them are brought on a press and stay while the page is open. */
+const withOld = (cx) => { const d = cx.data, had = cx.state.old; if (!d || !had?.length) return d; const has_ = new Set(d.jobs.map((j) => j.id)); return { ...d, jobs: [...d.jobs, ...had.filter((j) => !has_.has(j.id))] } }
+async function bring(cx) {
+  const s = cx.state, over = withOld(cx).jobs.filter((j) => j.group === 'done').map((j) => j.id)
+  if (s.bringing || !over.length) return
+  cx.set({ bringing: true })
+  const r = await get(`/jobs?before=${Math.min(...over)}`, cx.signal).catch((err) => { if (err.name !== 'AbortError') say('They could not be brought.', { bad: true }); return null })
+  cx.set({ bringing: false, more: true, ...(r ? { old: [...(s.old ?? []), ...r.jobs], older: r.older } : {}) })
+}
 const orNull = (p) => p.catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return null })
 
 export default {
@@ -116,18 +125,18 @@ export default {
   async load(cx) {
     const [l, projects, starts, spent] = await Promise.all([get('/jobs', cx.signal), orNull(get('/team-projects', cx.signal)), orNull(get('/starts', cx.signal)), orNull(spentToday(cx.signal))])
     takeProjects(projects)
-    return { jobs: l.jobs, projects, starts: starts?.starts ?? null, spent, missing: [!projects && 'projects', !starts && 'automatic jobs'].filter(Boolean) }
+    return { jobs: l.jobs, older: l.older ?? 0, projects, starts: starts?.starts ?? null, spent, missing: [!projects && 'projects', !starts && 'automatic jobs'].filter(Boolean) }
   },
   enter(cx) {
     chosen(cx); cx.draw()
-    menuFor('job', (e) => { const j = cx.data?.jobs?.find((x) => String(x.id) === e.dataset.id); return j && { title: short(j.text, 30), items: [{ icon: 'next', text: 'Open', key: 'o', do: () => cx.go('jobs', { sub: j.id }) }, { icon: 'talk', text: 'Talk about it', key: 't', do: () => cx.talkTo({ creature: j.who.id, about: short(j.text, 60) }) }, { icon: 'copy', text: 'Copy what you asked', key: 'c', do: () => copy(j.text) }, ...(j.group === 'done' ? ['-', { icon: 'trash', text: 'Take it off the list', bad: true, do: () => remove(cx, j) }] : [])] } })
+    menuFor('job', (e) => { const j = withOld(cx)?.jobs?.find((x) => String(x.id) === e.dataset.id); return j && { title: short(j.text, 30), items: [{ icon: 'next', text: 'Open', key: 'o', do: () => cx.go('jobs', { sub: j.id }) }, { icon: 'talk', text: 'Talk about it', key: 't', do: () => cx.talkTo({ creature: j.who.id, about: short(j.text, 60) }) }, { icon: 'copy', text: 'Copy what you asked', key: 'c', do: () => copy(j.text) }, ...(j.group === 'done' ? ['-', { icon: 'trash', text: 'Take it off the list', bad: true, do: async () => { if (await remove(cx, j)) cx.state.old = cx.state.old?.filter((x) => x.id !== j.id) } }] : [])] } })
     if (cx.sub[0] === 'new' && !isPhone()) cx.el.querySelector('#jq')?.focus()
   },
   turn(cx) { chosen(cx); cx.el.scrollTop = 0; cx.state.over = false; cx.draw(); void cx.reload() },
   title: (cx) => (cx.sub[0] === 'in' ? 'Work' : 'Everything'),
   tools: (cx) => (cx.sub[0] === 'in' ? '' : html`${cx.data?.spent ? html`<a class="wks_" href=${cx.href('costs')}>${usd(Math.round(cx.data.spent * 100) / 100)} today</a>` : ''}${has('team') && able().length > 1 && cx.sub[0] !== 'new' ? html`<a class="btn pri end" href=${cx.href('work', { sub: ['new', 'team'] })}>New project</a>` : ''}`),
   view(cx) {
-    const room = cx.sub[0] === 'in' ? cx.sub[1] : null, its = room === null ? null : placeOf(room)?.creature ?? null, d = room === null ? cx.data : inPlace(cx.data, room), p = partsOf(d), asks = room === null && has('talk') ? others(p.you) : [], h1 = html`<h1 class="vh">Work</h1>`
+    const room = cx.sub[0] === 'in' ? cx.sub[1] : null, its = room === null ? null : placeOf(room)?.creature ?? null, d = room === null ? withOld(cx) : inPlace(withOld(cx), room), p = partsOf(d), asks = room === null && has('talk') ? others(p.you) : [], h1 = html`<h1 class="vh">Work</h1>`
     if (room !== null && !its) return html`<div class="none"><h1>No work of its own</h1><p>${roomOf(room) ? 'Work belongs to an agent or to a project. Here they only talk.' : 'There is no such place any more. What was said there is kept.'}</p><a class="btn pri" href=${roomOf(room) && has('talk') ? cx.href('talk', { sub: room }) : cx.href('work')}>${roomOf(room) && has('talk') ? 'Go to their talk' : 'See everything'}</a></div>`
     const can = its ? able().some((c) => c.id === its.id) : able().length > 0, any = p.any || asks.length > 0
     if (!can && !any) return html`<div class="none">${hill(4)}<h1>Work</h1><p>${its ? `${nameOf(its)} can’t take a job now.` : house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p>${its ? '' : html`<a class="btn pri" href=${cx.href('birth')}>Wake one</a>`}</div>`

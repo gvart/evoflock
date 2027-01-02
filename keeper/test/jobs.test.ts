@@ -529,3 +529,18 @@ test('what an agent was called for can be called off: it is told, and whoever ca
   await jobs.count(async (l) => l.map((w) => ({ id: w.id, usd: 0.6, counted: true })))
   assert.deepEqual(jobs.callCost(id), { usd: 0.6, week: 0, ms: 0, all: true })
 })
+
+test('finished jobs that are too old for the list are brought page by page, and found by their words', () => {
+  const { jobs, act, now } = world(), done = (text: string, title = 'Done') => { const j = jobs.give({ text, who: 1 }); act(1, 'take'); act(1, 'hand_in', { title, text: 'It is there' }); now.t += MIN; return j.id }
+  const first = done('Find a kettle that fits the balcony'), second = done('Write to the landlord', 'A letter about the Überlauf')
+  const waits = jobs.give({ text: 'Water the plants', who: 2 }).id
+  for (let i = 0; i < 205; i++) done(`Look at shelf ${i}`)
+  const list = jobs.list(), over = list.filter((j) => j.group === 'done')
+  assert.deepEqual([over.length, jobs.olderThanList(), list.some((j) => j.id === waits)], [200, 7, true])
+  const old = jobs.older(over.at(-1)!.id)
+  assert.deepEqual([old.jobs.length, old.older, old.jobs.at(-1)!.id, old.jobs.some((j) => j.id === waits)], [7, 0, first, false])
+  const found = (...w: string[]) => jobs.olderLike(w.map((x) => `%${x}%`), 10).map((j) => j.id)
+  assert.deepEqual([found('kettle', 'balcony'), found('kettle', 'landlord'), found('letter', 'landlord'), found('plants'), found('shelf 204')], [[first], [], [second], [], []])
+  jobs.remove(over[0]!.id)
+  assert.equal(jobs.olderThanList(), 6, 'one moves up into the list')
+})

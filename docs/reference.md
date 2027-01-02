@@ -2023,7 +2023,7 @@ Not in this version: reading can be closed for Talk as a whole but not for one r
 
 You say what should be done, one creature does it, and you get the result back: no chat needed. A job for several creatures is a project, below. | Address | What it does |
 |---|---|
-| `GET /api/jobs` | all jobs, what waits for you in them (`waiting`), and how many have something you have not seen (`fresh`). Each has a `group`: `needs`, `working`, `done` or `repeating` |
+| `GET /api/jobs` | all jobs, what waits for you in them (`waiting`), and how many have something you have not seen (`fresh`). Of the finished ones it has the newest 200; `older` says how many there are before them, and `?before=<id>` brings the next 200. Each has a `group`: `needs`, `working`, `done` or `repeating` |
 | `POST /api/jobs/fit` `{text}` | who it fits best, and why. It changes nothing |
 | `GET /api/skills?q=who is best at contracts` | everyone who has something to do with these words, the best first (`found`), see below |
 | `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`, or a list of up to 50 numbers: then each gets the same job as one of its own, or none does, and the answer has `jobs`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |

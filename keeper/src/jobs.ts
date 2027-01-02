@@ -213,6 +213,25 @@ export class Jobs {
     const rows = [...this.all<Job>(`SELECT * FROM jobs j WHERE ${LIVE}`), ...this.all<Job>(`SELECT * FROM jobs j WHERE NOT ${LIVE} ORDER BY id DESC LIMIT ?`, LIST)]
     return rows.sort((a, b) => b.id - a.id).map((j) => this.view(j))
   }
+  /** The id of the oldest finished job in the list, and how many older ones are not in it. */
+  private edge(before?: number): { id: number; older: number } {
+    const id = before ?? (this.one(`SELECT min(id) AS id FROM (SELECT id FROM jobs j WHERE NOT ${LIVE} ORDER BY id DESC LIMIT ?)`, LIST)?.id as number | null) ?? 0
+    return { id, older: (this.one(`SELECT count(*) AS n FROM jobs j WHERE j.id < ? AND NOT ${LIVE}`, id) as { n: number }).n }
+  }
+  /** How many finished jobs are older than those in the list. */
+  olderThanList(): number { return this.edge().older }
+  /** The next finished ones before this one, the newest first, and how many are left after them. */
+  older(before: number): { jobs: JobView[]; older: number } {
+    const rows = this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE} ORDER BY id DESC LIMIT ?`, before, LIST)
+    return { jobs: rows.map((j) => this.view(j)), older: rows.length < LIST ? 0 : this.edge(rows.at(-1)!.id).older }
+  }
+  /** Of those that are too old for the list: the ones that may have these words (patterns of LIKE) in what was asked or what came of it. */
+  olderLike(like: string[], most: number): JobView[] {
+    const { id, older } = this.edge()
+    if (!older) return []
+    const text = "(j.text || ' ' || coalesce(j.came, '') || ' ' || coalesce((SELECT group_concat(t.data, ' ') FROM runs r JOIN turns t ON t.run = r.id WHERE r.job = j.id AND t.kind = 'result'), ''))"
+    return this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE}${` AND ${text} LIKE ?`.repeat(like.length)} ORDER BY id DESC LIMIT ?`, id, ...like, most).map((j) => this.view(j))
+  }
   get(id: unknown): JobView { return this.view(this.job(id)) }
   /** Each time it was done, the newest first, with all that was said. */
   history(id: unknown): (RunView & { turns: TurnView[] })[] {
