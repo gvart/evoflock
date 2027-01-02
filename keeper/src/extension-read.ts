@@ -44,13 +44,14 @@ export function answerOf(result: unknown): unknown {
 /** A picked value, cut to what may be kept and shown: texts and lists have an end. */
 const cut = (v: unknown, deep = 0): unknown => (typeof v === 'string' ? (v.length > LIMITS.text ? `${v.slice(0, LIMITS.text)}…` : v) : Array.isArray(v) ? (deep > 3 ? [] : v.slice(0, LIMITS.list).map((x) => cut(x, deep + 1))) : isObj(v) ? (deep > 3 ? {} : Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k, cut(x, deep + 1)]))) : typeof v === 'number' || typeof v === 'boolean' ? v : undefined)
 /** The items of an answer with the fields a read picks. An answer that is one thing is a list of one. Fields that came back
- *  empty are left out, and so are items that `not` names. `more`: there were more than are kept. */
+ *  empty are left out, and so are items that `not` names and entries with none of the fields. `more`: there were more than are kept. */
 export function shape(read: Pick<Read, 'items' | 'pick' | 'not' | 'lists'>, answer: unknown): { items: Item[]; more: boolean } {
   const found = read.items === undefined || read.items === '.' ? answer : at(answer, read.items)
   const all = (Array.isArray(found) ? found : found === undefined || found === null ? [] : [found])
   const picked = (x: unknown, pick: Record<string, string>) => Object.fromEntries(Object.entries(pick).map(([k, path]) => [k, cut(at(x, path))] as const).filter(([, y]) => y !== undefined))
   const inner = (x: unknown) => Object.fromEntries(Object.entries(read.lists ?? {}).map(([k, l]) => { const got = at(x, l.from); return [k, Array.isArray(got) ? got.slice(0, 50).map((y) => picked(y, l.pick)) : undefined] as const }).filter(([, y]) => y !== undefined))
-  const items = all.slice(0, LIMITS.items).map((x) => ({ ...picked(x, read.pick), ...inner(x) }))
+  // an entry that is no thing with fields (a word, a number, nothing), or that has none of the fields asked for, is no item
+  const items = all.filter(isObj).slice(0, LIMITS.items).map((x) => ({ ...picked(x, read.pick), ...inner(x) })).filter((x) => Object.keys(x).length > 0)
     .filter((x) => !Object.entries(read.not ?? {}).some(([k, l]) => l.includes(String(x[k]))))
   return { items, more: all.length > LIMITS.items }
 }

@@ -569,7 +569,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         for (const x of places()) {
           const found = cardOf(extensionsHere().filter((p) => fits(p, x)), c.link)
           if (!found) continue
-          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true })
+          const got = await cardItem(readerOf(dir, relay), x.id, found.extension, found.card, { ...await chosenFor(x, found.extension), ...found.vars }, { fresh: c.fresh === true, within: SCREEN_MS })
           const drawn = found.extension.cards![found.card]!
           return yes({ card: got && { ...(stranger(found.extension) ? { stranger: true as const } : {}), extension: found.extension.id, name: found.extension.name, card: found.card, show: drawn.show, buttons: drawn.buttons ?? [], connection: { id: x.id, name: x.name, icon: iconOf(x) }, item: got.item, old: got.old, at: got.at, ...wordsOf(found.extension, found.card) } })
         }
