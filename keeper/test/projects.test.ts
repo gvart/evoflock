@@ -1106,7 +1106,7 @@ test('anyone in the team takes back what is out and breaks things, and it is che
 test('a step carries its pull request, the check says which commit it saw, and only that is let out', () => {
   const { all, act, me } = world(), C = 'c'.repeat(40)
   const p = all.start(all.create({ ...SHOP, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [0] }] }).id)
-  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [me(4)] })
+  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [me(4)], handed: [] })
   no(() => act(2, 'hand_in', { step: 1, text: 'The cart.', pull_request: 'see my branch' }), /owner\/project#12/)
   act(2, 'hand_in', { step: 1, text: 'The cart.', pull_request: 'https://github.com/gvart/tide-clock/pull/12' })
   assert.deepEqual([step(all, p.id, 1).pull, step(all, p.id, 1).commit], ['gvart/tide-clock#12', null])
@@ -1144,7 +1144,7 @@ test('a step carries its pull request, the check says which commit it saw, and o
   act(3, 'pass', { step: 1, text: 'Looked.', commit: C })
   assert.equal(all.delivery().passes.length, 1)
   all.pause(p.id)
-  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [] })
+  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [], handed: [] })
 })
 
 // ---- told, not asked

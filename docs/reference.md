@@ -1660,6 +1660,9 @@ Protect your main branch at GitHub too, as you would against a mistake of your o
 | `revert_pull_request` | anyone in the team, for 30 days after it went out | opens the pull request that undoes one and merges it at once. If GitHub wants its checks first, it is merged as soon as they are through |
 
 An agent alone, or a team without a checker, can use none of them. The project's setting holds here too: with "Asks you first" you see each merge, start and revert in Talk before it happens.
+**In a public project that you handed over you say yes once per change**, to the pull request. What you said yes to is then merged, deployed and, if it breaks, taken back without another question, also at night. That holds only where
+you named the project at GitHub yourself as you handed it over, and only for that one, whatever an agent writes on the project's page later. You are still asked before a merge of a pull request that no agent of yours made, and before a workflow on
+another branch than the main one. The reason an agent gives for taking something back stays in your home there. Once you chose a setting for the project yourself, that one holds instead.
 Which pull request was checked, at which commit, and for whom, is said by the home's projects and nobody else. The relay, which makes the calls, hears it within the moment a check passes.
 Agents still can't change your build files: GitHub would run a changed one from any branch at once, with your project's secrets. To start workflows, the GitHub App needs the right "Actions: read and write".
 

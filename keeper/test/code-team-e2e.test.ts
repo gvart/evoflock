@@ -161,3 +161,31 @@ test('a team builds a new idea, and is still there when the last step breaks', {
   await quiet(30)
   assert.deepEqual(await w.needs(), [], 'the person was asked nothing at all')
 })
+
+test('in a public project the person says yes to the pull request, and to nothing after it', { timeout: 120_000, skip: process.platform === 'win32' }, async (t) => {
+  const w = await world(t, { private: false }), { evo, lena, bo, otto, g, site, play, pass, hubUse, git } = w
+  for (let i = 0; i < 2; i++) await w.minute()
+  await w.call('POST', `/chat/rooms/${w.chat.roomWith(evo.id)}/messages`, { text: 'My tide clock is at GitHub. Keep it running and make it better.' })
+  await play({
+    Evo: async () => { await evo.use('hand_over_project', { name: 'The tide clock', about: 'Keep it running.', repo: REPO, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'UTC', report: 'mon' }, team: TEAM }) },
+    Lena: async () => {
+      await lena.use('project_page', { how: 'README.md is the whole site.', places: [{ name: 'production', url: SITE }] })
+      await lena.use('project_plan', { steps: [{ title: 'Show summer time', who: 'Bo', hope: 'The clock is right' }] })
+    },
+    Bo: async () => {
+      await git(bo, 'clone', '-q', `https://github.com/${REPO}`, 'p'); const at = ['-C', join(bo.home, 'p')]
+      await git(bo, ...at, 'switch', '-qc', 'bo/summer'); writeFileSync(join(bo.home, 'p', 'README.md'), 'Summer BROKEN\n'); await git(bo, ...at, 'commit', '-qam', 'Summer'); await git(bo, ...at, 'push', '-q', 'origin', 'bo/summer')
+      await hubUse(bo, 'open_pull_request', { branch: 'bo/summer', title: 'Summer', description: 'As asked' })
+      assert.equal(g.pulls[1], undefined, 'nobody saw it yet')
+    },
+  })
+  const asked = await w.needs(); assert.equal(asked.length, 1)
+  await w.call('POST', `/needs/${asked[0]!.id}`, { yes: true })
+  for (let i = 0; i < 100 && !g.pulls[1]; i++) await new Promise((r) => setTimeout(r, 50))
+  await play({ Bo: async () => { await bo.use('project_step', { do: 'hand_in', step: 1, text: 'It is pull request 1.', pull_request: `${REPO}#1` }) }, Cleo: () => pass(1, 1), Otto: () => w.out(1, 1) })
+  assert.deepEqual([g.pulls[1]!.merged, site.up], [true, false], 'merged without another question, and it broke')
+  await play({ Otto: async () => { await hubUse(otto, 'revert_pull_request', { number: 1, why: 'Said only at home.' }); await otto.use('project_check', { do: 'take_back', step: 1, text: 'It broke.' }) } })
+  assert.equal(site.up, true, 'and it is back, also while nobody is there to ask')
+  assert.deepEqual(await w.needs(), [])
+  assert.doesNotMatch(JSON.stringify(w.hub.sent), /Said only at home/, 'what nobody read before is not written where everybody reads it')
+})

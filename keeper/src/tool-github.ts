@@ -21,6 +21,12 @@ async function projectFor(a: Obj, at: At): Promise<Project> {
 }
 /** How far it may go there, for what is seen by others. */
 const inProject = async (a: Obj, at: At): Promise<May> => settingOf(at.projects, await projectFor(a, at))
+/** Whether it goes out without another question in a project that would ask: its person handed it to a team by name, and chose nothing for it themself. Their yes to the pull request is the one they give. */
+const handed = (at: At, p: Project): boolean => p.write && at.projects?.[String(p.id)] === undefined && at.delivery?.handed(p.name) === true
+/** The same for what sends work out that is already at GitHub. `known`: nothing in the call is new to the person. */
+const goingOut = (known: (a: Obj, at: At, p: Project) => boolean | Promise<boolean>) => async (a: Obj, at: At): Promise<May> => { const p = await projectFor(a, at), may = settingOf(at.projects, p); return may === 'ask' && handed(at, p) && await known(a, at, p) ? 'alone' : may }
+/** A pull request from a branch that an agent here pushed: it was opened after a yes. One of a stranger was not. */
+const fromHere = async (a: Obj, at: At, p: Project): Promise<boolean> => { const x = await api(at.values, at.signal, at2(p, `/pulls/${a.number}`)); return x.head?.repo?.id === p.id && at.delivery!.ours(p.id, String(x.head.ref)) }
 const issue = (i: Obj) => ({ number: i.number, title: i.title, state: i.state, by: i.user?.login, at: i.created_at, labels: (i.labels ?? []).map((l: any) => l?.name ?? l), comments: i.comments, ...(i.pull_request ? { is_pull_request: true } : {}), link: i.html_url })
 const said = (c: Obj) => ({ id: c.id, by: c.user?.login, at: c.created_at ?? c.submitted_at, text: cut(c.body, 8000), ...(c.path ? { file: c.path, line: c.line ?? c.original_line } : {}), ...(c.state ? { says: String(c.state).toLowerCase() } : {}) })
 const branchOf = (v: unknown) => String(v).trim().replace(/^refs\/heads\//, '')
@@ -50,7 +56,7 @@ const titled = async (a: Obj, at: At): Promise<Line[]> => { const p = await proj
 
 export const GITHUB_TOOLS: Tool[] = [
   { name: 'my_projects', about: 'The projects you may work on, with what you may do in each. Get one with git: git clone https://github.com/<owner>/<project>', looks: true, input: {}, needs: [],
-    async run(_a, at) { const l = await projectsOf(at.values, at.signal); return answerOf({ projects: l.map((p) => ({ name: p.name, seen_by: p.private ? 'only who was let in' : 'everybody', main_branch: p.main, you: SAYS[settingOf(at.projects, p)] })) }) } },
+    async run(_a, at) { const l = await projectsOf(at.values, at.signal); return answerOf({ projects: l.map((p) => ({ name: p.name, seen_by: p.private ? 'only who was let in' : 'everybody', main_branch: p.main, you: SAYS[settingOf(at.projects, p)] + (settingOf(at.projects, p) === 'ask' && handed(at, p) ? '. It was handed to your team: what your person said yes to is merged, started and taken back without another yes' : '') })) }) } },
   { name: 'find_issues', about: 'Issues or pull requests of a project, the newest first.', looks: true, needs: ['project'],
     input: { project: PROJECT, words: { type: 'string', description: 'only those with these words', maxLength: 200 }, state: { type: 'string', description: 'open, closed or all; open unless you say otherwise' }, pull_requests: { type: 'boolean', description: 'pull requests instead of issues' }, label: { type: 'string', description: 'only those with this label', maxLength: 100 }, page: { type: 'integer', description: 'from 1', minimum: 1, maximum: 30 } },
     async run(a, at) {
@@ -126,7 +132,7 @@ export const GITHUB_TOOLS: Tool[] = [
   // ---- what a team sends out: only what somebody else has checked, and only by whoever does that in the team (see projects.ts)
   { name: 'merge_pull_request', about: 'Merges a pull request into the main branch of a project. Only in a team where you send things out, and only once somebody who did not build it has checked it: the step comes to you then, and this merges the very commit that was checked. If something was pushed since, it is refused and has to be checked again.', looks: false, does: 'changes', wants: 'merge a pull request', needs: ['project', 'number'],
     input: { project: PROJECT, number: NUMBER, method: { type: 'string', description: 'squash, merge or rebase; what the project allows unless you say otherwise' } },
-    may: inProject,
+    may: goingOut(fromHere),
     async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), number: await titled(a, at), method: a.method ? String(a.method) : null, 'Checked at': (at.delivery?.passed(p.name, Number(a.number)) ?? '').slice(0, 12) || 'not checked' } },
     async run(a, at) {
       const p = await projectFor(a, at), n = Number(a.number), commit = at.delivery?.passed(p.name, n)
@@ -149,7 +155,8 @@ export const GITHUB_TOOLS: Tool[] = [
     } },
   { name: 'start_workflow', about: 'Starts a workflow of a project by hand, such as the one that deploys it or the one that puts an earlier version back. Only for whoever sends things out in a team. It must be a workflow that can be started by hand (workflow_dispatch). Look how it went with read, at /actions/runs.', looks: false, does: 'changes', wants: 'start a workflow', needs: ['project', 'workflow'],
     input: { project: PROJECT, workflow: { type: 'string', description: 'its file, such as deploy.yml', maxLength: 200 }, branch: { type: 'string', description: 'the branch or tag it runs on; the main branch unless you say otherwise', maxLength: 200 }, inputs: { type: 'string', description: 'what the workflow takes, as JSON of names with texts, such as {"environment":"staging"}', maxLength: 4000 } },
-    may: inProject,
+    // on another branch it would run what nobody checked
+    may: goingOut((a, _at, p) => a.branch === undefined || branchOf(a.branch) === p.main),
     async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), workflow: String(a.workflow), branch: branchOf(a.branch ?? p.main), inputs: a.inputs ? String(a.inputs) : null } },
     async run(a, at) {
       const p = await projectFor(a, at), file = String(a.workflow).trim()
@@ -162,7 +169,7 @@ export const GITHUB_TOOLS: Tool[] = [
     } },
   { name: 'revert_pull_request', about: 'Takes back a pull request that your team sent out and that breaks things: it opens a pull request that undoes it, and merges that at once. Anyone in the team may do this, and should before looking for the cause. Say so in the project too, with project_check and take_back, so that the work is built and checked again.', looks: false, does: 'changes', wants: 'take back a pull request', needs: ['project', 'number'],
     input: { project: PROJECT, number: NUMBER, why: { type: 'string', description: 'what broke, in a line', maxLength: 300 } },
-    may: inProject,
+    may: goingOut(() => true),
     async shows(a, at) { return { project: seen(await projectFor(a, at)), number: await titled(a, at), why: a.why ? String(a.why) : null } },
     async run(a, at) {
       const p = await projectFor(a, at), n = Number(a.number)
@@ -174,7 +181,8 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!made?.number) throw new Refused(502, `GitHub could not make the pull request that takes it back${g?.errors?.[0]?.message ? `: ${String(g.errors[0].message).slice(0, 200)}` : ''}. Take it back with git instead: git revert on a branch of your own, and a pull request`)
       // it puts back what was there, and was checked, before: it needs no check of its own
       at.delivery!.allow(p.name, Number(made.number), String(made.headRefOid))
-      if (a.why) await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: withoutAi(a.why) }, 'POST', asApp(at, p)).catch(() => null)
+      // these words are new to everybody: where its person wants to see such first, they stay here
+      if (a.why && settingOf(at.projects, p) === 'alone') await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: withoutAi(a.why) }, 'POST', asApp(at, p)).catch(() => null)
       try {
         const r = await api(at.values, at.signal, at2(p, `/pulls/${made.number}/merge`), { sha: made.headRefOid, merge_method: 'squash' }, 'PUT', asApp(at, p))
         return { ...answerOf({ taken_back: n, by: made.number, merged: r.merged !== false, link: made.url }), say: `Took back pull request ${n} of ${p.name}` }

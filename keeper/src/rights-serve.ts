@@ -26,6 +26,11 @@ export type RightsServe = { people: People; chat: Chat; projects: Projects; ask(
 const HOUSE = ['born']
 /** What its person wrote to it counts as an ask for this long. */
 const ASKED_MS = 30 * 60_000
+/** Whether one of these texts names this project at GitHub: "ada/tide-clock", its address, or only "the tide clock". */
+export function names(said: string[], repo: unknown): boolean {
+  const parts = (typeof repo === 'string' ? repo : '').trim().replace(/(\.git)?\/*$/, '').split('/').at(-1)!.split(/[-_.\s]+/).filter(Boolean).map((x) => x.replace(/[^\p{L}\p{N}]/gu, '\\$&'))
+  return parts.length > 0 && said.some((t) => new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[-_.\\s]*')}(?![\\p{L}\\p{N}])`, 'iu').test(t))
+}
 const MAX_WHO = 10
 /** And for all it looks after, without naming them. */
 const MAX_ALL = 40
@@ -212,7 +217,7 @@ export function rightsForCreature(o: RightsServe) {
         if (!Object.values(roles).includes('builder')) throw new No('the team needs a builder')
         const files = b.files === undefined ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => f.id)
         const limits = b.most === undefined && b.mostWeek === undefined ? { mostWeek: HAND_WEEK } : { ...(b.most === undefined ? {} : { most: b.most }), ...(b.mostWeek === undefined ? {} : { mostWeek: b.mostWeek }) }
-        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id })
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id }, names(o.chat.saidTo({ creature: id, life: life.id }, 50), b.repo))
         send(res, 200, { state: 'started', project: p.id, lead: nameOf(lead), limits })
       } else throw new No('not found', 404)
     } catch (err) {
