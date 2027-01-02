@@ -351,7 +351,12 @@ What holds for one from a repository:
   own pages (`frame`) stay off, and the sheet says so.
 - Removing it erases what was remembered for it. Up to 30 can be kept.
 
-- A newer version comes only when the person looks at the repository again. The sheet is then an update's: it says
+- Once a day, and only when somebody opens the extensions, the home asks GitHub whether an installed extension has a
+  newer version: the same two questions as "Look at it", to the repositories of what is installed and to nobody else,
+  with nothing about the home or the person in them. It fetches no program and changes nothing. The list then says
+  "Version 1.3.0 is there", in amber when it reaches more than the one that is here, with "Look at it". A repository
+  that can't be reached is passed over without a word. "Stop looking" under the list switches this off.
+- A newer version is taken only when the person says yes on its sheet. The sheet is then an update's: it says
   which version is here, and under "New with this version" what the new one reaches or may do that the old one did not
   (another host, more that it reads or changes, a program, more of this home, another change of the app).
 - An id and a name belong to one extension. One from another repository with an id that is here already is refused,
@@ -361,8 +366,7 @@ What holds for one from a repository:
   nothing, and can be updated or removed there.
 - When its repository is gone or private, what was taken in stays as it is: the file is kept in the home.
 
-Not built yet: the home looking for newer versions by itself, a list of extensions to find, and signing in to a
-service that only the file names.
+Not built yet: a list of extensions to find, and signing in to a service that only the file names.
 To try yours before it is public: there is no way yet but a public repository.
 
 The closed box is on in every home. `EXTENSION_PROGRAMS=off` in the helper's settings (`/etc/keeper.env`, or the
