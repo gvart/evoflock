@@ -215,3 +215,11 @@ test('one file that gets lost on the way is asked for again, and a site that is 
     assert.equal(no.status, 409); assert.match(no.error, /asked very often in one minute\. Wait a minute/)
   } finally { hub.how.trips = () => null }
 })
+
+test('an agent in a form that came after this app asks for an update, in words', async () => {
+  hub.how.form = 2
+  try {
+    const r = await api('POST', '/evoflock/bring', { at: '@bo/oslo' })
+    assert.equal(r.status, 409); assert.match(r.error, /needs a newer version of Evoflock\. Update the app/)
+  } finally { hub.how.form = 1 }
+})
