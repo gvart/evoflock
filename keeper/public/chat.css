@@ -177,3 +177,5 @@ button.spl { width: 100%; border: 0; font: inherit; text-align: left; cursor: po
 /* a chat that opens at its end, with more that is new than can be seen: the way to where that begins */
 .frf { display: flex; justify-content: center; margin: 0 0 var(--sp-2) } .frf[hidden] { display: none }
 .frf button { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-4) 0 var(--sp-3); border: 0; border-radius: 18px; background: var(--acc-bg); color: var(--acc); font: var(--fw-3) var(--fs-1) var(--f-text); cursor: pointer } .m .frf button { min-height: var(--tap, 44px); border-radius: 22px }
+/* what is offered while you write: the one that Enter takes, and the names of a room with their faces */
+.lds button.at { background: var(--press) !important } .lds.nms button { grid-template-columns: 28px auto minmax(0, 1fr) !important; gap: var(--sp-2) } .lds.nms b { font: var(--fw-3) var(--fs-1) var(--f-text) } .lds.nms i { display: grid; place-items: center; width: 28px; color: var(--t2); font-style: normal }
