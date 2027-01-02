@@ -10,7 +10,7 @@ import type { CentralFor } from './central-accounts.ts'
 import { readLives, someoneLives, writeLives as putLives, type LifeEntry } from './lives.ts'
 import { MAX_WORK } from './temporary.ts'
 import { checkPause, forgetPause, lifeAt, readPause } from './pause.ts'
-import { readSetup, writeSetup } from './setup.ts'
+import { mayWake, readSetup, writeSetup } from './setup.ts'
 import { Invalid, plainReason } from './settings.ts'
 import { unpackHome } from './home-keep.ts'
 import { CANVAS_COPIES, CANVAS_DIR } from './canvas.ts'
@@ -169,7 +169,7 @@ export function checkNewLife(v: Record<string, unknown>): NewLife {
 
 /** Checks a birth may start, archiving a life that has ended first. Returns the new life's id. */
 export async function startBirth(e: LifeEnv, n: NewLife): Promise<number> {
-  if (!readSetup(e.setupData ?? e.keeperData).setupDone) throw new Invalid('finish setting up first')
+  if (!mayWake(e.setupData ?? e.keeperData)) throw new Invalid('finish setting up first')
   if (readBirth(e.keeperData)?.state === 'preparing') throw new Invalid('a creature is already being woken')
   const life = currentLife(e)
   if (life) {
