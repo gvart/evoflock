@@ -135,11 +135,22 @@ export class Evoflock {
     try {
       const signal = AbortSignal.any([AbortSignal.timeout(TIMEOUT), ...(init.signal ? [init.signal] : [])])
       const r = await fetch(`${this.base}${path}`, { ...init, redirect: 'error', signal })
-      return { status: r.status, body: await this.read(r, max) }
+      const body = await this.read(r, max)
+      // for a file it is said on a page, which nobody here reads
+      if (r.status === 429 && !/json/.test(r.headers.get('content-type') ?? '')) throw new NotDone(`${this.host} was asked very often in one minute. Wait a minute and try again.`, 409)
+      return { status: r.status, body }
     } catch (err) {
       if (err instanceof NotDone) throw err
       throw new NotDone(`${this.host} can’t be reached from the computer this runs on.`, 502)
     }
+  }
+  /** The same for what may be asked twice: of many files one can get lost, and the others need not be sent again for it. */
+  private async surely(path: string, init: RequestInit, max?: number): Promise<{ status: number; body: Buffer }> {
+    const since = Date.now(), one = () => this.ask(path, init, max)
+    const r = await one().catch((err: unknown) => { if (err instanceof NotDone && err.status === 502 && Date.now() - since < 5000) return null; throw err })
+    if (r && r.status < 500) return r
+    await new Promise((f) => { setTimeout(f, this.o.every ?? 1000) })
+    return one()
   }
   /** Asks for JSON. A refusal comes with the site's own words, which are for people. */
   private async json(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
@@ -152,10 +163,10 @@ export class Evoflock {
   }
   private readonly post = (path: string, body: unknown, signal?: AbortSignal) => this.json(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })
   /** The same with the key of who is signed in. When the site knows it no more, so does this house. */
-  private async own(path: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+  private async own(path: string, init: RequestInit = {}, twice = false): Promise<Record<string, unknown>> {
     const k = this.kept
     if (!k) throw new NotDone('Sign in first.', 409)
-    const r = await this.ask(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${k.token}` } })
+    const r = await this[twice ? 'surely' : 'ask'](path, { ...init, headers: { ...init.headers, authorization: `Bearer ${k.token}` } })
     if (r.status === 401) {
       if (this.kept === k) { this.drop(); this.trouble = `This app was disconnected on ${this.host}. Sign in again.` }
       throw new NotDone(`This app was disconnected on ${this.host}. Sign in again.`, 409)
@@ -357,7 +368,7 @@ export class Evoflock {
   /** The file, and what its agent brings: each only when it is, by its checksum, what the signed list says. */
   async fetch(typed: unknown): Promise<{ from: Origin; genome: unknown; pieces: { sha256: string; data: Buffer }[] }> {
     const ref = refFrom(typed, this.base), { offer: { maker, agent, version }, sha256 } = await this.look(ref)
-    const r = await this.ask(`/@${maker}/${agent}/v/${version}/file`, {}, MAX_GENOME + 64 * 1024)
+    const r = await this.surely(`/@${maker}/${agent}/v/${version}/file`, {}, MAX_GENOME + 64 * 1024)
     if (r.status !== 200) throw new NotDone(`${this.host} did not give the file. Try again later.`, 502)
     if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
     let genome: unknown, files: BroughtFile[]
@@ -365,7 +376,7 @@ export class Evoflock {
     const pieces: { sha256: string; data: Buffer }[] = [], left = files.map((f, n) => ({ ...f, n })).filter((f, i) => files.findIndex((x) => x.sha256 === f.sha256) === i)
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let f = left.shift(); f; f = left.shift()) {
-        const p = await this.ask(`/@${maker}/${agent}/v/${version}/files/${f.n}?take=1`, {}, f.size + 1024)
+        const p = await this.surely(`/@${maker}/${agent}/v/${version}/files/${f.n}?take=1`, {}, f.size + 1024)
         // one that the site stopped stays out, and the list says that it is not here
         if (p.status === 404 || p.status === 410) continue
         if (p.status !== 200 || p.body.length !== f.size || createHash('sha256').update(p.body).digest('hex') !== f.sha256) { left.length = 0; throw new NotDone(`${f.path}, which it brings, did not arrive as it should be, so nothing was taken. Try again.`, 502) }
@@ -401,7 +412,7 @@ export class Evoflock {
       await Promise.all(Array.from({ length: 4 }, async () => {
         for (let sha = want.shift(); sha; sha = want.shift()) try {
           const data = await piece!(sha)
-          await this.own(`/api/uploads/${id}/pieces/${sha}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(data) })
+          await this.own(`/api/uploads/${id}/pieces/${sha}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(data) }, true)
         } catch (err) { want.length = 0; throw new NotDone(`${files.find((f) => f.sha256 === sha)!.path} could not be sent. ${(err as Error).message}`, err instanceof NotDone ? err.status : 502) }
       }))
     }

@@ -245,6 +245,41 @@ test('when the yes of this computer is gone while the page is open, the page ask
   } finally { await house.close(); await hub.close() }
 })
 
+test('when evoflock.com goes silent while it publishes, the page says that it may be public, and the next press finds it', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  try {
+    const app = await inApp(page, hub.base), wrong = await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    hub.answer((await app.start()).code!, 'yes'); await expect.poll(() => app.view().state).toBe('in')
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await button(page, 'Publish it').click()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is it good at?').fill('Writes music that leaves room for a voice')
+    await button(page, 'Go on to proof').click()
+    await expect(page.getByText('Nothing is public yet')).toBeVisible()
+    let gone = false
+    hub.how.trips = (at) => { if (/\/publish$/.test(at)) { gone = true; return 'lost' } return gone ? 'drop' : null }
+    await button(page, 'Publish Torwend').click()
+    await expect(page.locator('#page').getByRole('alert')).toContainText('can’t tell whether Torwend is public now')
+    await expect(page.getByText('It may be public already')).toBeVisible()
+    await looks(page, 'silent', 1440)
+    hub.how.trips = () => null
+    await button(page, 'Publish Torwend').click()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+    expect(hub.forms).toHaveLength(1)
+    // a site that is away: the page of a published one can be asked for again
+    hub.how.away = true
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'It can’t be looked at now' })).toBeVisible()
+    hub.how.away = false
+    await button(page, 'Try again').click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Torwend' })).toBeVisible()
+    expect(wrong).toEqual([])
+  } finally { await house.close(); await hub.close() }
+})
+
 for (const [width, theme] of LOOKS) test(`a draft is published from the app, changed, taken off and put back, ${width} wide, ${theme}`, async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   write(house)

@@ -201,3 +201,17 @@ test('an agent of somebody else brings its files, each checked; a newer version 
   const seen = await api('GET', `/genomes/${back.id}/files`)
   assert.deepEqual([seen.stranger, seen.files.map((f: any) => f.never)], ['somebody else', [undefined, 'gone', undefined]])
 })
+
+test('one file that gets lost on the way is asked for again, and a site that is asked too often says so', async () => {
+  const body = Array.from({ length: 12 }, (_, i): [string, string] => [`tools/${i}.txt`, `file ${i}`])
+  hub.filmer(7, body)
+  try {
+    const failed = new Set<string>()
+    hub.how.trips = (at) => { if (!/\/files\/(3|8)\b/.test(at) || failed.has(at)) return null; failed.add(at); return at.includes('/3') ? 'drop' : 500 }
+    const r = await api('POST', '/evoflock/bring', { at: '@mara/filmer' })
+    assert.deepEqual([r.status, r.genome?.files ?? r.error, failed.size], [200, 12, 2])
+    hub.how.trips = (at) => (/\/v\/\d+\/file$/.test(at) ? 429 : null)
+    const no = await api('POST', '/evoflock/bring', { at: '@bo/oslo' })
+    assert.equal(no.status, 409); assert.match(no.error, /asked very often in one minute\. Wait a minute/)
+  } finally { hub.how.trips = () => null }
+})
