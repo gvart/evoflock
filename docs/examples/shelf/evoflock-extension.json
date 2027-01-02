@@ -1,0 +1,120 @@
+{
+  "extension": 1,
+  "id": "shelf",
+  "name": "Shelf",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "A reading list: a card for a book, a tile on Home, a panel for a project.",
+  "connect": {
+    "sign": "none"
+  },
+  "reaches": [],
+  "guide": "# What it is\nYour person's reading list: what they read now, what comes next, what is done.\n\n# How to use it\n- list_books gives every book, or those in one state: reading, next, done.\n- get_book gives one by its id.\n- It only reads. Nothing here changes the list.",
+  "program": {
+    "run": [
+      "node",
+      "server.js"
+    ],
+    "files": {
+      "server.js": "7759d12931a9145438edcb4a9a9e499c6764388fb3932b136d42e1b46b0a20fe",
+      "books.json": "751f19305daa8676be4893a649ed10706ff3a410ebbb7ba299ddc0b19dfd769d"
+    }
+  },
+  "reads": {
+    "all": {
+      "tool": "list_books",
+      "items": "books",
+      "pick": {
+        "id": "id",
+        "title": "title",
+        "owner": "author",
+        "state": "state",
+        "link": "link"
+      },
+      "every": "15m"
+    },
+    "open": {
+      "tool": "list_books",
+      "input": {
+        "state": "reading"
+      },
+      "items": "books",
+      "pick": {
+        "id": "id",
+        "title": "title",
+        "state": "state",
+        "link": "link"
+      },
+      "every": "15m"
+    },
+    "book": {
+      "tool": "get_book",
+      "input": {
+        "id": "{id}"
+      },
+      "pick": {
+        "title": "title",
+        "author": "author",
+        "state": "state",
+        "share": "share"
+      }
+    }
+  },
+  "cards": [
+    {
+      "link": "https://shelf.example/book/{id}",
+      "read": "book",
+      "show": [
+        {
+          "title": "{title}"
+        },
+        {
+          "person": "{author}",
+          "name": "By"
+        },
+        {
+          "chip": "{state}"
+        },
+        {
+          "progress": "{share}",
+          "name": "read"
+        }
+      ],
+      "buttons": [
+        {
+          "name": "Talk about it",
+          "job": "Tell me what “{title}” by {author} is about, in five sentences."
+        }
+      ]
+    }
+  ],
+  "widget": {
+    "name": "Reading now",
+    "read": "open",
+    "show": "count",
+    "by": "state",
+    "empty": "Nothing is being read."
+  },
+  "panel": {
+    "name": "Shelf",
+    "parts": [
+      {
+        "name": "Books",
+        "read": "all",
+        "show": "board",
+        "by": "state"
+      },
+      {
+        "name": "Reading now",
+        "read": "open",
+        "show": "list"
+      }
+    ],
+    "empty": "The shelf is empty."
+  },
+  "look": {
+    "dark": {
+      "acc": "#7FB4A6"
+    }
+  }
+}

@@ -6,7 +6,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readExtension, reach } from './extension.ts'
+import { spawn } from 'node:child_process'
+import { readExtension, reach, type Extension, type Read } from './extension.ts'
+import { Boxes } from './extension-box.ts'
+import { answerOf, at as atPath, fill, linked, shape, type Item, type Vars } from './extension-read.ts'
+
+/** The names in braces that a read's input wants to be given. */
+const wants = (r: Read): string[] => { const out = new Set<string>(), walk = (v: unknown): void => { if (typeof v === 'string') for (const m of v.matchAll(/\{(\w+)\}/g)) out.add(m[1]!); else if (v && typeof v === 'object') Object.values(v).forEach(walk) }; walk(r.input); return [...out] }
 import { arrangeProblems } from './arrange-rules.ts'
 import { screenProblems } from './screen-rules.ts'
 
@@ -50,8 +56,55 @@ export function check(at: string): { ok: boolean; lines: string[] } {
   ] }
 }
 
+/** `--run`: starts the extension's program here (not in the closed box: this is the writer's own code on the writer's own
+ *  computer) and asks it what a home would ask: its tools, every read that is asked by itself, and for each card the read
+ *  of one link that the program itself gave. Says what came back, and what a home would miss. */
+export async function tryProgram(at: string): Promise<{ ok: boolean; lines: string[] }> {
+  const first = check(at)
+  if (!first.ok) return first
+  const file = statSync(at).isDirectory() ? join(at, FILE) : at, dir = dirname(resolve(file)), e = JSON.parse(readFileSync(file, 'utf8')) as Extension
+  if (!e.program) return { ok: true, lines: [...first.lines, '  It brings no program, so there is nothing to run here. Its reads are asked of the service it connects to.'] }
+  const boxes = new Boxes({ runtime: 'none', image: 'none', memoryLimit: false, spawn: () => spawn(e.program!.run[0] === 'node' ? process.execPath : e.program!.run[0]!, e.program!.run.slice(1), { cwd: dir, stdio: ['pipe', 'pipe', 'inherit'] }) })
+  const lines: string[] = [], wrong: string[] = [], short = (v: unknown) => { const t = JSON.stringify(v); return t.length > 160 ? `${t.slice(0, 160)}…` : t }
+  try {
+    const tools = await boxes.tools(e.id, dir, e.program)
+    lines.push(`Its program answers. Tools: ${tools.map((t) => `${t.name}${t.reads ? ' (reads)' : ' (changes, so only a button may use it)'}`).join(', ') || 'none'}`)
+    const links: string[] = []
+    const ask = async (name: string, r: Read, vars: Vars): Promise<Item[] | null> => {
+      const tool = tools.find((t) => t.name === r.tool)
+      if (!tool) { wrong.push(`reads.${name}.tool: the program has no tool "${r.tool}". It has: ${tools.map((t) => t.name).join(', ')}`); return null }
+      if (!tool.reads) { wrong.push(`reads.${name}.tool: "${r.tool}" does not say that it only reads, so a home will not ask it by itself. In tools/list give it "annotations": { "readOnlyHint": true }`); return null }
+      let got: unknown
+      try { got = answerOf(await boxes.use(e.id, dir, e.program!, r.tool!, fill(r.input ?? {}, vars))) } catch (err) { wrong.push(`reads.${name}: the program answered with an error: ${(err as Error).message}`); return null }
+      const { items } = shape(r, got)
+      if (!items.length) { wrong.push(`reads.${name}: nothing came of it. The program answered ${short(got)}${r.items && r.items !== '.' ? `, and "items" looks for a list at "${r.items}"` : ''}`); return items }
+      for (const [k, path] of Object.entries(r.pick)) if (!items.some((x) => x[k] !== undefined)) wrong.push(`reads.${name}.pick.${k}: no item has "${path}". An item has: ${Object.keys((Array.isArray(r.items && r.items !== '.' ? atPath(got, r.items) : got) ? (r.items && r.items !== '.' ? atPath(got, r.items) as unknown[] : got as unknown[])[0] : got) as object ?? {}).join(', ')}`)
+      for (const x of items) if (typeof x.link === 'string') links.push(x.link)
+      return items
+    }
+    for (const [name, ways] of Object.entries(e.reads ?? {})) {
+      const r = (Array.isArray(ways) ? ways[0] : ways) as Read
+      if (!r?.tool) continue
+      if (wants(r).length) { lines.push(`  reads.${name}: wants {${wants(r).join('}, {')}}, so it is asked when a card or a search gives that`); continue }
+      const items = await ask(name, r, {})
+      if (items?.length) lines.push(`  reads.${name}: ${items.length} ${items.length === 1 ? 'item' : 'items'}, the first is ${short(items[0])}`)
+    }
+    for (const [i, card] of (e.cards ?? []).entries()) {
+      if (!card.link) continue
+      const link = links.find((l) => linked(card, l))
+      if (!link) { lines.push(`  cards.${i}: none of the links your reads gave (${links.length}) fits "${card.link}", so it was not tried. Pick a "link" in a read to try a card here`); continue }
+      const vars = linked(card, link)!, name = Array.isArray(card.read) ? card.read[0] : card.read, ways = name ? (e.reads ?? {})[name] : undefined, r = (Array.isArray(ways) ? ways[0] : ways) as Read | undefined
+      if (!r?.tool || !name) continue
+      const items = await ask(name, r, vars)
+      if (items?.length) lines.push(`  cards.${i}: the link ${link} gives ${short(vars)}, and its card is filled from ${short(items[0])}`)
+    }
+  } catch (err) { wrong.push(`The program did not answer as a tool server: ${(err as Error).message}. It is spoken to through its input and output, one JSON message a line: docs/examples/shelf/server.js is one to copy`) } finally { boxes.end() }
+  return wrong.length ? { ok: false, lines: [...lines, `${wrong.length === 1 ? 'One thing' : `${wrong.length} things`} a home would miss:`, ...wrong.map((w) => `  ${w}`)] } : { ok: true, lines: [...first.lines, ...lines] }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const r = check(process.argv[2] ?? '.')
+  const said = process.argv.slice(2), run = said.includes('--run'), at = said.find((x) => x !== '--run') ?? '.'
+  const r = run ? await tryProgram(at) : check(at)
   console.log(r.lines.join('\n'))
   process.exit(r.ok ? 0 : 1)
 }

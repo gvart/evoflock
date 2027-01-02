@@ -1,0 +1,6 @@
+[
+  { "id": "tides", "title": "The Book of Tides", "author": "William Thomson", "state": "reading", "pages": 256, "read": 180 },
+  { "id": "salt", "title": "Salt: A World History", "author": "Mark Kurlansky", "state": "reading", "pages": 484, "read": 96 },
+  { "id": "longitude", "title": "Longitude", "author": "Dava Sobel", "state": "next", "pages": 184, "read": 0 },
+  { "id": "outermost", "title": "The Outermost House", "author": "Henry Beston", "state": "done", "pages": 222, "read": 222 }
+]
