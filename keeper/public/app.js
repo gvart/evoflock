@@ -157,7 +157,7 @@ const inLab = () => here?.route?.menu === 'lab'
 const FLASK = raw('<svg class="flk" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="flw" d="M7.200 15.200Q9.600 13.800 12 15.200T16.800 15.200L19 19.400Q19.400 21 18 21H6Q4.600 21 5 19.400Z"></path><circle class="fb1" cx="10" cy="17.600" r="1"></circle><circle class="fb2" cx="13.600" cy="18.800" r=".8"></circle><path d="M9 3h6M10 3v6L4.800 19.200Q4.400 21 6 21h12q1.600 0 1.200-1.800L14 9V3" stroke="currentColor" stroke-width="1.750"></path></svg>')
 function drawFlask() {
   const el = $('flask'), lab = inLab(), hide = bare() || !here || (!lab && !!hiddenBy('lab')), busy = house.training?.lines.some(atWork), n = house.labWaits
-  el.hidden = hide
+  el.hidden = hide; roll()
   if (hide) return
   // on a phone a page inside another has its whole first line for itself
   el.classList.toggle('deep', isPhone() && !lab && !headHere() && (here.sub.length > 0 || here.route.menu === 'settings'))
@@ -212,6 +212,10 @@ const dress = (name, alone) => { for (const [n, l] of styles) { const on = n ===
 /** The name of its styles: its own, or those of the page that it looks like. */
 const dressOf = (mod, route) => (typeof mod.css === 'string' ? mod.css : route.name)
 const scrolled = new Map()
+// on a phone the flask lies over the page: it goes while one is further down, where it would cover what is read. A page with
+// the chat's own first line keeps its place for it there
+const roll = () => $('pg').classList.toggle('rolled', isPhone() && !!here && here.el.scrollTop > 40 && !inLab() && !headHere())
+document.addEventListener('scroll', (e) => { if (e.target === here?.el) roll() }, { capture: true, passive: true })
 let turn = 0
 const SOON = 100 // ms: whoever pressed something sees that it moves
 

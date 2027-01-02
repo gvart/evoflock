@@ -127,3 +127,5 @@
 .twk .k-cd { font-size: var(--fs-1) }
 /* who answers in a room: over the box, and where a room is opened or changed */
 .who1 { margin: 0; padding: 0 var(--sp-1) var(--sp-2) } .who1 b { color: var(--t1); font-weight: var(--fw-2) }
+.m .tpl { padding-right: 68px }
+.wrw > .wti { flex: none; align-self: flex-start; margin-top: 12px; color: var(--t3); font-size: var(--fs-1) }

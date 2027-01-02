@@ -88,6 +88,15 @@ export function didCard(m) {
 }
 /** What was said, as one line: its words without their form, or the names of its files. */
 export const oneLine = (m) => flat(m.text) || m.files.map((f) => f.name).join(', ')
+const plain = (s) => [...s].map((c) => c.normalize('NFD')[0].toLowerCase()).join('')
+/** A found message in one line: from a few words before the first that was looked for, with each of them marked. */
+export function foundIn(text, q) {
+  const want = (q.match(/[\p{L}\p{N}]+/gu) ?? []).map(plain), hit = (w) => want.find((x) => plain(w).startsWith(x))
+  const first = want.length ? [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].find((m) => hit(m[0]))?.index ?? 0 : 0
+  const from = first < 40 ? 0 : text.lastIndexOf(' ', first - 12) + 1 || first
+  const bits = text.slice(from, from + 300).split(/([\p{L}\p{N}\p{M}]+)/u)
+  return html`${from ? '… ' : ''}${bits.map((w, i) => { const n = i % 2 ? hit(w)?.length : 0; return n ? html`<mark>${[...w].slice(0, n).join('')}</mark>${[...w].slice(n).join('')}` : w })}`
+}
 /** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
 export function lastSaid(r) {
   const m = r.last

@@ -91,3 +91,15 @@ test('a home with many agents opens on Home too', async ({ page }) => {
   await expect(page).toHaveURL(/#\/front$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
 })
+
+test('on a phone one who rests is a line, and the Lab’s flask is out of the way further down', async ({ page }) => {
+  await enter(page, '#/front', 390)
+  const calm = page.locator('.fr-t.calm').first()
+  await expect(calm).toBeVisible()
+  expect((await calm.boundingBox())!.height).toBeLessThan(70)
+  await expect(page.locator('#flask')).toBeVisible()
+  await page.locator('#page > :last-child').evaluate((e) => { e.style.paddingBottom = '900px'; e.scrollTo(0, 400) })
+  await expect(page.locator('#flask')).toBeHidden()
+  await page.locator('#page > :last-child').evaluate((e) => e.scrollTo(0, 0))
+  await expect(page.locator('#flask')).toBeVisible()
+})
