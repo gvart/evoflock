@@ -21,7 +21,7 @@ const GLOWS = { sunrise: 'a sunrise glow', lagoon: 'a lagoon glow', storm: 'a st
 const HIGH = { curious: 'curious', careful: 'careful', playful: 'playful', talkative: 'talkative', restless: 'restless' }
 const LOW = { curious: 'content with what it knows', careful: 'daring', playful: 'serious', talkative: 'quiet', restless: 'calm' }
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '')
-export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+export const count = (n, one, many = `${one}s`) => `${typeof n === 'number' ? n.toLocaleString('en') : n} ${n === 1 ? one : many}`
 export const list = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 
 /** The two sides of its nature that stand out: "curious and calm". nature: {curious: 0..100, ...} */
