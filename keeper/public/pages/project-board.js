@@ -53,7 +53,7 @@ function drawn(s) {
 export function ticketCard(cx, p, s, { drag = null } = {}) {
   const n = s.comments.length, rests = restsAs(p, s)
   return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
-<a href=${boardTo(cx, p, s.id)} draggable="false" aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
+<a href=${boardTo(cx, p, s.id)} draggable="false" onkeydown=${drag ? (e, el) => drag.key(e, s, el) : null} aria-keyshortcuts=${drag ? 'Shift+ArrowLeft Shift+ArrowRight' : null} aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
 <span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
 
@@ -71,6 +71,13 @@ function dragging(cx, p) {
     end: () => { st.drag = null; cx.el.querySelectorAll('.pbl.ov, .pbc.dr').forEach((x) => x.classList.remove('ov', 'dr')) },
     over: (e, el) => { if (st.drag == null) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('ov') },
     out: (e, el) => { if (!el.contains(e.relatedTarget)) el.classList.remove('ov') },
+    // by keyboard, on the board itself: Shift with an arrow takes the ticket in focus one column on or back, and the focus stays on it
+    key: (e, s, el) => {
+      if (!e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      e.preventDefault()
+      const to = p.columns[p.columns.findIndex((c) => c.id === s.column) + (e.key === 'ArrowRight' ? 1 : -1)], link = el.getAttribute('href')
+      if (to) void Promise.resolve(move(cx, p, s, to.id)).then(() => requestAnimationFrame(() => [...cx.el.querySelectorAll('.pbc > a')].find((a) => a.getAttribute('href') === link)?.focus()))
+    },
     drop: (e, el, c) => { e.preventDefault(); el.classList.remove('ov'); const s = p.steps.find((x) => x.id === st.drag); st.drag = null; if (s) void move(cx, p, s, c.id) },
   }
 }
@@ -126,7 +133,7 @@ function boardView(cx, p) {
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? l.slice(0, cap) : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}</section>` })}</div>`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 

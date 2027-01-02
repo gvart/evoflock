@@ -40,6 +40,14 @@ test('the board: tickets stand where their work is, dragging one into work begin
   await doing.getByRole('listitem').filter({ hasText: 'Write the script' }).dragTo(column(page, 'Done'))
   await expect(page.getByText(/done when Alba hands it in/)).toBeVisible()
   await expect(doing.getByRole('link', { name: /Write the script/ })).toBeVisible()
+  // by keyboard, on the board itself: Shift with an arrow moves the ticket in focus one column, and the focus stays on it
+  await doing.getByRole('link', { name: /Find the music/ }).focus()
+  await page.keyboard.press('Shift+ArrowLeft')
+  await expect(todo.getByRole('link', { name: /Find the music/ })).toBeFocused()
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(doing.getByRole('link', { name: /Find the music/ })).toBeFocused()
+  expect((await get(page)).steps[2]).toMatchObject({ column: 'doing', state: 'ready' })
+  await expect(page.getByText('With a ticket in focus, Shift and ← or → moves it one column.')).toBeVisible()
   // only one's own
   await choose(page, 'Whose tickets', 'Moss')
   await expect(page.getByRole('region').getByRole('link')).toHaveText([/Record the voice/])
