@@ -2,7 +2,7 @@
 @import url("who-pick.css");
 /* Benchmarks: for each who took it, and for the model alone, how many tasks of each part were right every time. */
 .xb-r { display: grid; grid-template-columns: 170px repeat(var(--n), minmax(0, 1fr)) 84px; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--line) }
-.xb-h { border: 0; padding-bottom: var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2); line-height: 1.25; text-align: center; color: var(--t2) } .xb-h > span { overflow-wrap: anywhere } .xb-h > span:last-child { text-align: right }
+.xb-h { border: 0; padding-bottom: var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2); line-height: 1.25; text-align: center; color: var(--t2) } .xb-h > span { overflow-wrap: anywhere; hyphens: auto } .xb-h > span:last-child { text-align: right }
 .xb-w { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: var(--sp-2) 0 } .xb-w > span:last-child { min-width: 0 } .xb-w b, .xb-w .sm { display: block } .xb-w b { font-weight: var(--fw-3); overflow-wrap: anywhere }
 .xb-no { display: grid; place-items: center; flex: none; width: 42px; height: 39px; border-radius: 52% 48% 46% 54% / 60% 58% 42% 40%; border: 2px dashed var(--edge-hi); color: var(--t3) }
 .xb-c { display: grid; place-items: center; min-height: 64px; padding: var(--sp-1); border: 0; border-radius: var(--r-3); background: none; color: var(--t1); font: inherit; cursor: pointer } .xb-c:hover { background: var(--surface) } .xb-c[aria-pressed=true] { background: var(--raised) }
@@ -22,7 +22,7 @@
 .xb-g { margin: var(--sp-4) 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--quiet) } .xb-g h2, .xb-o h2, .xb-ph { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-3); overflow-wrap: anywhere } .xb-g h2 .sm, .xb-o h3 .sm { font-weight: var(--fw-1) }
 .xb-g ul, .xb-o ul { list-style: none; margin: 0; padding: 0 } .xb-g li, .xb-gx { display: grid; grid-template-columns: 230px minmax(0, 1fr) 84px; gap: var(--sp-4); align-items: center }
 .xb-g li { border-top: 1px solid var(--line); padding: var(--sp-2) 0 } .xb-gx { margin-top: var(--sp-4); padding-bottom: var(--sp-2); font-size: var(--fs-1); color: var(--t2) } .xb-gx > span:last-child, .xb-gp { text-align: right; white-space: nowrap }
-.xb-gl { position: relative; height: 20px } .xb-gl i { position: absolute; transform: translateX(-50%); font-style: normal; white-space: nowrap } .xb-gl i:first-child { transform: none } .xb-gl i:last-child { transform: translateX(-100%) } .xb-gl i.z { color: var(--t1); font-weight: var(--fw-3) }
+.xb-gl { position: relative; height: 20px; container-type: inline-size } @container (max-width: 200px) { .xb-gl i:not(.z, :last-child) { display: none } } .xb-gl i { position: absolute; transform: translateX(-50%); font-style: normal; white-space: nowrap } .xb-gl i:first-child { transform: none } .xb-gl i:last-child { transform: translateX(-100%) } .xb-gl i.z { color: var(--t1); font-weight: var(--fw-3) }
 .xb-v2 { display: block; font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t2) } .xb-v2.on { color: var(--t1) }
 .xb-gb { position: relative; height: var(--ctl); --c: var(--edge-hi) } .xb-gb.on { --c: var(--acc) } .xb-gb i { position: absolute }
 .xb-gb .z { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--edge) } .xb-gb .r { top: 17px; height: 10px; min-width: 4px; border-radius: var(--r-pill); background: var(--c); opacity: .4 }

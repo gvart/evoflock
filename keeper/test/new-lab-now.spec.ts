@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import type { Run } from '../src/trials.ts'
 import { demo, type Demo } from './fixtures/demo.ts'
-import { base, benchRun, cell, lab, named, taker } from './fixtures/lab-page.ts'
+import { base, benchRun, cell, lab, named, taker, testRun } from './fixtures/lab-page.ts'
 import { lisbon, tries } from './fixtures/lab-tries.ts'
 import { change, enter, fits, unreadable } from './fixtures/new-house.ts'
 import { voices } from './fixtures/voices.ts'
@@ -86,4 +86,16 @@ test('the choice is made on the card, and only then it says whose it was', async
   await expect(page.getByText('You chose the one by Vista, version 1. The other was by the model alone.')).toBeVisible({ timeout: 15_000 })
   await expect(c).toHaveCount(0)
   expect(wrong).toEqual([])
+})
+
+test('tests that are taken stand there too, with who is done', async ({ page }) => {
+  await change(page, '/training', (b) => ({ ...b, lines: [] }))
+  const cells = [[9, 9, 5, 9, 3, 8], [5, null, null, null, null, null]].map((l) => l.map((x) => (x === null ? null : cell(x))))
+  await lab(page, { runs: [testRun(3, { state: 'running', who: [taker(1, 'Alba'), taker(2, 'Moss')], cells, step: { done: 70, total: 120, say: 'They take the tests.' } })] })
+  await enter(page, house.base, '#/lab-now')
+  const card = here(page).getByRole('region', { name: 'Tests: Alba, Moss' })
+  await expect(here(page)).toContainText('Tests are taken')
+  await expect(card).toContainText('70 of 120'); await expect(card).toContainText(/Alba\s*3 of 6\s*tests it is good at/); await expect(card).toContainText('1 of 2 are done')
+  await expect(card.getByRole('link', { name: 'Watch it' })).toHaveAttribute('href', '#/tests')
+  await shot(page, 'now-tests'); await fits(page); expect(await bad(page)).toEqual([])
 })

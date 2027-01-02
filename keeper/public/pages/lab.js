@@ -39,7 +39,7 @@ function breeding(cx, r, { breeds }) {
   const st = cx.state, on = r.state === 'running', done = r.kids.filter((k) => k.points !== null), best = done.reduce((a, b) => (!a || b.points > a.points ? b : a), null)
   const won = r.won === null ? null : r.kids.find((k) => k.n === r.won), at = r.kids.find((k) => k.n === st.kid) ?? won ?? best ?? r.kids[0], last = Math.max(0, ...r.kids.map((k) => k.round)), open = r.kids.length - done.length
   // the parents, and the last four generations after them
-  const rounds = [0, ...Array.from({ length: Math.max(4, Math.min(4, last)) }, (_, i) => Math.max(0, last - 4) + i + 1)], lo = Math.min(40, ...done.map((k) => k.points - 6)), x = (n) => 11 + rounds.indexOf(n) * 19.5, y = (p) => 88 - ((p - lo) / (100 - lo)) * 78
+  const rounds = [0, ...Array.from({ length: Math.max(4, Math.min(4, last)) }, (_, i) => Math.max(0, last - 4) + i + 1)], lo = Math.min(40, ...done.map((k) => k.points - 14)), x = (n) => 11 + rounds.indexOf(n) * 19.5, y = (p) => 88 - ((p - lo) / (100 - lo)) * 78
   const seen = done.filter((k) => rounds.includes(k.round)), top = new Map(); for (const k of seen) if (!top.has(k.round) || k.points > top.get(k.round).points) top.set(k.round, k)
   const line = [...top.values()].filter((k) => k.round).sort((a, b) => a.round - b.round).flatMap((k, i, l) => (i ? [l[i - 1]] : seen.filter((p) => p.round === 0)).map((e) => { const a = x(e.round), b = x(k.round), m = (a + b) / 2; return `M${a} ${y(e.points)}C${m} ${y(e.points)} ${m} ${y(k.points)} ${b} ${y(k.points)}` })).join('')
   // whoever would stand on somebody else goes aside: the best of each round first, then the others

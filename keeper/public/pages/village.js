@@ -108,7 +108,6 @@ function village(cx, r) {
   return labPage(cx, 'experiments', [
     head({ back: { to: cx.href('village'), name: 'Do they share?' }, title, line, right: over ? html`<a class="btn" href=${cx.href('village')}>Try something else</a>` : html`<button type="button" class="btn" ?disabled=${r.stopping} onclick=${() => stopIt(cx, r, `Whoever is thinking finishes, then the ${r.villagers.length} copies end. What happened is kept, and you can keep one of them.`)}>${r.stopping ? 'It stops' : 'Stop it'}</button>` }),
     held(r),
-    r.state === 'waiting' ? note('Another experiment goes first. This one begins by itself after it.') : '',
     html`<div class="vi-st">${all.length ? html`<button type="button" class="btn vi-pb" aria-label=${st.play && (live || i < all.length - 1) ? 'Hold on' : i === all.length - 1 ? 'Play it from the start' : 'Go on'} onclick=${() => cx.set(st.play && (live || i < all.length - 1) ? { play: false, at: i } : { play: true, sel: null, at: i === all.length - 1 && over ? 0 : i })}>${icon(st.play && (live || i < all.length - 1) ? 'pause' : 'play', 22)}</button><button type="button" class="btn vi-pb vi-f" aria-pressed=${String(!!st.fast)} aria-label="Twice as fast" onclick=${() => cx.set({ fast: !st.fast })}>2×</button>` : ''}
       ${sel ? panel() : html`<div class="vi-ln"><p class="sm">${s ? `Day ${s.day}, ${PARTS[s.part]}${live ? ', just now' : ''}` : 'Before the first day'}</p><p role="status">${status}</p></div>`}</div>`,
     html`<div class="vi-ex">${side(0)}${side(1)}</div>`,

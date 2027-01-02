@@ -33,7 +33,7 @@ test('a benchmark shows for each, and for the model alone, how many tasks were r
   const side = page.getByRole('region', { name: 'The result' })
   await expect(side).toContainText('8of 10 right every time')
   await expect(side).toContainText('2 more were right only sometimes.')
-  await expect(side).toContainText('80 of 100 tasks came out the same each time.')
+  await expect(side).toContainText('80% of the tasks came out the same each time.')
   await expect(side).toContainText(/With local\/standin, it adds between \d+ and \d+ points of 100 on the same tasks\./)
   await expect(side).toContainText(/Against Moss: better by \d+, give or take \d+\./)
   await side.getByRole('button', { name: 'Task 9, right only sometimes' }).click()

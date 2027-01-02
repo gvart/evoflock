@@ -155,3 +155,11 @@ test('how long it takes is said before, and it can wait for the night', async ({
   await expect(page.getByText(/Alba will practise on/).last()).toBeVisible()
   expect(wrong).toEqual([])
 })
+
+test('practice that helped nothing says so, and doesn’t urge you to keep it', async ({ page }) => {
+  await lab(page, { runs: [train(7, { rounds: [shown(4, { with: [] }), shown(4, { with: ['a', 'b'] })], result: { right: 4, of: 10, before: 4 } })] })
+  await enter(page, house, '#/train/000000000007')
+  await expect(page.getByText('That is no better than before, when it was 4.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Practise three more rounds' })).toHaveClass(/\bpri\b/)
+  await expect(page.getByRole('button', { name: 'Let Alba keep it' })).not.toHaveClass(/\bpri\b/)
+})

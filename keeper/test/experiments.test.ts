@@ -355,3 +355,14 @@ test('no answer is made up: an own question gets no yes or no, and words cannot 
   assert.match(table(s, [{ id: 1, check: false, rules: s.rules, all, deeds: d }]), /"'=HYPERLINK\(""x""\)"/)
   assert.equal(together(s, []).text, 'No run has come to its end yet.')
 })
+
+test('one that waits says what for: nothing, memory, or the one before it', async () => {
+  const w = world(), line = async (id: number) => { const r = await w.get(id); return [r.state, r.line] }
+  const a = await w.start(), b = await w.start()
+  assert.deepEqual(await line(a), ['waiting', 'It begins in a moment.'])
+  assert.deepEqual(await line(b), ['waiting', 'Another experiment goes first. This one begins by itself after it.'])
+  w.w.room = 3; await w.tick()
+  assert.deepEqual(await line(a), ['waiting', 'It waits for memory: it needs 8 copies, and this computer has room for 3 now.'])
+  w.w.room = 100; await w.tick()
+  assert.equal((await w.get(a)).state, 'making')
+})

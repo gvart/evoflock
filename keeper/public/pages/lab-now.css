@@ -1,7 +1,7 @@
 @import url("lab-parts.css");
 @import url("lab-cards.css");
 /* Three columns by what they are about. Each card has its own height, and a column without a card is not there. */
-.ln-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 20px } .ln-c { display: grid; gap: 20px; min-width: 0 }
+.ln-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; gap: 20px } .ln-c { display: grid; gap: 20px; min-width: 0 }
 .ln-l { margin: 0; padding: 0; list-style: none } .ln-l a { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--ctl); color: var(--t2); font-size: var(--fs-1) } .ln-l li + li { border-top: 1px solid var(--line) } .ln-l b { color: var(--t1); font-weight: var(--fw-3) } .ln-l a:hover b { text-decoration: underline } .ln-l a > span:last-child { margin-left: auto }
 /* one under the other: what waits for you comes first */
 @media (max-width: 760px) { .ln-c:has(> .need) { order: -1 } }
