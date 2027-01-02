@@ -34,8 +34,10 @@ export const FIRST_SAID = '0.12.0'
 export const wanted = (app, newest) => app?.version ?? newest ?? null
 /** What it runs, in words. One that is reached and says none is from before it could. */
 export const versionOf = (e) => e.version ?? (e.status === 'online' ? `Older than ${FIRST_SAID}` : 'Not known')
-/** Whether it runs an older version than `want`. */
-export const isOlder = (e, want) => !!want && (e.version ? isLater(want, e.version) : e.status === 'online' && isLater(want, '0.11.999'))
+/** Whether its last upgrade was cut off after the new version came: a part may be older still. */
+export const isHalf = (e) => e.upgrade?.state === 'failed' && !!e.version && e.upgrade.to === e.version
+/** Whether it runs an older version than `want`, or only a part of it. */
+export const isOlder = (e, want) => !!want && (e.version ? isLater(want, e.version) || (isHalf(e) && want === e.version) : e.status === 'online' && isLater(want, '0.11.999'))
 /** How this one gets `want`:
  *  'running'  an upgrade runs there now
  *  'self'     it brings itself there when asked

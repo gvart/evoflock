@@ -45,4 +45,6 @@ for u in "${extra[@]}"; do
 done
 systemctl restart "${units[@]}"
 runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper node /opt/keeper/src/note.ts owner-update "keeper update"
+# all of it is here and runs: an upgrade that was asked for in the page is done, also one that failed before (upgrade.ts)
+rm -f /var/lib/keeper/upgrade.json
 echo "keeper updated"
