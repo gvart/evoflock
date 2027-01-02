@@ -91,6 +91,10 @@ test('a whole house goes into a file and comes out of it in another house', asyn
     assert.equal(readFileSync(join(home(b, 2), 'engine', 'mine.ts'), 'utf8'), 'its own change')
     assert.equal(statSync(join(home(b, 2), 'run.sh')).mode & 0o777, 0o755)
     assert.equal(existsSync(join(home(b, 2), 'engine', 'node_modules')), false)
+    // who was signed in there is not signed in here, and who is here stays
+    const signs = (d: Demo) => JSON.parse(readFileSync(join(d.places.roots.keeperData, 'sign-ins.json'), 'utf8')).map((x: { is: string }) => x.is) as string[]
+    assert.deepEqual([signs(a).length > 0, signs(b).length > 0], [true, true])
+    assert.equal(signs(a).some((x) => signs(b).includes(x)), false)
     // nothing of the file or its key is left
     assert.equal(existsSync(join(q.roots.envDir, 'moving-in.json')), false)
     assert.equal(existsSync(join(q.roots.keeperData, 'moving', 'coming.evoflock')), false)

@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { KEEPER_STAYS, pack, unpack } from '../src/house-parts.ts'
 import { BadFile, DAMAGED, NOT_ONE, openKey, readHouse, writeHouse, WRONG_PASSWORD } from '../src/house-file.ts'
 
 const PW = 'a long password'
@@ -71,6 +72,17 @@ test('one that was never ended is not whole', async () => {
   w.drop()
   await new Promise((r) => setTimeout(r, 50))
   await assert.rejects(all(f), BadFile)
+})
+
+test('a file made by hand can bring neither a password nor sign-ins', async () => {
+  const from = mkdtempSync(join(tmpdir(), 'made-')), to = mkdtempSync(join(tmpdir(), 'home-'))
+  mkdirSync(join(from, 'board'))
+  for (const f of ['password.json', 'sign-ins.json', 'setup.json', 'board/sign-ins.json']) writeFileSync(join(from, f), 'theirs')
+  writeFileSync(join(to, 'sign-ins.json'), 'mine')
+  await unpack(to, pack(from), undefined, KEEPER_STAYS)
+  assert.equal(readFileSync(join(to, 'sign-ins.json'), 'utf8'), 'mine')
+  assert.equal(existsSync(join(to, 'password.json')), false)
+  assert.deepEqual([readFileSync(join(to, 'setup.json'), 'utf8'), readFileSync(join(to, 'board', 'sign-ins.json'), 'utf8')], ['theirs', 'theirs'])
 })
 
 test('a version is later than another by its numbers', async () => {

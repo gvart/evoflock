@@ -97,3 +97,9 @@ export const patch = (path, body = {}) => call('PATCH', path, body)
 export const del = (path, body) => call('DELETE', path, body)
 /** The same for one creature: of(2).get('/now'). */
 export const of = (id) => { const p = `/c/${id}`; return { get: (path, signal) => get(p + path, signal), post: (path, b) => post(p + path, b), put: (path, b) => put(p + path, b), patch: (path, b) => patch(p + path, b), del: (path, b) => del(p + path, b), url: (path) => `/api${p}${path}` } }
+/** Ends the sign-in of this browser, in the home too: it is kept there for 30 days otherwise. */
+export async function signOut() {
+  const r = await fetch('/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null)
+  if (!r?.ok) throw new Failed('Your home doesn’t answer, so you are still signed in. Try again.', r?.status ?? 0)
+  forget()
+}

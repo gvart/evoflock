@@ -80,7 +80,7 @@ async function fill(p: Places, m: Marker, file: string): Promise<void> {
   let end = false
   for await (const { head: h, data } of readHouse(file, Buffer.from(m.key, 'base64'))) {
     if (h.kind === 'house') { end = true; continue }
-    if (h.kind === 'tree' && top[String(h.of)]) { mkdirSync(top[String(h.of)]!, { recursive: true }); await unpack(top[String(h.of)]!, data) }
+    if (h.kind === 'tree' && top[String(h.of)]) { mkdirSync(top[String(h.of)]!, { recursive: true }); await unpack(top[String(h.of)]!, data, undefined, h.of === 'keeper' ? KEEPER_STAYS : []) }
     else if (h.kind === 'db' && (h.of === 'keeper' || h.of === 'relay')) {
       const path = normalize(String(h.path)), root = h.of === 'keeper' ? roots.keeperData : p.relay
       if (path.startsWith('..') || path.startsWith('/')) throw new Error('the file has a name that leads out of its folder')

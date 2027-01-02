@@ -51,29 +51,26 @@ before(async () => {
 after(async () => { await app?.close().catch(() => {}); await stop() })
 
 const signIn = async (p: Page) => { await p.waitForSelector('#in:not([hidden]) #pw'); await p.fill('#pw', PASSWORD); await p.click('#in button[type="submit"]'); await p.waitForSelector('#in', { state: 'hidden' }); await p.waitForSelector('#page h1') }
-/** A house keeps who is signed in only while it runs, so after it starts again the page asks for the password: once, with an empty field. */
-async function asksAgain(p: Page): Promise<void> {
-  await p.waitForSelector('#in:not([hidden]) #pw', { timeout: 45_000 })
-  assert.equal(await p.textContent('#pwe'), 'Please sign in again.')
-  assert.equal(await p.inputValue('#pw'), '', 'the password typed hours ago is not standing in the field')
+/** A house remembers who is signed in, so after it starts again the page goes on by itself, at the same house, and nobody is asked for the password. */
+async function goesOn(p: Page): Promise<void> {
+  await says(p, false)
+  assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
+  assert.equal(await p.isVisible('#pw'), false, 'nobody is asked for the password')
   assert.deepEqual(app.windows().map((x) => new URL(x.url()).origin), [base], 'the window stays with its house, it is not sent to the page that asks for an address')
 }
 
-test('the house is restarted under the open app: the page says that it is away, and when it is back it asks for the password once and goes on', async () => {
+test('the house is restarted under the open app: the page says that it is away, and when it is back it goes on by itself', async () => {
   const p = await page(base)
   await signIn(p)
   await stop()
   await says(p, true)
   await shot(p, 'restart-away')
   await start(KEEPER)
-  await asksAgain(p)
+  await goesOn(p)
   await shot(p, 'restart-back')
-  await signIn(p)
-  await says(p, false)
-  assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
 })
 
-test('the house comes back as a newer version on the same folder: the app says once that the house is newer as soon as it answers again, and after the one question the page works', async () => {
+test('the house comes back as a newer version on the same folder: the app says once that the house is newer as soon as it answers again, and the page works on without a question', async () => {
   const p = await page(base)
   const newer = join(tmp, 'newer')
   for (const part of ['src', 'public', 'extensions']) cpSync(join(KEEPER, part), join(newer, part), { recursive: true })
@@ -86,9 +83,6 @@ test('the house comes back as a newer version on the same folder: the app says o
   const told = () => (JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')) as { toldAhead?: string }).toldAhead
   for (let i = 0; i < 450 && !told(); i++) await new Promise((r) => setTimeout(r, 100))
   assert.match(String(told()), new RegExp(NEWER.replaceAll('.', '\\.')))
-  await asksAgain(p)
-  await signIn(p)
-  await says(p, false)
-  assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
+  await goesOn(p)
   await shot(p, 'upgrade-back')
 })

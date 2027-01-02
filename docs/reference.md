@@ -1057,6 +1057,11 @@ copies go by it. `{"step":"zone","data":{"zone":"Europe/Berlin"}}` changes it: e
 what repeats at eight is at eight by the new clock. What was planned by a third clock stays, and so does an agent on another
 computer. Home says so when the clock of your device shows another time. In the app: App settings, This app, Time.
 
+A sign-in with the password lasts 30 days, also when the home restarts or is updated: `sign-ins.json` in the keeper's folder has the
+hash of each, when it ends and a mark of the password it came in with. `POST /logout` ends the one it is asked with (App settings,
+This app, This browser), a new password ends all others. The file is in no backup, and none can bring one. When it can't be read,
+everybody signs in again.
+
 `POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
 It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
 first, as for a canvas. `GET /api/c/<id>/projects/file` sends one part of a file when a `Range` is asked for, so that one can jump within a sound.
