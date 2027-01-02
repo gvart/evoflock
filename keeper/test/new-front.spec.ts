@@ -45,6 +45,22 @@ test('on a phone one who rests is a line, and the Lab’s flask is out of the wa
   await expect(page.locator('#flask')).toBeVisible()
 })
 
+test('on a phone nothing to press lies under the Lab’s flask', async ({ page }) => {
+  await enter(page, '#/front', 390)
+  const under = () => page.evaluate(() => {
+    const f = document.querySelector('#flask')!, a = f.getBoundingClientRect()
+    return [...document.querySelectorAll('button, input, a.btn, a.rnd')].filter((e) => { const b = e.getBoundingClientRect(); return !f.contains(e) && e.checkVisibility() && b.width > 0 && b.right > a.left && b.left < a.right && b.bottom > a.top && b.top < a.bottom }).map((e) => e.getAttribute('aria-label') ?? e.textContent)
+  })
+  for (const hash of ['#/agents', '#/talk', '#/work', '#/projects', '#/whiteboards']) {
+    await page.goto(`${house.base}/${hash}`); await page.reload()
+    await expect(page.locator('#page h1').first()).toBeVisible(); await expect(page.locator('#flask a')).toBeVisible()
+    await expect.poll(under, { message: hash }).toEqual([])
+  }
+  await page.goto(`${house.base}/#/agents`)
+  await page.getByRole('link', { name: 'New agent' }).click()
+  await expect(page).not.toHaveURL(/#\/agents$/)
+})
+
 test('Home fits a phone, one tile under the other', async ({ page }) => {
   const wrong = await enter(page, '#/front', 390)
   await expect(page.locator('#page h1')).toHaveText('Home')

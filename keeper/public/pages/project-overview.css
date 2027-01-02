@@ -1,6 +1,6 @@
 /* the Overview of a project (project-overview.js): numbers, panels in three columns, and arranging them */
 .poz { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3) } .poz p { margin: 0 } .poz .btn .ic { margin-right: var(--sp-1) }
-.pon_ { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-4) var(--sp-5); flex-direction: unset } .pon_ .k-fig > small { line-height: 1.35 }
+.pon_ { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-4) var(--sp-5); flex-direction: unset } .pon_ .k-fig > small { line-height: 1.35 }
 .poc { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: start } .m .poc { grid-template-columns: minmax(0, 1fr) } @media (max-width: 1240px) { :root:not(.m) .poc { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
 .pod { display: grid; gap: var(--sp-4); min-width: 0; align-content: start } .pow { display: grid; gap: var(--sp-4); min-width: 0 }
 .pov { gap: var(--sp-3) } .pov .k-who > h2 { font-size: var(--fs-2) } .pov p { margin: 0 } .pos { font: var(--fw-3) var(--fs-4)/1.3 var(--f-text) } .pov .k-rows > li > .pbp { align-self: center }
