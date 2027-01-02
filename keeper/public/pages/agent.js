@@ -21,7 +21,7 @@ async function bring(cx) {
 }
 const lines = (t) => t.split('\n').filter(Boolean).map((x) => html`<p>${x}</p>`)
 /** What its maker says about it. That is on the site only, and not in the file. */
-const story = ({ name, story: { about, example: e } }) => html`${about ? html`<div class="ags"><h2 class="h2">From its maker</h2>${lines(about)}</div>` : ''}${e ? html`<div class="ags"><h2 class="h2">An example of its work</h2><p class="sm">The job</p>${lines(e.job)}<p class="sm">${name} answered</p><div class="agw">${lines(e.answer)}</div><p class="sm">${e.model ? `It thought with ${e.model}. ` : ''}The maker chose this example, and nobody has checked it.</p></div>` : ''}`
+const story = ({ name, story: { about, example: e } }) => html`${about ? html`<div class="ags"><h2 class="h2">From its maker</h2>${lines(about)}</div>` : ''}${e ? html`<div class="ags"><h2 class="h2">An example of its work</h2><p class="sm">The job</p>${lines(e.job)}<p class="sm">${name} answered</p><div class="agw">${lines(e.answer)}</div><p class="sm">${e.model ? `It thought with ${e.model}. ` : ''}The maker chose this example, and nobody has checked it.${e.changed ? ` It was changed on ${date(e.changed)}.` : ''}</p></div>` : ''}`
 const fact = (name, value) => (value ? html`<div><dt>${name}</dt><dd>${value}</dd></div>` : '')
 
 export default {

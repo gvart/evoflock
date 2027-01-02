@@ -41,7 +41,7 @@ export type Listed = { maker: string; agent: string; official: boolean; name: st
 export type Found = { agents: Listed[]; total: number; more: boolean; page: number; /** the tags that are used most */ tags: string[] }
 export const SORTS = ['new', 'downloads', 'likes', 'rating'] as const
 /** What its maker adds for its page: a note, and one example of its work. Never in the .genome file. */
-export type Story = { about: string; example: { job: string; answer: string; model: string } | null }
+export type Story = { about: string; example: { job: string; answer: string; model: string; /** when its maker last changed it there; only the site says that */ changed?: number } | null }
 /** The most letters of each, as on the site. */
 export const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 }
 /** An agent on the site, as it says itself. */
@@ -71,7 +71,7 @@ const tagsOf = (v: unknown, most: number): string[] => (Array.isArray(v) ? v : [
 const colourOf = (v: unknown): string | null => COLOURS.find((c) => c === v) ?? null
 function storyOf(v: unknown): Story {
   const s = isObj(v) ? v : {}, e = isObj(s.example) ? s.example : {}, job = line(e.job, MOST.job), answer = lines(e.answer, MOST.answer)
-  return { about: lines(s.about, MOST.about), example: job && answer ? { job, answer, model: line(e.model, MOST.model) } : null }
+  return { about: lines(s.about, MOST.about), example: job && answer ? { job, answer, model: line(e.model, MOST.model), ...(typeof e.changed === 'number' && e.changed > 0 && Number.isSafeInteger(e.changed) ? { changed: e.changed } : {}) } : null }
 }
 /** What goes along with a file, from the page: a text that is too long is said, and not cut. */
 export function parseSaid(v: unknown): { story: Story; notes: string } {
@@ -81,7 +81,7 @@ export function parseSaid(v: unknown): { story: Story; notes: string } {
     if (lines(x, 1e6).length > max) throw new NotDone(`${what} can have up to ${max} letters.`)
   }
   if (!lines(e.job, 1) !== !lines(e.answer, 1)) throw new NotDone('An example needs the job and what it answered.')
-  return { story: storyOf(s), notes: lines(o.notes, MOST.notes) }
+  return { story: storyOf({ ...s, example: { ...e, changed: undefined } }), notes: lines(o.notes, MOST.notes) }
 }
 const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1e6 ? v : 0)
 
