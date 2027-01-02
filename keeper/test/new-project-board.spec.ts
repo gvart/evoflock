@@ -614,6 +614,8 @@ test('what a ticket costs its person is one quiet line until it costs something;
   await expect(page.locator('.pom')).toHaveCount(1)
   // the panel is part of its card, not a box of another colour (its class once was one of the app's top bar)
   expect(await page.locator('.pom').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  // the columns are bare: the list of days that cannot move once gave them its line above and its small gap
+  expect(await page.locator('.poc > .pod').first().evaluate((e) => { const c = getComputedStyle(e); return [c.borderTopWidth, c.marginTop, c.rowGap === getComputedStyle(e.parentElement!).rowGap] })).toEqual(['0px', '0px', true])
   // more promised than it may cost: the bar's end is what is over, and the words say how much
   await expect(page.locator('.pomb .ov')).toHaveCount(0)
   P.change(id, { budget: 1000 })
