@@ -84,6 +84,8 @@ button.wbchip { min-height: var(--ctl); cursor: pointer } .wbchip.warn { color: 
 /* narrow: the tools lie along the bottom, the ask box above them */
 .m .wbtools { left: 8px; right: 8px; top: auto; bottom: 8px; transform: none; flex-direction: row; overflow-x: auto; max-width: none; scrollbar-width: none }
 .m .wbask { left: 8px; right: 8px; bottom: 68px; transform: none; width: auto; min-width: 0; max-width: none } .m .wbbl { left: 8px; bottom: 128px; max-width: calc(100% - 16px) } .m .wbzoom { display: none }
+/* over the open keyboard only what one writes in, and the thing it is on */
+.kb :is(.wbtools, .wbbl, .wbtr), .kb .wbask:not(:focus-within) { display: none } .kb .wbask { bottom: 8px } .kb .wbs textarea { scroll-margin: 24px }
 .m .wbtl { left: 8px; top: 8px; max-width: calc(100% - 16px) } .m .wbtr { right: 8px; top: 64px } .m .wbbl .wbbar { max-width: 100%; overflow-x: auto; scrollbar-width: none } .m .wbtl .wbchip, .m .wbfaces > span:nth-child(n+3) { display: none } .m .wbwas { top: 120px; flex-wrap: wrap; justify-content: center; width: calc(100% - 16px) } .m .wbhint { top: 120px; white-space: normal; width: calc(100% - 32px); text-align: center }
 @media (max-width: 1500px) { :root:not(.m) .wbask { left: auto; right: 12px; bottom: 80px; transform: none; width: 340px } }
 

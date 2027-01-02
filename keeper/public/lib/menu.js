@@ -70,6 +70,8 @@ export function initMenu() {
     openCx(e.target, key ? r.left + r.width / 2 : e.clientX, key ? r.top + r.height / 2 : e.clientY)
   }, true)
   document.addEventListener('keydown', keys, true)
+  // the way back leads to another page: the menu belongs to what was on this one
+  addEventListener('hashchange', () => closeCx())
   document.addEventListener('pointerdown', (e) => { if (open && !open.box.contains(e.target) && !open.veil?.contains(e.target)) closeCx() }, true)
   // a long press, for phones that don't tell the page of one
   let timer = 0, at = null, ate = false

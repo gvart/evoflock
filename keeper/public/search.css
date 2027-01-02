@@ -17,7 +17,7 @@
 .srf { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); min-height: 45px; padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--line); color: var(--t3); font-size: var(--fs-1) } .srg { flex: 1 }
 .m .dlv:has(.srx) { place-items: stretch; padding: 0 }
 .m .dlg:has(.srx) { width: 100%; border-radius: 0; box-shadow: none }
-.m .srx { height: 100dvh; max-height: none; padding-top: env(safe-area-inset-top) } .m .srq { gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4) } .m .srq input { font-size: var(--fs-3) } .m .srk { display: none } .m .srl { padding: var(--sp-1) var(--sp-1) var(--sp-3) } .m .sro { gap: var(--sp-3); min-height: 56px; padding: var(--sp-1) var(--sp-2) }
+.m .srx { height: 100dvh; max-height: none } .kb .srx { height: var(--seen) } .m .srx { padding-top: env(safe-area-inset-top) } .m .srq { gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4) } .m .srq input { font-size: var(--fs-3) } .m .srk { display: none } .m .srl { padding: var(--sp-1) var(--sp-1) var(--sp-3) } .m .sro { gap: var(--sp-3); min-height: 56px; padding: var(--sp-1) var(--sp-2) }
 .m .srr { max-width: 32%; overflow: hidden; text-overflow: ellipsis }
 
 /* the way in: in the menu, and on the phone's page More */

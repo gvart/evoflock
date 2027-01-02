@@ -66,7 +66,7 @@
 
 .tkph > .tl { padding: var(--sp-2) var(--sp-1) 0 } .tkph > .tno { padding: var(--sp-5) var(--side) } .tcp { padding: var(--sp-4) var(--side) var(--sp-1) }
 .body:has(> .tkph) { overflow-anchor: none } .lin { grid-column: 2; min-width: 0 } .tkph .tff { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); width: min(308px, calc(100vw - 92px)) }
-.tkph .tcm { position: fixed; left: 0; right: 0; bottom: calc(80px + env(safe-area-inset-bottom)); max-width: none; margin: 0; padding: var(--sp-2) max(14px, calc((100vw - 640px) / 2)) var(--sp-3); background: var(--bg) } .tkph .tpo { left: 14px; width: min(420px, calc(100% - 28px)) } .tkph .cmp .lds { max-height: 46vh } .tkph .cmp .lds button { grid-template-columns: 90px 1fr }
+.tkph .tcm { position: fixed; left: 0; right: 0; bottom: var(--tabs); max-width: none; margin: 0; padding: var(--sp-2) max(14px, calc((100vw - 640px) / 2)) var(--sp-3); background: var(--bg) } .tkph .tpo { left: 14px; width: min(420px, calc(100% - 28px)) } .tkph .cmp .lds { max-height: 46vh } .tkph .cmp .lds button { grid-template-columns: 90px 1fr }
 @media (prefers-reduced-motion: no-preference) { .fc8 { animation: f8 .35s ease-out } @keyframes f8 { from { opacity: .3 } } }
 @media (prefers-reduced-motion: reduce) { .thk, .dpo, .dpo i { animation: none } .pon { transition: none } }
 .tol { color: var(--acc); font-weight: var(--fw-2) } .tdi { margin: var(--sp-2) 0; max-width: 620px } .tdi .tdb { margin: 0 } .tdh > span { flex: none; padding-right: var(--sp-3) }

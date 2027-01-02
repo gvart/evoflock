@@ -9,9 +9,14 @@ html, body { height: 100%; overflow: hidden }
 .mainx { flex: 1 1 640px; min-height: 520px; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5) var(--side) 0 }
 :root { --side: max(40px, calc((100vw - 1600px) / 2)) }
 .m { --side: max(20px, calc((100vw - 640px) / 2)) }
-.m #page > .body { display: block; padding-bottom: calc(92px + env(safe-area-inset-bottom)); scrollbar-width: none }
+/* how much the row of tabs covers at the foot of a phone. While its keyboard is open (lib/keyboard.js) the app is as high as what is
+   seen over the keyboard, and the tabs are away */
+.m { --tabs: calc(80px + env(safe-area-inset-bottom)) } .kb { --tabs: 0px } .kb .tabs, .kb #flask { display: none }
+.kb .pg { height: var(--seen); transform: translateY(var(--from)) } .kb #top { bottom: auto; height: var(--seen); transform: translateY(var(--from)) }
+.kb .dlv { padding-block: var(--sp-2) } .kb .dlg { max-height: calc(var(--seen) - 16px) }
+.m #page > .body { display: block; padding-bottom: calc(var(--tabs) + 12px); scrollbar-width: none }
 /* what gets the focus is not under the tabs, nor under the heads of the chat */
-#page > .body { scroll-padding: 12px 0 76px } .m #page > .body { scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)) }
+#page > .body { scroll-padding: 12px 0 76px } .m #page > .body { scroll-padding-bottom: calc(var(--tabs) + 20px) }
 /* a box that stands at the foot while the page goes under it: what is written in it is in sight already, and must not move the page with every key */
 :is(#page, .m #page) > .body:has(:is(.wkf_, .wbfo) :focus) { scroll-padding-bottom: 0 }
 .m .mainx { min-height: 0; padding: var(--sp-4) var(--side) var(--sp-5); gap: var(--sp-5) }
@@ -239,7 +244,7 @@ body:has(> .pg[hidden] + .gate[hidden])::after { content: ''; position: fixed; l
 .flk { overflow: visible; transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); transform-origin: 50% 80% } .flb:hover .flk { transform: rotate(-14deg) } .flw { fill: var(--acc) } .fb1, .fb2 { fill: var(--bg); opacity: 0; pointer-events: none } .busy .fb1 { animation: flb 1.9s ease-in infinite } .busy .fb2 { animation: flb 2.4s .7s ease-in infinite } @keyframes flb { 0% { transform: translateY(2px); opacity: 0 } 30% { opacity: 1 } 100% { transform: translateY(-5px); opacity: 0 } }
 .flq { position: absolute; top: -4px; right: -4px; min-width: 20px; padding: 0 var(--sp-1); border-radius: 10px; background: var(--acc); color: var(--bg); font-size: var(--fs-1); font-weight: var(--fw-4); line-height: 20px; text-align: center }
 .pour { position: absolute; inset: 0; z-index: 8; overflow: hidden; background: var(--lab-bg); pointer-events: none } .pour > i { position: absolute; bottom: -40px; border-radius: 50%; background: color-mix(in srgb, var(--acc) 22%, transparent); animation: prr .7s ease-in both } @keyframes prr { to { transform: translateY(-105vh) } }
-.m .pour { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom)) } .mac.m:not(.full) #flask { top: 48px }
+.m .pour { position: fixed; bottom: var(--tabs) } .mac.m:not(.full) #flask { top: 48px }
 .tabs .wtn { position: absolute; top: 0; left: calc(50% + 8px) }
 #page[data-lab] { --bg: var(--lab-bg) } :root:not(.m) #page > .body:has(> :is(.mainx, .k-hd)) { scrollbar-gutter: stable }
 @media (prefers-reduced-motion: reduce) { .flk { transition: none } .flb:hover .flk { transform: none } .busy .fb1, .busy .fb2 { animation: none; opacity: 1 } }
@@ -258,3 +263,12 @@ body:has(> .pg[hidden] + .gate[hidden])::after { content: ''; position: fixed; l
 .xsm { text-decoration: none }
 .xsh { display: flex; align-items: center; gap: var(--sp-3); justify-content: space-between; margin-top: var(--sp-3) } .xsh h2 { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-3) }
 .m .xsm { display: inline-flex; align-items: center; min-height: 44px }
+/* the line that says the home doesn't answer leaves room for the flask over it */
+.m .stale { padding-right: 70px }
+/* a phone that lies on its side: the head of a place is one row, and a tab has its word beside its picture */
+@media (max-height: 480px) and (min-width: 600px) {
+  .m { --tabs: calc(52px + env(safe-area-inset-bottom)) } .kb { --tabs: 0px }
+  .m .tabs { height: var(--tabs); padding-block: 4px calc(4px + env(safe-area-inset-bottom)) } .m .tabs > a { flex-direction: row; gap: var(--sp-2) } .m .tabs .dt { top: 8px; right: 8px } .m .tabs .wtn { left: auto; right: -12px }
+  .m #menu > .own { display: flex; align-items: center; gap: var(--sp-3); padding-block: 4px } .m #menu > .own > .ownw { flex: 1 1 200px; min-width: 0; padding-right: 0 } .m #menu > .own > nav { flex: 0 1 auto; min-width: 0; max-width: 58%; width: auto; margin: 0 }
+  .kb #menu > .own { display: none }
+}
