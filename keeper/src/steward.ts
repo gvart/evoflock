@@ -676,7 +676,9 @@ export function makeSteward(o: StewardOptions) {
         // only this one knows the word the relay takes it by
         if (!o.models || !isObj(c.set)) throw new Refused(400, 'set must say what the teams may send out')
         let r: Response
-        try { r = await fetch(`http://127.0.0.1:${o.models.relayPort}/delivery`, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${readDesk(o.models.dir).ask}`, 'content-type': 'application/json' }, body: JSON.stringify(c.set) }) } catch { throw new Refused(503, 'the relay cannot be reached right now') }
+        const { relayPort, dir } = o.models, put = () => fetch(`http://127.0.0.1:${relayPort}/delivery`, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(3000), headers: { authorization: `Bearer ${readDesk(dir).ask}`, 'content-type': 'application/json' }, body: JSON.stringify(c.set) })
+        // the connection kept from before is dead once the relay started anew: the second try opens one
+        try { r = await put().catch(put) } catch { throw new Refused(503, 'the relay cannot be reached right now') }
         await r.body?.cancel()
         if (!r.ok) throw new Refused(502, `the relay did not take it (${r.status})`)
         return { ok: true }

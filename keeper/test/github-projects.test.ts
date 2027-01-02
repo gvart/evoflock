@@ -303,6 +303,9 @@ const me = { creature: 2, life: 1 }
 test('only what somebody else checked is merged, at the commit that was checked, and only by whoever it came to', async (t) => {
   const x = await agent(t), pr = { project: 'gvart/tide-clock', number: 20 }
   x.hub.g.pulls[20] = { sha: SHA }
+  // right after a start nobody knows yet: that is no "not checked", or checked work would be sent back
+  await assert.rejects(x.use('merge_pull_request', pr), /only just started.*Try again/)
+  await tells(x, { passes: [], undo: [], operators: [] })
   await assert.rejects(x.use('merge_pull_request', pr), /was not checked for you to send out.*Nobody merges their own work/)
   // nobody but the home says what was checked
   assert.equal((await fetch(`http://127.0.0.1:${x.relay.port}/delivery`, { method: 'PUT', headers: { authorization: 'Bearer wrong' }, body: '{}' })).status, 401)
@@ -360,11 +363,19 @@ test('a public project asks its person before a merge, and a workflow is started
   await assert.rejects(x.use('start_workflow', { ...run, inputs: '[1]' }), /names with texts/)
   assert.equal((await x.use('start_workflow', run)).started, 'deploy.yml')
   assert.deepEqual(x.hub.sent.at(-1), { path: 'POST /repos/gvart/tide-clock/actions/workflows/deploy.yml/dispatches', body: { ref: 'main', inputs: { environment: 'staging' } } })
+  // the same once more is taken for a mistake, whoever asks; with other inputs, or on purpose, it is another one
+  const sent = () => x.hub.sent.filter((s) => s.path.endsWith('/dispatches')).length
+  await assert.rejects(x.use('start_workflow', { ...run, inputs: '{ "environment": "staging" }' }), /was started before at this very commit/)
+  assert.equal(sent(), 1)
+  await x.use('start_workflow', { ...run, inputs: '{"environment":"production"}' })
+  await x.use('start_workflow', { ...run, again: true })
+  assert.equal(sent(), 3)
 })
 
 test('anyone in the team takes back what went out: a pull request undoes it and is merged at once, or as soon as GitHub lets it', async (t) => {
   const x = await agent(t), pr = { project: 'gvart/tide-clock', number: 20 }
   x.hub.g.pulls[20] = { sha: SHA, merged: true }
+  await tells(x, { passes: [], undo: [], operators: [] })
   await assert.rejects(x.use('revert_pull_request', pr), /went out through a team you are in/)
   await tells(x, { passes: [], undo: [{ repo: 'gvart/tide-clock', number: 20, ...me }], operators: [] })
   const r = await x.use('revert_pull_request', { ...pr, why: 'The page shows an error.' })

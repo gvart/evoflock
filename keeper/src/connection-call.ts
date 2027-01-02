@@ -313,19 +313,22 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   signIns = { over: null, store: uses }
   const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
-  /** What the teams allow at GitHub, as the home told it last; and the pull requests that take one back, which were made here. It is not kept: the home says it again every half minute. */
+  /** What the teams allow at GitHub, as the home told it last. It is not kept: the home says it again every half minute. */
   let delivery: Delivery = { passes: [], undo: [], operators: [], handed: [] }
-  const reverts = new Map<string, { commit: string; creature: number; life: number }>()
+  let told = false
   const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const deliveryOf = (creature: number, life: number): Delivers => {
     const me = (x: { creature: number; life: number }) => x.creature === creature && x.life === life
     return {
-      passed: (repo, number) => delivery.passes.find((x) => me(x) && x.number === number && sameRepo(x.repo, repo))?.commit ?? (() => { const r = reverts.get(`${repo.toLowerCase()}#${number}`); return r && me(r) ? r.commit : null })(),
+      passed: (repo, number) => delivery.passes.find((x) => me(x) && x.number === number && sameRepo(x.repo, repo))?.commit ?? uses()?.reverts.shaOf(repo, number, { creature, life }) ?? null,
       undoes: (repo, number) => delivery.undo.some((x) => me(x) && x.number === number && sameRepo(x.repo, repo)),
       operator: delivery.operators.some(me),
       handed: (repo) => delivery.handed.some((x) => me(x) && sameRepo(x.repo, repo)),
       ours: (repo, branch) => uses()?.branches.ownerOf(repo, branch) != null,
-      allow: (repo, number, commit) => { if (reverts.size >= 200) reverts.delete(reverts.keys().next().value!); reverts.set(`${repo.toLowerCase()}#${number}`, { commit, creature, life }) },
+      told,
+      allow: (repo, number, commit, undoes) => uses()?.reverts.add(repo, number, undoes, commit, { creature, life }),
+      undoneBy: (repo, number) => uses()?.reverts.of(repo, number) ?? null,
+      started: uses()?.started ?? null,
     }
   }
   /** Keeps a call that does more than look, or whose answer is kept in a file. Where money is counted, none is made that is not. */
@@ -452,7 +455,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   /** The questions, for the person, through the helper: the relay has checked its word. */
   async function person(req: IncomingMessage, res: ServerResponse, address: string, query = ''): Promise<void> {
     if (address === '/delivery') {
-      delivery = deliveryFrom(await bodyOf(req, 512 * 1024))
+      delivery = deliveryFrom(await bodyOf(req, 512 * 1024)); told = true
       return json(res, {})
     }
     if (address === '/uses') {

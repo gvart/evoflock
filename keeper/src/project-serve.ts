@@ -10,7 +10,7 @@ import { readSmall, type How } from './role-serve.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
  *  in none gets the answer of any address that is not there. */
-export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** something was done in a project: who may send out what can be different now */ changed?: () => Promise<void>; /** whether it is the one that looks after the home */ home?(id: number): boolean; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
+export type ProjectServe = { projects: Projects; chat: Chat; how(id: number): How; /** something was done in a project: who may send out what can be different now */ changed?: () => Promise<unknown>; /** whether it is the one that looks after the home */ home?(id: number): boolean; /** the lab, for a step that waits for it */ ask?: (c: AnyCommand) => Promise<Result> }
 
 const MAX_BODY = 256 * 1024
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
@@ -75,12 +75,15 @@ export function projectForCreature(o: ProjectServe) {
 
 type Ask = (c: AnyCommand, creature?: number) => Promise<Result>
 /** Tells the relay, which makes the calls at GitHub, what the teams allow there now, through the helper: only that one has the word the relay takes it by. The relay keeps it only in its head, so it is said again and again. It never throws: a relay that is not there is told the next time. */
-export function tellDelivery(projects: Pick<Projects, 'delivery'>, ask: Ask): () => Promise<void> {
+export function tellDelivery(projects: Pick<Projects, 'delivery'>, ask: Ask): () => Promise<boolean> {
+  let was = ''
   return async () => {
-    try {
-      const r = await ask({ do: 'project-delivery', set: projects.delivery() })
-      if (!r.ok) console.error('projects: the relay did not take what the teams may send out:', r.error)
-    } catch (err) { console.error('projects: the relay could not be told what the teams may send out:', (err as Error).message) }
+    let wrong = ''
+    try { const r = await ask({ do: 'project-delivery', set: projects.delivery() }); if (!r.ok) wrong = r.error ?? 'no answer' } catch (err) { wrong = (err as Error).message }
+    // it is tried again in moments: the same fault is said once
+    if (wrong && wrong !== was) console.error('projects: the relay did not take what the teams may send out:', wrong)
+    was = wrong
+    return !wrong
   }
 }
 /** What a stretch took of a plan, or of its time, by the brain of the one who worked; null when that cannot be read. */

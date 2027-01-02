@@ -189,3 +189,55 @@ test('in a public project the person says yes to the pull request, and to nothin
   assert.deepEqual(await w.needs(), [])
   assert.doesNotMatch(JSON.stringify(w.hub.sent), /Said only at home/, 'what nobody read before is not written where everybody reads it')
 })
+
+test('the power goes in the middle of a check, a merge, a deploy and the way back: nothing unchecked goes in, and nothing goes out twice', { timeout: 180_000, skip: process.platform === 'win32' }, async (t) => {
+  const w = await world(t), { evo, lena, cleo, otto, hub, g, hubUse, site, play, build, pass } = w, merge = (n: number) => hubUse(otto, 'merge_pull_request', { number: n }), deploy = (more = {}) => hubUse(otto, 'start_workflow', { workflow: 'deploy.yml', ...more })
+  const cut = async () => { await w.restart(3 * 60_000); await new Promise(() => {}) }
+  const merges = () => Number(hub.git(REPO, 'rev-list', '--count', 'main')) - 1
+  site.byHand = true
+  for (let i = 0; i < 2; i++) await w.minute()
+  await w.call('POST', `/chat/rooms/${w.chat.roomWith(evo.id)}/messages`, { text: `Keep my project ${REPO} running and make it better.` })
+  await play({
+    Evo: async () => { await evo.use('hand_over_project', { name: 'The tide clock', about: 'Keep it running.', repo: REPO, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'UTC', report: 'mon' }, team: TEAM }) },
+    Lena: async () => {
+      await lena.use('project_page', { how: 'README.md is the whole site.', places: [{ name: 'production', url: SITE, deploys: 'start deploy.yml' }] })
+      await lena.use('project_plan', { steps: [{ title: 'Show summer time', who: 'Bo', hope: 'The clock is right' }] })
+    },
+    // it had looked, and the power goes before it says what it found
+    Bo: () => build('summer', 'README.md', 'Summer BROKEN\n', 1), Cleo: cut,
+  })
+  await assert.rejects(merge(1), /was not checked for you to send out/)
+  // it is asked again. While the home is off after its yes, somebody pushes to that very branch
+  await play({ Cleo: async () => {
+    await pass(1, 1)
+    hub.git(REPO, 'update-ref', 'refs/heads/bo/summer', hub.git(REPO, 'commit-tree', 'bo/summer^{tree}', '-p', 'bo/summer', '-m', 'Nobody saw this'))
+    await cut()
+  } })
+  await play({ Otto: async () => { await assert.rejects(merge(1), /changed since it was checked/); await otto.use('project_check', { do: 'send_back', step: 1, text: 'It changed after the check.' }) } })
+  assert.deepEqual([merges(), site.started.length], [0, 0])
+  // checked as it is now. It is merged, and the power goes before the deploy; then right after the deploy began
+  await play({ Bo: async () => { await w.bo.use('project_step', { do: 'hand_in', step: 1, text: 'It is as it should be now.', pull_request: `${REPO}#1` }) }, Cleo: () => pass(1, 1), Otto: async () => { await merge(1); await cut() } })
+  await play({ Otto: async () => { assert.match(await merge(1), /merged already/); await deploy(); await cut() } })
+  await play({ Otto: async () => {
+    assert.match(await merge(1), /merged already/)
+    await assert.rejects(deploy(), /was started before at this very commit/)
+    assert.deepEqual([merges(), site.started.length, site.up], [1, 1, false])
+    // it failed, and is started once more on purpose; that does not help, so it is taken back. GitHub wants the checks of that first
+    await deploy({ again: true }); assert.equal(site.started.length, 2)
+    g.pulls[1]!.held = 'Required status check "tests" is expected.'
+    await otto.use('project_check', { do: 'send_back', step: 1, text: 'The deploy fails.' })
+    assert.match(await hubUse(otto, 'revert_pull_request', { number: 1 }), /does not merge it yet/)
+    await cut()
+  } })
+  // it goes on with the one that is open, and makes no second
+  delete g.pulls[2]!.held
+  const r = await play({ Otto: async () => {
+    assert.match(await hubUse(otto, 'revert_pull_request', { number: 1 }), /"by": ?2,[\s\S]*"merged": ?true/)
+    assert.match(await hubUse(otto, 'revert_pull_request', { number: 1 }), /taken back already/)
+    await deploy()
+    await assert.rejects(deploy(), /started before/)
+  } })
+  assert.match(r.told.Otto!, /Your last wake was cut off/)
+  assert.deepEqual([Object.keys(g.pulls), merges(), site.started.length, site.up], [['1', '2'], 2, 3, true])
+  assert.deepEqual(await w.needs(), [], 'the person was asked nothing at all')
+})
