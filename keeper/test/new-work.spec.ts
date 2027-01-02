@@ -339,3 +339,15 @@ test('agents that all stopped are one line with one press, and do not hide a que
   // the page goes on asking while the house is closed after this
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('a pasted text that does not fit is not cut without a word', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await enter(page, '#/work')
+  const box = page.locator('#page > .body:not([inert]) textarea').first(), paste = async (n: number) => { await page.evaluate((n) => navigator.clipboard.writeText('w'.repeat(n)), n); await box.fill(''); await box.press('ControlOrMeta+v') }
+  await paste(3000)
+  await expect(box).toHaveValue('w'.repeat(3000))
+  await expect(page.getByText('letters fit here')).toHaveCount(0)
+  await paste(5000)
+  await expect(page.getByText('Only 4,000 letters fit here. The end of what you pasted is missing.')).toBeVisible()
+  await expect(box).toHaveValue('w'.repeat(4000))
+})

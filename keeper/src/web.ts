@@ -506,13 +506,17 @@ const NODE_COLS = `id, kind, substr(text, 1, ${TEXT_CAP}) AS text, strength, val
 
 export type Origin = { node: Row; wake: Row | null; sources: Origin[] }
 
+/** What a request says. Of one that is too large the rest is let through unread, up to a limit: whoever hangs up in the middle
+ *  takes the answer away too, and the page then says that the home can't be reached. */
+const DRAIN = 32 * 1024 * 1024
+const TOO_LONG = 'That is too long to be sent. Make it shorter.'
 function readBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => {
       size += c.length
-      if (size > max) { reject(new Error('body too large')); req.destroy(); return }
+      if (size > max) { chunks.length = 0; reject(new Error(TOO_LONG)); if (size > max + DRAIN) req.destroy(); return }
       chunks.push(c)
     })
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid JSON')) } })
