@@ -914,3 +914,16 @@ test('the chat stays where it is while the home does not answer for a moment', a
   expect(await list.evaluate((e) => (e as HTMLElement & { same?: number }).same)).toBe(1)
   await expect.poll(async () => Math.abs(await top() - was)).toBeLessThan(5)
 })
+
+test('a room needs no name: it is called after who is in it', async ({ page }) => {
+  await enter(page)
+  await page.evaluate(() => { location.hash = '#/talks' })
+  await page.getByRole('button', { name: 'Open a room' }).click()
+  const box = page.getByRole('dialog', { name: 'Open a room' })
+  await expect(box.getByRole('button', { name: 'Open it' })).toBeDisabled()
+  await box.getByRole('button', { name: 'Moss' }).click()
+  await box.getByRole('button', { name: 'Alba' }).click()
+  await expect(box.getByLabel('Name of the room')).toHaveAttribute('placeholder', 'Alba and Moss')
+  await box.getByRole('button', { name: 'Open it' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Alba and Moss' })).toBeVisible()
+})
