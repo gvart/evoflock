@@ -53,7 +53,7 @@ function framed(m, run, name, draw) {
   queueMicrotask(() => {
     const box = document.querySelector(`.qpf[data-run="${run.n}"]`)
     if (!box || box.firstChild) return
-    load(box, run.url, `Controls by ${name}`, () => box.isConnected)
+    load(box, run.url, `Controls by ${name}`, () => box.isConnected, { key: `panel:${m.asks.panel}` })
     const hear = (e) => {
       if (!box.isConnected) return removeEventListener('message', hear)
       const f = box.firstChild

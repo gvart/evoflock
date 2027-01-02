@@ -2406,6 +2406,11 @@ extension's file (`evoflock-extension.json`) that has a `look`:
 - **Open without extensions.** The button on the same page, the address `#/plain`, and in the desktop app the View menu or
   Shift+Ctrl+E (Shift+Command+E on a Mac) show the app as it is by itself, in that window. Nothing is removed. The desktop app
   handles the key itself, so nothing inside the page can stand in its way.
+- **A page that stopped the app.** An extension's own page runs closed in, but on a phone and in some browsers it shares
+  the app's process, so a page that never ends can keep the app busy. The app notes on the device which such pages are
+  open. When it did not come back from one, the next start does not open that page by itself: it says "This page
+  stopped the app last time" and offers "Switch the extension off" and "Open it anyway". The same holds for an agent's
+  own controls and live view in a chat.
 - **After an update of Evoflock.** The home checks every kept extension again each time the app asks for them, against
   the app's colours and rules of that version. One that no longer fits (its text would be hard to read on the new
   colours, or its file holds what this version does not know) is off on every device, stays under "Your app" with a
