@@ -91,7 +91,7 @@ export const NEWS: readonly New[] = [
     text: "timeline_file hands a film over for DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and your person gets one zip with timeline, files and subtitles. It makes subtitles alone too, also from the times ElevenLabs gives with a voice." },
   { id: "browser", from: [463], when: (h) => h.commands && h.person, tools: ["use_packages.browser"],
     text: "use_packages can also bring a browser, Chromium, when you live in a container: to look at a page, or to try something you built as people see it. It is large, so your person is asked once for the home. Without the internet it opens only your own pages." },
-  { id: "film-page", from: [999], when: (h) => h.commands && h.person && h.films, tools: ["film_page"],
+  { id: "film-page", from: [477], when: (h) => h.commands && h.person && h.films, tools: ["film_page"],
     text: "film_page films a page in the browser while a pointer clicks, types and scrolls as you say: for a video that shows a tool or a website, or to show your person what you built. It tells when each step began, so that a voice, subtitles and cuts can follow." },
 ];
 
