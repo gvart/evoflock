@@ -1643,3 +1643,23 @@ test('a project keeps count of its person\'s own money: what a ticket costs them
   all.stepChange(p.id, at(1).id, { cost: 4000 }); assert.equal(money()!.left, 5000 - 4000 - 300.5 - 300.5)
   all.stepChange(p.id, at(1).id, { cost: null }); assert.equal(at(1).cost, null)
 })
+
+test('a plan, a new ticket and a step that is added can say their day, that they come back and what they cost at once; a round whose next day came can be left out', () => {
+  const { all, act, now } = world()
+  const p = all.create({ name: 'Job search', team: [1, 2], lead: 1, most: 5, show: 'end' })
+  const day = (d: number) => { const t = new Date(now.t + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  act(1, 'plan', { steps: [{ title: 'Look for new posts', after: [], again: { every: 'days', on: 7 } }, { title: 'Send the letter', after: [], due: day(9), due_why: 'the post closes', cost: 12 }] })
+  const at = (n: number) => step(all, p.id, n)
+  assert.deepEqual([at(1).again?.every, at(2).due?.on, at(2).due?.why, at(2).cost], ['days', day(9), 'the post closes', { amount: 12, paid: false }])
+  all.start(p.id)
+  all.stepAdd(p.id, { title: 'Buy a suit', after: [], cost: 200, due: day(5), again: { every: 'month', on: 1 } })
+  assert.deepEqual([at(3).cost?.amount, at(3).due?.left, at(3).again?.every], [200, 5, 'month'])
+  act(1, 'add', { title: 'Water the plants', after: [], again: { every: 'days', on: 2 } })
+  assert.equal(at(4).again?.on, 2)
+  // a round can be left out only once its next day is here
+  assert.throws(() => all.stepChange(p.id, at(3).id, { skip: true }), /once its next day is here/)
+  now.t += 40 * 86_400_000
+  assert.equal(at(3).again!.late, true)
+  all.stepChange(p.id, at(3).id, { skip: true })
+  assert.deepEqual([at(3).again!.round, at(3).again!.late, at(3).again!.past.map((r) => [r.round, r.result])], [2, false, [[1, 'Left out.']]])
+})
