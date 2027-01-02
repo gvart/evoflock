@@ -1,3 +1,4 @@
+import { ownZone } from './zone.ts'
 import { ClaudeError, type ClaudeConnect, type ClaudeStatus } from './claude-auth.ts'
 import { chmodSync, lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
@@ -92,7 +93,7 @@ export type Brings = { files: Looked[]; mark: string; /** made in this house: a 
 /** The .genome files that were brought, answered by the steward. */
 export type GenomeCommand = { do: 'genome-list' } | /** whose on evoflock.com these are, once the site said it */ { do: 'genome-account'; maker: string; agent: string; account: string } | { do: 'genome-add'; genome: unknown; /** where on evoflock.com it came from */ from?: Origin; /** the agent of this house that wrote it as a draft */ wrote?: number } | { do: 'genome-get'; id: string } | { do: 'genome-remove'; id: string } | /** the files it brings, each looked into; and one of them */ { do: 'genome-files'; id: string } | { do: 'genome-file'; id: string; n: number } | { do: 'genome-give'; id: string; with?: unknown; name?: string; by?: string; licence?: string; edition?: number; /** which of its files go along: {mark, take} */ files?: unknown } | /** the contents of one file, by its checksum */ { do: 'genome-piece'; sha256: string } | { do: 'genome-piece-add'; sha256: string; data: string }
 /** Of more than one creature, answered by the steward: a mix, the family tree, today's costs and the limit of the lab. */
-export type HouseCommand = MixCommand | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
+export type HouseCommand = MixCommand | { do: 'zone-set'; zone: unknown } | { do: 'family-get' } | { do: 'costs-get' } | { do: 'costs-days'; days: unknown } | { do: 'lab-set'; day: unknown }
 /** What the owner missed in a room, summed up by a saved model; answered by the steward. */
 export type CatchCommand = { do: 'catch-up'; model: unknown; start?: unknown; words: unknown } | { do: 'catch-get' | 'catch-stop'; id: string }
 /** The saved models of this host, answered by the steward. */
@@ -227,9 +228,14 @@ function parse(cmd: unknown): Command {
   }
 }
 
-function limits(env: HelperEnv, owner: Owner, patch: Record<string, number>): void {
+function limits(env: HelperEnv, owner: Owner, patch: Record<string, number | string>): void {
   const path = join(env.dataDir, 'control', 'limits.json')
   writeAs(owner, env.dataDir, path, JSON.stringify({ ...readObject(owner, env, path), ...patch }))
+}
+
+/** Its days go by this zone from its next wake on. What its person set decides over what it was born with. */
+export function giveZone(env: HelperEnv, zone: string): void {
+  limits(env, env.owner ?? resolveOwner(env.dataDir), { timeZone: zone })
 }
 
 // Each reading as the creature starts a program, and a page over many asks for the files of all of them. What was read is
@@ -341,9 +347,9 @@ const onCall = (env: HelperEnv, owner: Owner): boolean =>
 
 function settingsGet(env: HelperEnv, owner: Owner): Result {
   const config = readObject(owner, env, join(env.dataDir, 'config.json'))
-  const { settings, overridden } = effectiveWith(config, readObject(owner, env, join(env.dataDir, 'control', 'limits.json')), readNames(env))
-  const timeZone = isZone(config.timeZone) ? config.timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone
-  return { ok: true, settings, timeZone, overridden }
+  const limits = readObject(owner, env, join(env.dataDir, 'control', 'limits.json')), { settings, overridden } = effectiveWith(config, limits, readNames(env))
+  const own = [limits.timeZone, config.timeZone].find(isZone)
+  return { ok: true, settings, timeZone: own ?? ownZone(), overridden }
 }
 
 const ACCOUNTS = 'accounts.json'

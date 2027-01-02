@@ -580,6 +580,23 @@ test('a zone written into the creature\'s config.json or limits.json does not re
   assert.notEqual(readDesk(w.models).ask, d.ask, 'a new word at each start')
 })
 
+test('another clock for the home: its programs, the limits and everybody who lives there go by it, also whoever is born later', async (t) => {
+  const was = process.env.TZ
+  t.after(() => { if (was === undefined) delete process.env.TZ; else process.env.TZ = was })
+  const w = mindWorld()
+  w.s.openDesk()
+  const { ask } = readDesk(w.models)
+  for (const zone of [undefined, 'Mars', 5]) assert.equal((await w.s.handle({ do: 'zone-set', zone })).status, 400)
+  assert.equal((await w.s.handle({ do: 'zone-set', zone: 'Asia/Tokyo' })).ok, true)
+  assert.deepEqual(readDesk(w.models), { timeZone: 'Asia/Tokyo', ask })
+  assert.equal(new Date(0).getHours(), 9)
+  assert.equal((await w.s.handle({ do: 'settings-get' })).timeZone, 'Asia/Tokyo')
+  assert.equal(JSON.parse(readFileSync(join(w.e.dataDir, 'control', 'limits.json'), 'utf8')).timeZone, 'Asia/Tokyo')
+  // a start of the home keeps it
+  w.s.openDesk()
+  assert.equal(readDesk(w.models).timeZone, 'Asia/Tokyo')
+})
+
 test('what work on a project cost is asked of the relay, and only counted for a model with a price', async () => {
   const f = await spendServer(() => ({ usd: 0.25 }))
   const w = mindWorld({ relayPort: f.port })

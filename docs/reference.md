@@ -1052,6 +1052,11 @@ share a longer word. Only creatures of this machine are looked at. `GET /api/boa
 nobody chose, which means all of them. `POST /api/setup` with `{"step":"features","data":{"features":["breed","auto"]}}` changes it at any time, and `null` goes
 back to all. The pages hide what is off and never delete anything; the server itself refuses nothing because of it. The three sizes of before (`step: size`) are gone.
 
+`timeZone` in the same answer is the clock of the home: days of agents, jobs, projects without an end, limits for a day and nightly
+copies go by it. `{"step":"zone","data":{"zone":"Europe/Berlin"}}` changes it: every agent here goes by it from its next wake, and
+what repeats at eight is at eight by the new clock. What was planned by a third clock stays, and so does an agent on another
+computer. Home says so when the clock of your device shows another time. In the app: App settings, This app, Time.
+
 `POST /api/c/<id>/projects/live?project=<id>&path=<page.html>` gives a `url` for a frame that shows a web page of its as it looks, as it is now, for half an hour.
 It is closed in as a canvas is: `sandbox="allow-scripts"`, no network, no way to the observatory, and files only from that folder. Check that the browser can do it
 first, as for a canvas. `GET /api/c/<id>/projects/file` sends one part of a file when a `Range` is asked for, so that one can jump within a sound.

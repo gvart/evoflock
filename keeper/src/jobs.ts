@@ -538,6 +538,17 @@ export class Jobs {
       return this.get(j.id)
     })
   }
+  /** The home goes by another clock: what repeats at eight is at eight by the new one. What was planned by a third clock stays. */
+  moved(from: string, to: string): void {
+    this.tx(() => {
+      for (const j of this.all<Job>('SELECT * FROM jobs WHERE repeat IS NOT NULL')) {
+        const r = JSON.parse(j.repeat!) as Repeat
+        if (r.zone !== from) continue
+        const now = { ...r, zone: to }
+        this.run('UPDATE jobs SET repeat = ?, next_at = ? WHERE id = ?', JSON.stringify(now), j.next_at === null ? null : nextTime(now, this.now()), j.id)
+      }
+    })
+  }
   /** One that repeats: no new time begins. What it is at now it finishes. */
   private seriesTo(id: unknown, to: Job['series']): JobView {
     return this.tx(() => {

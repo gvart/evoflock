@@ -123,6 +123,8 @@ export function projectRoutes(c: ProjectContext) {
       }
       return true
     },
+    /** The home goes by another clock: see Projects. */
+    moved: (from: string, to: string) => projects().moved(from, to),
     /** What a yes or no answers, as one of the questions, the newest first. */
     asks: (): Ask[] => projects().waiting().filter((w) => w.yes).map(asAsk).reverse(),
     answer(id: string, yes: unknown, why: unknown, seen?: string | null): Ask {

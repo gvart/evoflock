@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { connect } from 'node:net'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
+import { giveZone, handle, listBackups, startHelper, type HelperEnv } from '../src/helper.ts'
 import { readAs, readPlain, resolveOwner, writeAs } from '../src/creature-fs.ts'
 import { pauser } from './fixtures/brain.ts'
 
@@ -357,6 +357,9 @@ test('settings-get returns effective settings, the zone and which keys are overr
   assert.equal('weeklyBudgetUsd' in r.settings, false, 'an old budget key is ignored')
   assert.equal(r.timeZone, 'Europe/Berlin')
   assert.deepEqual(r.overridden.sort(), ['profiles', 'quota', 'schedule'])
+  giveZone(env, 'Asia/Tokyo')
+  assert.equal((await handle({ do: 'settings-get' }, env) as any).timeZone, 'Asia/Tokyo', 'what its person set decides')
+  assert.equal(JSON.parse(readFileSync(join(dataDir, 'control', 'limits.json'), 'utf8')).weeklyShare, 0.3, 'the rest stays')
   writeFileSync(join(dataDir, 'config.json'), '{"timeZone":null}')
   rmSync(join(dataDir, 'control', 'limits.json'))
   const d = await handle({ do: 'settings-get' }, env) as any
