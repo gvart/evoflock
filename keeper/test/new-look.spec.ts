@@ -396,3 +396,12 @@ test('the app that opens before its house answers goes on by itself once it does
   away = false
   await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible({ timeout: 15_000 })
 })
+
+test('an address of something that is gone leads to where such things are, and offers no second try', async ({ page }) => {
+  await enter(page, '#/agents'); await page.evaluate(() => { location.hash = '#/train/aaaaaaaaaaaa' })
+  const gone = page.locator('#page').getByRole('heading', { name: 'This isn’t here any more' })
+  await expect(gone).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Go to Train' }).click()
+  await expect(page.getByRole('heading', { name: 'What should Alba get better at?' })).toBeVisible()
+})
