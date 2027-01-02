@@ -3,6 +3,7 @@ import { Failed, get, post, patch, del, put } from './api.js'
 import { nameOf, byId, house, refresh } from './house.js'
 import { agentTalks } from './features.js'
 import { ask, say as tell } from './ui.js'
+import { clock, dayKey } from './time.js'
 
 export const chat = {
   /** GET /api/chat: each with unread and last. kind 'one': you and one creature; 'room': more */ rooms: [], creatures: [], known: [],
@@ -31,6 +32,21 @@ const SOME = 60
 /** room id -> which question for its newest words was answered last: an answer that was overtaken by a later one is old */
 const heard = new Map()
 let asks = 0
+/** All that was said in a room, as a text to keep: who, when, and the words as they were written. Files are named. */
+export async function asText(room) {
+  const all = []
+  for (;;) {
+    const { messages } = await get(`/chat/rooms/${room.id}/messages?limit=200${all.length ? `&before=${all[0].id}` : ''}`)
+    if (!messages.length) break
+    all.unshift(...messages);
+  }
+  let day = ''
+  const lines = all.filter((m) => m.kind === 'said' && !m.gone).map((m) => {
+    const d = dayKey(m.at), head = d === day ? '' : `## ${d}\n\n`; day = d
+    return `${head}**${m.creature === null ? 'You' : m.name ?? 'Someone'}**, ${clock(m.at)}${m.aside ? ', aside' : ''}\n\n${[m.text.trim(), ...m.files.map((f) => `(File: ${f.name})`)].filter(Boolean).join('\n\n')}\n`
+  })
+  return `# ${roomName(room)}\n\n${lines.join('\n')}`
+}
 /** The newest words of a room; `older` adds those before. Resolves true when there are more before. */
 export async function loadWords(id, { older = false } = {}) {
   const first = chat.words.get(id)?.[0]?.id, turn = ++asks
