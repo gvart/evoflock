@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error a page's file, without types
-import { forgetTiles, goesToo, tileOf, tilesNow } from '../public/lib/extension-tiles.js'
+import { forgetTiles, goesToo, newOn, tileOf, tilesNow } from '../public/lib/extension-tiles.js'
 // @ts-expect-error a page's file, without types
 import { html, text } from '../public/lib/view.js'
 
@@ -80,4 +80,20 @@ test('a tile of a service that gave nothing says why and what to do, and leads t
   assert.deepEqual([gh({ why: 'slow' }, []).answer, gh({ why: 'slow' }, []).line], ['Github is slow to answer', 'What it says shows here as soon as it comes'])
   assert.deepEqual([gh({ why: 'busy' }, []).answer, gh({ why: 'busy' }, []).line], ['Github asks to wait', 'It was asked too often. It is asked again later'])
   assert.deepEqual([gh({}, []).answer, gh({ why: 'down' }, []).line], ['Github did not answer', 'It is asked again in a while'])
+})
+
+test('a tile says how many of its things are new since its person last looked at Home; the first look and a silent service count nothing', () => {
+  const t = (items: object[], more: object = {}) => of('github', { name: 'Wait for you', show: 'list' }, items, more)
+  const three = [{ title: 'a', link: 'https://x.example/1' }, { title: 'b', link: 'https://x.example/2' }, { title: 'c', id: 7 }]
+  assert.equal(newOn(t(three), null), 0, 'never looked at: nothing is new')
+  assert.equal(newOn(t(three), []), 3)
+  assert.equal(newOn(t(three), ['https://x.example/1', '7']), 1)
+  assert.equal(newOn(t([...three, three[0]!]), ['7']), 2, 'the same thing twice is one')
+  assert.equal(newOn(t(three, { old: true }), []), 0, 'what a silent service showed before is not new')
+  const tile = tileOf(t(three), { now: NOW, seen: () => ['https://x.example/1'] })!
+  assert.equal(text(html`${tile.whose.right}`), '<span class="k-chip on">2 new</span>')
+  assert.match(tile.label, /, 2 new$/)
+  assert.equal(text(html`${tileOf(t(three), { now: NOW, seen: () => null })!.whose.right}`), '')
+  // "Needs you" wins over it
+  assert.match(text(html`${tileOf(t(three, { old: true, why: 'ended' }), { now: NOW, seen: () => [] })!.whose.right}`), /Needs you/)
 })
