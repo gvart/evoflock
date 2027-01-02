@@ -90,7 +90,7 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     await expect(page.getByRole('heading', { level: 1, name: 'Marlow is at the door' })).toBeVisible()
     await expect(page.locator('#page')).toContainText('4.5 of 5, from 12')
     await expect(page.locator('#page')).toContainText('CC BY 4.0')
-    await expect(page.locator('#page')).toContainText('It thought with Qwen3.5 4B. The maker chose this example, and nobody has checked it.')
+    await expect(page.locator('#page')).toContainText('It thought with Qwen3.5 4B. The maker chose this example, and nobody has checked it. It was changed on 20 Dec.')
     const list = () => page.evaluate(() => fetch('/api/genomes').then((r) => r.json()).then((d) => d.genomes.length))
     expect(await list(), 'opening it brings nothing in').toBe(0)
     await looks(page, 'agent', width)
