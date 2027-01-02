@@ -62,7 +62,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** what a link shows as a card of a connection's extension (docs/extensions.md); `fresh`: ask the service now */
   | { do: 'connection-card'; link: string; fresh?: boolean }
   /** what the widgets of connected extensions show on Home */
-  | { do: 'connection-tiles' }
+  | { do: 'connection-tiles' } | /** what @ in the chat box offers for these letters: searched in every connected extension that names mentions */ { do: 'connection-mentions'; q: unknown }
   /** what a person chooses once for a connection (an organization, a team), with what its service offers; and their choice */
   | { do: 'connection-choices'; id: string; project?: number } | { do: 'connection-choose'; id: string; name: string; value: string; project?: number }
   /** what the panels of connected extensions show in one project of the home. `repo`: its repository at GitHub as its page names it */
@@ -82,6 +82,8 @@ export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: bool
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
 /** The widget of an extension for one connection, as Home shows it: what it is, and what its read picked. `old`: the service was silent, so this is what it said before. */
+/** One thing that @ offers: what kind it is, its title, and the link that is written into the message and becomes its card. */
+export type MentionView = { extension: string; name: string; kind: string; connection: { id: string; name: string; icon: string }; title: string; link: string }
 export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number; /** when old: why the service gave nothing (extension-reads.ts Why), so that the tile says what to do */ why?: Why }
 /** One thing to choose for a connection. `chosen`: its value, also when the service offers only one and so nobody was asked. `old`: the service is silent, these are the ones it named before. */
 export type ChoiceView = { key: string; name: string; options: { value: string; show: string }[]; chosen: string | null; old: boolean }
@@ -101,7 +103,7 @@ export function wordsOf(e: Extension, card: number): { words?: Record<string, Re
   return Object.keys(words).length ? { words } : {}
 }
 export type CardView = { /** what a value of a field is called on the card, and its colour */ words?: Record<string, Record<string, string | [string, string]>>; /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; choices?: ChoiceView[]; strips?: StripView[]; fit?: FitView; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; mentions?: MentionView[]; /** no connected extension offers anything after @ */ noMentions?: true; choices?: ChoiceView[]; strips?: StripView[]; fit?: FitView; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -381,6 +383,8 @@ export const programsRun = (): boolean => boxes !== null
 /** For tests only: a stand-in service on this computer, without encryption. */
 let looseKeys: { self?: boolean; plain?: boolean; to?: string } = {}
 export const useLooseKeys = (o: { self?: boolean; plain?: boolean; to?: string }): void => { looseKeys = o }
+/** How long @ waits for a service: longer than this and it offers what the others found. */
+const MENTION_MS = 3000
 let untried = false
 /** Programs are off here because the box was never tried in this kind of home. */
 export const programsUntried = (v: boolean): void => { untried = v }
@@ -613,6 +617,21 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           } catch { return null /* never answered, or it needs something chosen first: no tile, rather than a wrong one */ }
         }))
         return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
+      }
+      case 'connection-mentions': {
+        const q = typeof c.q === 'string' ? c.q.trim() : ''
+        if (!q || q.length > 60) throw new Refused(400, 'one to sixty letters to search for')
+        // each search by itself and at once, none waited for longer than a person types: one that is slow or silent offers nothing
+        const all = places().flatMap((x) => extensionsHere().filter((p) => p.mentions?.length && fits(p, x)).flatMap((p) => p.mentions!.map((m) => ({ x, p, m })))).slice(0, 12)
+        const found = await Promise.all(all.map(async ({ x, p, m }): Promise<MentionView[]> => {
+          try {
+            const got = await readerOf(dir, relay).get(x.id, p, m.search, { ...await chosenFor(x, p), q }, { within: MENTION_MS })
+            if (got.old) return []
+            return got.items.filter((i) => typeof i.link === 'string' && /^https:\/\//.test(i.link) && i.link.length <= 2000 && (typeof i.title === 'string' || typeof i.title === 'number') && String(i.title).trim()).slice(0, 5)
+              .map((i) => ({ extension: p.id, name: p.name, kind: m.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, title: String(i.title).trim().slice(0, 120), link: i.link as string }))
+          } catch { return [] }
+        }))
+        return yes({ mentions: found.flat().slice(0, 20), ...(all.length ? {} : { noMentions: true as const }) })
       }
       case 'connection-choices': {
         const x = known(), p = extensionsHere().find((e) => fits(e, x)), project = numbered(c.project), vars: Record<string, string> = project && p ? await chosenFor(x, p) : {}, choices: ChoiceView[] = []

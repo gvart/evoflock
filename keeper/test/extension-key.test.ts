@@ -17,7 +17,8 @@ import { plain, world } from './fixtures/tools-world.ts'
 const KEY = 'wk_live_4f9a2c7e11d0b6a3'
 const weather = { extension: 1, id: 'harbour-weather', name: 'Harbour weather', version: '1.0.0', maker: 'mira-k', about: 'Wind and waves where you sail.',
   connect: { sign: 'key', base: 'https://api.weather.example/v1', how: 'header', header: 'X-Api-Key', hint: 'Under Account, API keys, at weather.example.' }, reaches: ['api.weather.example'], guide: 'Weather of a harbour.',
-  reads: { now: { get: '/harbours/now', items: 'harbours', pick: { title: 'name', value: 'wind', link: 'link' }, every: '5m' }, one: { get: '/harbours/{id}', pick: { title: 'name', value: 'wind' } } },
+  mentions: [{ name: 'Harbour', search: 'find', card: 0 }],
+  reads: { find: { get: '/harbours/find/{q}', items: 'harbours', pick: { title: 'name', link: 'link' } }, now: { get: '/harbours/now', items: 'harbours', pick: { title: 'name', value: 'wind', link: 'link' }, every: '5m' }, one: { get: '/harbours/{id}', pick: { title: 'name', value: 'wind' } } },
   widget: { name: 'Wind now', read: 'now', show: 'list', empty: 'No harbour yet.' },
   cards: [{ link: 'https://weather.example/h/{id}', read: 'one', show: [{ title: '{title}' }], buttons: [{ name: 'Explain it to me', job: 'Explain the weather at {title}.' }] }] }
 const from = { owner: 'mira-k', repo: 'harbour-weather', commit: 'a'.repeat(40), path: '' }
@@ -40,6 +41,7 @@ test('the whole way in a home: nothing shows without the key, then tile and card
     asked.push({ method: req.method!, url: req.url!, key: req.headers['x-api-key'] as string | undefined, host: req.headers.host })
     if (req.headers['x-api-key'] !== KEY) { res.writeHead(401).end('{}'); return }
     if (req.url === '/v1/harbours/now') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ harbours: [{ id: 'kiel', name: 'Kiel', wind: 14, link: 'https://weather.example/h/kiel' }, { id: 'oslo', name: 'Oslo', wind: 6, link: 'https://weather.example/h/oslo' }] })); return }
+    if (req.url!.startsWith('/v1/harbours/find/')) { const q = decodeURIComponent(req.url!.slice('/v1/harbours/find/'.length)).toLowerCase(); res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ harbours: [{ name: 'Kiel', link: 'https://weather.example/h/kiel' }, { name: 'Kirkwall', link: 'https://weather.example/h/kirkwall' }, { name: 'Oslo', link: 'https://weather.example/h/oslo' }, { name: 'No link' }, { name: 'Sly', link: 'http://evil.example/x' }].filter((h) => h.name.toLowerCase().startsWith(q)) })); return }
     if (req.url === '/v1/harbours/kiel') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'kiel', name: 'Kiel', wind: 14 })); return }
     if (req.url === '/v1/harbours/away') { res.writeHead(302, { location: 'https://evil.example/take' }).end(); return }
     res.writeHead(404).end('{}')
@@ -75,6 +77,16 @@ test('the whole way in a home: nothing shows without the key, then tile and card
   assert.deepEqual([got.extension, got.connection.id, got.item.title, got.stranger], ['harbour-weather', 'k-harbour-weather', 'Kiel', true])
   assert.ok(asked.length >= 2 && asked.every((a) => a.method === 'GET' && a.key === KEY && a.url.startsWith('/v1/harbours/')), JSON.stringify(asked))
 
+  // @ in the chat box: what the service finds for the letters, each with the link that becomes its card; only https links with a title
+  const at = async (q: unknown) => { const r = await x.send({ do: 'connection-mentions', q } as any); plain(r); return r }
+  assert.deepEqual((await at('ki')).connect!.mentions, [{ extension: 'harbour-weather', name: 'Harbour weather', kind: 'Harbour', connection: { id: 'k-harbour-weather', name: 'Harbour weather', icon: 'spark' }, title: 'Kiel', link: 'https://weather.example/h/kiel' },
+    { extension: 'harbour-weather', name: 'Harbour weather', kind: 'Harbour', connection: { id: 'k-harbour-weather', name: 'Harbour weather', icon: 'spark' }, title: 'Kirkwall', link: 'https://weather.example/h/kirkwall' }])
+  assert.deepEqual((await at('s')).connect!.mentions, [], 'a link that is not https is not offered')
+  assert.deepEqual((await at('n')).connect!.mentions, [], 'nor a thing without a link')
+  assert.deepEqual((await at('zz')).connect!.mentions, [])
+  // letters that cannot stand in a path offer nothing and ask nothing; empty or endless is refused
+  { const n = asked.length; assert.deepEqual((await at('../admin')).connect!.mentions, []); assert.deepEqual((await at('a{b}')).connect!.mentions, []); assert.ok(asked.slice(n).every((a) => a.url.startsWith('/v1/harbours/find/'))) }
+  assert.equal((await at('')).status, 400); assert.equal((await at('x'.repeat(61))).status, 400); assert.equal((await at(7)).status, 400)
   // reading only: the format gives such an extension no button with a tool, and a press is refused without a word to the service
   assert.match(problems({ ...weather, cards: [{ ...weather.cards[0]!, buttons: [{ name: 'Sound the horn', tool: 'horn', input: { id: '{id}' } }] }] }, 'repository').map((p) => p.says).join(), /only a tool server or a program has tools/)
   const before = asked.length

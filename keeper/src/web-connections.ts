@@ -154,6 +154,12 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       res.writeHead(200, { 'content-type': p.type, 'content-length': String(p.data.length), 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" })
       res.end(p.data); return true
     }
+    // GET /api/extension-mentions?q=: what @ in the chat box offers from the connected extensions
+    if (path === '/api/extension-mentions') {
+      if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
+      const r = await ask({ do: 'connection-mentions', q: new URL(req.url ?? '', 'http://x').searchParams.get('q') ?? '' })
+      json(res, r.ok ? 200 : r.status === 400 ? 400 : 200, r.ok ? { mentions: r.connect?.mentions ?? [], ...(r.connect?.noMentions ? { none: true } : {}) } : r.status === 400 ? { ok: false, error: r.error } : { mentions: [] }); return true
+    }
     // GET /api/extension-tiles: what the widgets of connected extensions show on Home
     if (path === '/api/extension-tiles') {
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
