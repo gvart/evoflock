@@ -164,7 +164,11 @@ export class Federation {
 
   /** A host was removed: tell it, if it listens, and forget what it said. */
   async forget(hostId: string): Promise<void> {
-    try { await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000) } catch (err) { console.error(`web: ${hostId} could not be told that it is out of the house:`, (err as Error).message) /* it is forgotten here either way */ }
+    try {
+      const r = await this.request(hostId, 'POST', '/api/agent/forget', { 'content-type': 'application/json' }, Buffer.from('{}'), 5000)
+      r.stream.resume()
+      if (r.status !== 200) throw new Error(`it answered ${r.status}`)
+    } catch (err) { console.error(`web: ${hostId} could not be told that it is out of the house:`, (err as Error).message) /* it is forgotten here either way */ }
     this.links.forget(hostId)
     this.seen.delete(hostId)
     this.versions.delete(hostId)

@@ -16,6 +16,7 @@ const PLANS = [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']]
 /** What it has, as this page and its first page call it: "Claude, Sonnet", or the name of another model. '' when nobody knows. */
 export function thinksWith(mind, settings) {
   const m = mind?.model
+  if (mind?.lost) return 'None, choose one'
   if (!m || !isClaude(m)) return m?.name ?? ''
   const now = settings?.models?.routine
   return now ? `Claude, ${PLANS.find(([v]) => v === now)?.[1] ?? now}` : 'Claude'
@@ -56,14 +57,14 @@ export default {
     if (!c) return ''
     const who = nameOf(c)
     if (!c.alive) return frame(cx, { title: 'Its model', body: empty('Its life is over', 'There is nothing to set any more.') })
-    const { settings, mind, models, signed } = cx.data, now = mind?.model?.id ?? 'claude'
+    const { settings, mind, models, signed } = cx.data, now = mind?.lost ? null : mind?.model?.id ?? 'claude'
     // the one it has is shown also where the list of all doesn't come, or doesn't have it
     const list = [...(models ?? [])]
-    if (!list.some((m) => m.id === now)) list.unshift({ id: now, name: mind?.model?.name ?? 'Claude', provider: 'local' })
+    if (now && !list.some((m) => m.id === now)) list.unshift({ id: now, name: mind?.model?.name ?? 'Claude', provider: 'local' })
     list.sort((a, b) => Number(b.id === now) - Number(a.id === now))
     const out = now === 'claude' && signed !== null && signed !== 'connected'
     return frame(cx, { title: `What ${who} thinks with`, line: 'Press another one to change it. It counts from the next wake, and all memories stay.', right: html`<a class="btn" href=${cx.href('models', { sub: 'new' })}>Connect a model</a>`, body: html`${out ? html`<p class="mon" role="status">${icon('warn', 18)}<span>${who} is not signed in to Claude yet. It needs that to wake up.</span><a class="btn" href=${cx.href('models', { sub: ['new', 'claude', cx.id] })}>Sign in</a></p>` : ''}
-${mind?.waiting ? html`<p class="sm" role="status">${who} is awake now. The change counts once this wake is over.</p>` : ''}
+${mind?.lost ? html`<p class="mon" role="status">${icon('warn', 18)}<span>${who} can’t think just now. ${mind.model?.name ?? 'Its model'} was taken from it when its computer left this home. Choose what it thinks with.</span></p>` : ''}${mind?.waiting ? html`<p class="sm" role="status">${who} is awake now. The change counts once this wake is over.</p>` : ''}
 <section><div class="mol" role="radiogroup" aria-label=${`What ${who} thinks with`}>${list.map((m) => one(cx, m, now))}</div></section>
 ${now === 'claude' && settings?.models ? which(cx, settings.models) : ''}
 <p class="sm">Keys, prices and limits of all models are under <a href=${cx.href('models')}>Models</a>. How much ${who} may use is in <a href=${cx.href('limits', { c: cx.id })}>its day</a>.</p>` })
