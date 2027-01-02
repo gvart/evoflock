@@ -136,7 +136,9 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       try {
         const l = await lookAt(q.get('from') ?? '', { ask: askGitHub })
         const app = l.extension && looks ? appOf(l.extension, base()) : null
-        json(res, 200, { from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
+        // whether it can stand beside what is here, and what an update reaches more than the one the person said yes to
+        const fit = l.extension ? (await ask({ do: 'connection-extension-fit', from: l.from, file: JSON.stringify(l.extension) })).connect?.fit ?? null : null
+        json(res, 200, { ...(fit?.no ? { no: fit.no } : {}), ...(fit?.update ? { update: fit.update } : {}), from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
       } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be looked at' }) }
       return true
     }

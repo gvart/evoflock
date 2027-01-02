@@ -347,8 +347,18 @@ What holds for one from a repository:
   own pages (`frame`) stay off, and the sheet says so.
 - Removing it erases what was remembered for it. Up to 30 can be kept.
 
-Not built yet: asking again when a newer version reaches further (adding the same one again replaces it after a new
-sheet), a list of extensions to find, and signing in to a service that only the file names.
+- A newer version comes only when the person looks at the repository again. The sheet is then an update's: it says
+  which version is here, and under "New with this version" what the new one reaches or may do that the old one did not
+  (another host, more that it reads or changes, a program, more of this home, another change of the app).
+- An id and a name belong to one extension. One from another repository with an id that is here already is refused,
+  with where the first is from; so is one that calls itself like an extension that is here or that comes with the app.
+- After an update of Evoflock an extension's file may no longer be readable, and a file written for a later format
+  says "written for a newer Evoflock". Such an extension stays in the list with a dashed border and why, shows
+  nothing, and can be updated or removed there.
+- When its repository is gone or private, what was taken in stays as it is: the file is kept in the home.
+
+Not built yet: the home looking for newer versions by itself, a list of extensions to find, and signing in to a
+service that only the file names.
 To try yours before it is public: there is no way yet but a public repository.
 
 The closed box is on in every home. `EXTENSION_PROGRAMS=off` in the helper's settings (`/etc/keeper.env`, or the
