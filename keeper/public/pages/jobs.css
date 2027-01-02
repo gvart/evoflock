@@ -1,5 +1,5 @@
 /* Work, one job, one project and the automatic jobs. Every rule is under .jbp, as the styles of a page stay when another one opens. */
-.jbp { --paper: #FAF6EC; --ink: #1C1814; --ink2: #584E40; --rule: #E2DAC8; --ruled: #968A74; --leaf: #18603C; gap: var(--sp-4); padding-top: var(--sp-5); padding-bottom: 110px }
+.jbp { gap: var(--sp-4); padding-top: var(--sp-5); padding-bottom: 110px }
 .jbp .hdx { display: flex; align-items: flex-end; gap: var(--sp-3) var(--sp-5) } .jbp .hdx > div:first-child { flex: 1; min-width: 0 }
 .jbp .hdx h1 { font-size: var(--fs-6); font-weight: var(--fw-4); line-height: 1.15; overflow-wrap: anywhere } .jbp .ss { margin-top: var(--sp-1); font-size: var(--fs-2); line-height: 1.4; color: var(--t2) }
 .jbp .hdx .tx { gap: var(--sp-1); margin-left: -4px }
@@ -31,23 +31,23 @@
 .jbp .nwd { width: 10px; height: 10px; border-radius: 50%; background: var(--acc) }
 .j1 { max-width: 920px }
 
-/* a result, on paper: the same in dark and in light */
+/* a job and what came of it: a card like the one in Talk, with all of it */
 .jbp .jpp { min-width: 0 }
-.jbp .ppr { position: relative; margin-top: var(--sp-7); padding: var(--sp-6) var(--sp-6) var(--sp-5); border-radius: var(--r-3); background: var(--paper); color: var(--ink); box-shadow: var(--lift-shadow)} .jbp .pk { position: absolute; right: 38px; top: -55px }
-.jbp .ppr h2 { padding-right: 90px; font-size: var(--fs-5); font-weight: var(--fw-3); letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere }
-.jbp .by { margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-2); color: var(--ink2); overflow-wrap: anywhere; max-height: 132px; overflow: auto }
+.jbp .ppr { position: relative; padding: var(--sp-4) 18px 18px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) } .jbp .ppr > .k-who { margin-bottom: 14px }
+.jbp .ppr h2 { font-size: var(--fs-5); font-weight: var(--fw-3); letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere }
+.jbp .by { margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-2); color: var(--t3); overflow-wrap: anywhere; max-height: 132px; overflow: auto }
 .jbp .old { opacity: .55 }
 .jbp .jtx { max-height: 340px; overflow: auto; margin-bottom: var(--sp-3); padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; white-space: pre-line; overflow-wrap: anywhere; font: 400 var(--fs-3)/1.5 var(--f-voice) }
-.jbp .jit { margin-bottom: var(--sp-2) } .jbp .jit > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; padding: var(--sp-3) 0; border-top: 1px solid var(--rule) } .jbp .jit b { font-size: var(--fs-3) } .jbp .jit small { display: block; font-size: var(--fs-2); color: var(--ink2) }
+.jbp .jit { margin-bottom: var(--sp-2) } .jbp .jit > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; padding: var(--sp-3) 0; border-top: 1px solid var(--line) } .jbp .jit b { font-size: var(--fs-3) } .jbp .jit small { display: block; font-size: var(--fs-2); color: var(--t3) }
 .jbp .jfl { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 } .jbp .jfl > li { min-width: 0; max-width: 100% } .jbp .jfl a, .jbp .jfl .fop { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--ctl); padding: 0 var(--sp-4) 0 var(--sp-3); border: 1px solid currentColor; border-radius: var(--r-2); color: inherit; font-size: var(--fs-2); font-weight: var(--fw-2) } .jbp .jfl a:hover, .jbp .jfl .fop:hover { text-decoration: underline; text-underline-offset: 3px } .jbp .jfl .fop { max-width: 100%; background: none; font-family: inherit; line-height: inherit; text-align: left; cursor: pointer } .jbp .jfl .fop .el { min-width: 0 } .jbp .jfl small { font-size: var(--fs-1); font-weight: var(--fw-1); white-space: nowrap } .jbp .jfl svg { flex: none }
-.jbp .jac, .jbp .jrep { gap: var(--sp-2); margin-top: var(--sp-4) } .jbp .jrep { padding-top: var(--sp-4); border-top: 1px solid var(--rule) } .jbp .jrep > .lab { width: 100%; color: var(--ink2) }
-.jbp .ppr .btn { min-height: var(--ctl-l); background: var(--rule); color: var(--ink); white-space: normal; text-align: left } .jbp .ppr .btn:hover { background: var(--ruled) } .jbp .ppr .grn { background: var(--ink); color: var(--paper) } .jbp .ppr .grn:hover { background: var(--ink2) } .jbp .ppr .jcl { background: none }
-.jbp .ppr .fd { height: var(--ctl-l); border-color: var(--ruled); background: #FFFFFF; color: var(--ink) } .jbp .ppr .csc { border-color: var(--ink2) } .jbp .ppr input[type=time] { color-scheme: light }
-.jbp .ppr :focus-visible { outline-color: var(--leaf) } .jbp .ppr .gdc { background: var(--rule); color: var(--ink) } .jbp .ppr .jch { padding: 0 0 var(--sp-2) }
-.jbp .jfx { margin-top: var(--sp-4) } .jbp .jfx label:not(.jcl) { display: block; margin-bottom: var(--sp-1); font-weight: var(--fw-3) } .jbp .jfx .fd { flex: 1; min-width: min(130px, 100%); font-size: var(--fs-b) } .jbp .jfx .fd::placeholder { color: var(--ink2); opacity: 1 }
-.jbp .jok { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-3); font-weight: var(--fw-3); color: var(--leaf); overflow-wrap: anywhere } .jbp .jok > span { min-width: 0 } .jbp .jok button { min-height: var(--ctl); padding: 0; border: 0; background: none; color: var(--ink); font: var(--fw-2) var(--fs-2) var(--f-text); text-decoration: underline; cursor: pointer }
-.jbp .jwr { display: flex; gap: var(--sp-2); margin: var(--sp-3) 0; font-weight: var(--fw-2); color: #8A3B00; overflow-wrap: anywhere } .jbp .jwr svg { flex: none; margin-top: 2px }
-.jbp .jpg { margin-top: var(--sp-2) } .jbp .jpg .tr { height: 10px; margin-bottom: var(--sp-2); background: var(--rule) } .jbp .jpg .tr > span { background: #3C82A0 } .jbp .jpg p { font-weight: var(--fw-2) }
+.jbp .jac, .jbp .jrep { gap: var(--sp-2); margin-top: var(--sp-4) } .jbp .jrep { padding-top: var(--sp-4); border-top: 1px solid var(--line) } .jbp .jrep > .lab { width: 100%; color: var(--t3) }
+.jbp .ppr .btn { min-height: var(--ctl-l); white-space: normal; text-align: left } .jbp .ppr .jcl { background: none }
+.jbp .ppr .grn { background: var(--key); color: var(--key-t) } .jbp .ppr .fd { height: var(--ctl-l) }
+.jbp .ppr .jch { padding: 0 0 var(--sp-2) }
+.jbp .jfx { margin-top: var(--sp-4) } .jbp .jfx label:not(.jcl) { display: block; margin-bottom: var(--sp-1); font-weight: var(--fw-3) } .jbp .jfx .fd { flex: 1; min-width: min(130px, 100%); font-size: var(--fs-b) } .jbp .jfx .fd::placeholder { color: var(--t3); opacity: 1 }
+.jbp .jok { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-3); font-weight: var(--fw-3); color: var(--ok); overflow-wrap: anywhere } .jbp .jok > span { min-width: 0 } .jbp .jok button { min-height: var(--ctl); padding: 0; border: 0; background: none; color: var(--t1); font: var(--fw-2) var(--fs-2) var(--f-text); text-decoration: underline; cursor: pointer }
+.jbp .jwr { display: flex; gap: var(--sp-2); margin: var(--sp-3) 0; font-weight: var(--fw-2); color: var(--warn); overflow-wrap: anywhere } .jbp .jwr svg { flex: none; margin-top: 2px }
+.jbp .jpg { display: grid; gap: var(--sp-2); margin-top: 14px } .jbp .jpg .tr { height: 10px; background: var(--raised) } .jbp .jpg .tr > span { background: var(--acc) } .jbp .jpg p { font-weight: var(--fw-2) }
 .jbp .jun { gap: var(--sp-1) var(--sp-5); padding: var(--sp-2) var(--sp-1) }
 .jbp .jco { margin-top: -4px; padding: 0 var(--sp-1) var(--sp-3); font-size: var(--fs-2) }
 .jbp .jhw { padding: var(--sp-1) var(--sp-1) var(--sp-4) } .jbp .jhw ol, .jbp .jhw ul { display: grid; gap: var(--sp-2) } .jbp .jhw ol { counter-reset: h } .jbp .jhw ol > li { display: flex; gap: var(--sp-3); counter-increment: h } .jbp .jhw ol > li::before { content: counter(h); font-weight: var(--fw-3); color: var(--t3) } .jbp .jhw h3 { margin: var(--sp-4) 0 var(--sp-2) } .jbp .jhw .sm { margin-top: var(--sp-1) } .jbp .jhw a.sm { display: inline-flex; align-items: center; min-height: var(--ctl); text-decoration: underline; text-underline-offset: 3px }
@@ -57,7 +57,7 @@
 .m .jbp { gap: var(--sp-4); padding-top: var(--sp-5); padding-bottom: var(--sp-6) }
 .m .jbp .hdx { flex-direction: column; align-items: stretch } .m .jbp .hdx h1 { font-size: var(--fs-5) } .m .jbp .hdx > .btn { align-self: start }
 .m .jbp .jbw textarea { height: 84px; min-height: 84px; padding: var(--sp-4) var(--sp-4) var(--sp-1); font-size: var(--fs-3) } .m .jbp .jbb { padding: var(--sp-1) var(--sp-3) var(--sp-2) } .m .jbp .jbb .who { flex-wrap: nowrap; overflow: auto; scrollbar-width: none; width: calc(100% + 24px); margin: 0 -12px; padding: var(--sp-1) var(--sp-3) } .m .jbp .who > * { flex: none } .m .jbp .jbb > .cs { flex: 1 } .m .jbp .jgv { width: 100% } .m .jbp .jhn { margin-left: var(--sp-1) }
-.m .jbp .ppr { margin-top: var(--sp-7); padding: var(--sp-5) var(--sp-4) var(--sp-4) } .m .jbp .big { width: 100% }
+.m .jbp .ppr { padding: var(--sp-4) } .m .jbp .big { width: 100% }
 @media (prefers-reduced-motion: reduce) { .jbp * { transition: none !important } }
 .jbp .jvo > summary { min-height: var(--ctl); padding: var(--sp-2) 0; color: inherit; font-weight: var(--fw-2); cursor: pointer } .jbp .jvo > summary::after { content: " (open)"; font-weight: var(--fw-1); opacity: .75 } .jbp .jvo[open] > summary::after { content: " (close)" }
 .jbp .by a { display: inline-flex; align-items: center; min-height: var(--ctl); color: inherit; text-decoration: underline; text-underline-offset: 3px }
