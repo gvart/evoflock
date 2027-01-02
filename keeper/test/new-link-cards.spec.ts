@@ -137,6 +137,7 @@ test('after @ the chat box offers the things connected extensions find; taking o
   await page.keyboard.type('lock')
   const list = page.getByRole('group', { name: 'Things to name' })
   await expect(list.getByRole('button')).toHaveCount(2)
+  // only the word after @ went to the home, nothing else of the message
   expect(asked).toEqual(['clock'])
   await expect(list.getByRole('button').first()).toContainText('Pull request'); await expect(list.getByRole('button').first()).toContainText('fix: the clock shows summer time'); await expect(list.getByRole('button').first()).toContainText('GitHub')
   if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/mentions-things.png`, clip: { x: 240, y: 560, width: 1200, height: 340 } })
@@ -145,9 +146,10 @@ test('after @ the chat box offers the things connected extensions find; taking o
   await expect(box).toHaveValue('Look at https://github.com/gvart/tide-clock/issues/12 ')
   await expect(list).toHaveCount(0)
   // Escape closes it without taking anything, and nothing found offers nothing
-  await box.fill(''); await page.keyboard.type('@summer')
+  await box.fill(''); await page.keyboard.type('My password is hunter2 and the plan is secret, see @summer')
   await expect(list.getByRole('button')).toHaveCount(1)
-  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); await expect(box).toHaveValue('@summer')
+  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); await expect(box).toHaveValue('My password is hunter2 and the plan is secret, see @summer')
+  expect(asked.at(-1)).toBe('summer'); expect(asked.join(' ')).not.toMatch(/hunter2|secret|password/)
   await box.fill(''); await page.keyboard.type('@nothing-like-it'); await page.waitForTimeout(500); await expect(list).toHaveCount(0)
   // somebody of the room with that name comes first, as before, and the home is not asked for things
   const n = asked.length

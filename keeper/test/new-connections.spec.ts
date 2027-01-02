@@ -686,7 +686,7 @@ test('a newer version that the home found is said in the list and leads to the u
 test('an extension for a service with only a key: the sheet says the key is only used to read, and on its row the key is typed, changed and taken away', async ({ page }) => {
   const wrong = await enter(page, '#/connections')
   const from = { owner: 'jo', repo: 'evoflock-greenhouse', commit: 'abc1234'.padEnd(40, '0'), path: '' }
-  await page.route('**/api/extension-look**', (route) => route.fulfill({ json: { from, about: { id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null }, adds: ['a tile on Home'], problems: [],
+  await page.route('**/api/extension-look**', (route) => route.fulfill({ json: { from, about: { id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null }, adds: ['a tile on Home', 'things to name after @ in chats'], mentions: ['Plant'], problems: [],
     reach: { hosts: ['api.greenhouse.example'], sign: 'key', at: 'https://api.greenhouse.example/v1', program: null, alone: ['/plants'], reads: null, changes: [], holds: false, guide: 'Plants.', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } }))
   // the home's list of what was taken in, with the state of the key as the page changes it
   const key = { at: 'api.greenhouse.example', set: false, end: null as string | null, hint: 'under Account, API keys' }, sent: unknown[] = []
@@ -701,6 +701,10 @@ test('an extension for a service with only a key: the sheet says the key is only
   await expect(sheet).toContainText('After you add it, it asks for your key. The key is sent only there and only to read: nothing of this extension can change anything with it.')
   await expect(sheet).not.toContainText('a tool server you connect')
   await expect(sheet).not.toContainText('can’t take a key')
+  // what leaves the home because of it is said before the yes
+  await expect(sheet).toContainText('It is sent')
+  await expect(sheet).toContainText('the word you type after @ in a chat, to search for it there')
+  await expect(sheet).toContainText('Only that word, from two letters on. Nothing else of your message')
   if (process.env.PICS) await sheet.screenshot({ path: `${process.env.PICS}/sheet-key-service.png` })
   for (const w of [1100, 390]) { await page.setViewportSize({ width: w, height: 844 }); const r = (await sheet.boundingBox())!; expect(r.x, `${w}`).toBeGreaterThanOrEqual(0); expect(r.x + r.width, `${w}`).toBeLessThanOrEqual(w) }
   await sheet.getByRole('button', { name: 'Not now' }).click()
