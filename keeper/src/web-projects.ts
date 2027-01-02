@@ -98,7 +98,7 @@ export function projectRoutes(c: ProjectContext) {
       if (step?.[2]) return method === 'POST' ? ['step-done', (b) => all.stepDone(id, Number(step[1]), b)] : null
       if (step) return method === 'PATCH' ? ['step-change', (b) => all.stepChange(id, Number(step[1]), b)] : method === 'DELETE' ? ['step-drop', () => all.stepDrop(id, Number(step[1]))] : null
       const word = method === 'POST' && pid ? rest : ''
-      return word === '/start' ? ['start', (b) => all.start(id, b)] : word === '/pause' ? ['pause', () => { all.pause(id); return all.get(id) }] : word === '/go' ? ['go', () => all.go(id)] : word === '/end' ? ['end', () => all.end(id)] : word === '/seen' ? ['seen', () => all.see(id)] : word === '/looked' ? ['seen', () => all.sawAll(id)] : null
+      return word === '/start' ? ['start', (b) => all.start(id, b)] : word === '/pause' ? ['pause', () => { all.pause(id); return all.get(id) }] : word === '/go' ? ['go', () => all.go(id)] : word === '/end' ? ['end', () => all.end(id)] : word === '/seen' ? ['seen', () => all.see(id)] : word === '/looked' ? ['seen', () => all.sawAll(id)] : word === '/yes-all' ? ['answer', (b) => all.yesAll(id, b)] : null
     }
     const d = does()
     if (!d) throw new No('not found', 404)

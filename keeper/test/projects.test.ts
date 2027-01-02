@@ -1443,3 +1443,30 @@ test('a page that was left open does not say yes to another plan or result than 
   no(() => all.stepAnswer(id, s.id, { text: 'In G' }, String(first.at)), /asks something else/)
   all.stepAnswer(id, s.id, { text: 'No' })
 })
+
+test('results that somebody else checked get one yes together, and a project can let them be done without one; what nobody else checked keeps its own', () => {
+  const { all, act } = world()
+  const p = all.start(all.create({ ...SHOP, show: 'each', roles: { 2: 'builder', 3: 'checker' }, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [] }, { title: 'Page', who: 3, after: [] }, { title: 'Prices', who: 2, after: [] }] }).id)
+  const id = (n: number) => step(all, p.id, n).id, state = (n: number) => step(all, p.id, n).state
+  const results = () => all.waiting().filter((w) => w.kind === 'result').map((w) => [w.step!.n, w.checked ?? null])
+  for (const n of [1, 2]) { act(2, 'take', { step: n }); act(2, 'hand_in', { step: n, text: 'Built.' }); act(3, 'take', { step: n }); act(3, 'pass', { step: n, text: 'Tried.' }) }
+  act(3, 'take', { step: 3 }); act(3, 'hand_in', { step: 3, text: 'Page.' })
+  // the checker's own work went on without a check: it is among the results, and not among those that were checked
+  assert.deepEqual(results(), [[1, 'Pip'], [2, 'Pip'], [3, null]])
+  assert.equal(all.get(p.id).checkedOk, false, 'off until its person says so')
+  assert.throws(() => all.yesAll(p.id, { steps: [] }), /say which results/)
+  assert.throws(() => all.yesAll(p.id, { steps: [id(3)] }), /none of them waits for a yes any more/, 'what nobody else checked is not answered with the others')
+  // one yes covers what the page listed and leaves the rest where it is
+  assert.equal(all.yesAll(p.id, { steps: [id(1), id(2), id(3), 9999] }).said, 2)
+  assert.deepEqual([state(1), state(2), state(3)], ['done', 'done', 'shown'])
+  assert.deepEqual(all.log(p.id).filter((l) => l.what === 'yes').map((l) => l.step).sort(), [1, 2])
+  assert.throws(() => all.yesAll(p.id, { steps: [id(1)] }), /none of them waits/)
+  // switched on, the next one that passes a check is done; the checker's own still waits
+  assert.equal(all.change(p.id, { checkedOk: true }).checkedOk, true)
+  assert.throws(() => all.change(p.id, { checkedOk: 'yes' }), /true or false/)
+  act(2, 'take', { step: 4 }); act(2, 'hand_in', { step: 4, text: 'Built.' }); act(3, 'take', { step: 4 })
+  assert.match(String((act(3, 'pass', { step: 4, text: 'Tried.' }) as { say: string }).say), /It passed, and is done/)
+  assert.deepEqual([state(4), state(3)], ['done', 'shown'])
+  assert.deepEqual(all.log(p.id).filter((l) => l.what === 'checked is done').length, 1)
+  assert.equal(all.change(p.id, { checkedOk: false }).checkedOk, false)
+})
