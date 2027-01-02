@@ -66,7 +66,7 @@ function state() {
   const cs = creaturesOf(look), s = settings.now
   const h = heads(cs, chat.open ? chat.id : null)
   return {
-    status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks()), heads: h.shown.map((c) => c.id), more: h.more, chat,
+    status: look.status, heading: heading(look), paused: allPaused(cs), creatures: cs, waiting: waiting(cs, s.away, asks(), signedOut()), heads: h.shown.map((c) => c.id), more: h.more, chat,
     ...choices(), origin: s.origin, speech: speech.state,
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
@@ -75,6 +75,7 @@ function state() {
   }
 }
 const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
+const signedOut = () => (house.look.status === 'ok' ? house.look.signedOut ?? [] : [])
 const isOwn = (w: BrowserWindow) => w.webContents.getURL().startsWith(UI)
 let lastTray = '', lastChoices = ''
 function changed(): void {
@@ -417,10 +418,11 @@ function drawTray(s: State): void {
 const pauseOrGo = () => (house.paused ? house.resumeAll() : house.pauseAll())
 /** Shows what waits, and puts it away where that is allowed. */
 function look(key: string): void {
-  const w = waiting(creaturesOf(house.look), settings.now.away, asks()).find((x) => x.key === key)
+  const w = waiting(creaturesOf(house.look), settings.now.away, asks(), signedOut()).find((x) => x.key === key)
   if (!w) return
   if (w.canPutAway) settings.set({ away: [...settings.now.away, w.key] })
-  showMain(placeOf(w.id))
+  // an ended sign-in is mended on the page of its connection
+  showMain(w.key.startsWith('sign ') ? `#/connections/${w.key.slice(5)}` : placeOf(w.id))
   changed()
 }
 

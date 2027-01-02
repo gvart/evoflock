@@ -24,11 +24,13 @@ export type Creature = {
   drew: number | string | null
 }
 /** Something that waits for the person's yes or words. creature: null when it is of none that lives. */
+/** A connection whose sign-in has ended: only the person can sign in again. */
+export type SignedOut = { id: string; name: string }
 export type Asked = { id: string; creature: string | null; name: string | null; text: string }
 /** A job that came back and was not looked at. */
 export type Done = { job: number; run: number; creature: string; name: string; text: string }
 export type Message = { id: number; mine: boolean; text: string; at: number; readAt: number | null; time: string }
-export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[]; /** null: could not be read, or an older observatory that has no such list */ asks: Asked[] | null; done: Done[] | null }
+export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[]; /** null: could not be read, or an older observatory that has no such list */ asks: Asked[] | null; done: Done[] | null; /** null or missing: could not be read, or an older home that does not say it */ signedOut?: SignedOut[] | null }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 export class LoginNeeded extends Error {}
@@ -74,6 +76,10 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
   }
 }
 
+/** The connections whose sign-in has ended, from /api/connections. */
+export function signedOutFrom(connections: Row): SignedOut[] {
+  return list(connections.connections).flatMap((c) => { const id = str(c.id); return c.silent === 'ended' && id && /^[a-z0-9]{1,40}$/.test(id) ? [{ id, name: str(c.name) ?? 'An extension' }] : [] })
+}
 /** What waits, from /api/needs. */
 export function asksFrom(needs: Row): Asked[] {
   const asked = (w: Row, creature: string | null, name: string | null): Asked[] => { const id = str(w.id); return id ? [{ id, creature, name, text: str(w.text) ?? 'Something waits for your answer.' }] : [] }
@@ -160,8 +166,8 @@ export class Observatory {
           return creatureFrom(row, now, num(obj(unread)[String(row.id)]) ?? 0)
         })))
       }
-      const [needs, jobs] = await Promise.all(['/api/needs', '/api/jobs'].map((p) => this.get(p).catch(ifLogin(null))))
-      return { status: 'ok', creatures, asks: needs ? asksFrom(needs) : null, done: jobs ? doneFrom(jobs) : null }
+      const [needs, jobs, connections] = await Promise.all(['/api/needs', '/api/jobs', '/api/connections'].map((p) => this.get(p).catch(ifLogin(null))))
+      return { status: 'ok', creatures, asks: needs ? asksFrom(needs) : null, done: jobs ? doneFrom(jobs) : null, signedOut: connections ? signedOutFrom(connections) : null }
     } catch (err) { return { status: err instanceof LoginNeeded ? 'login' : 'offline' } }
   }
 
