@@ -58,15 +58,28 @@ async function call(method, path, body, signal, early) {
   if (changes) forget()
   try { return await send(method, path, body, signal, at, early) } finally { if (changes) forget() }
 }
+// A change that got no answer may have been made. Each carries a mark of its own, and the same one pressed again carries the
+// same mark: the home then gives the answer that got lost, and does not do it twice (keeper/src/once.ts).
+const unsure = new Map() // what was sent -> {mark, at}
+const newMark = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('-')
 async function send(method, path, body, signal, at, early) {
+  const text_ = body === undefined ? undefined : JSON.stringify(body), what = method === 'GET' ? null : `${method} ${path} ${text_ ?? ''}`
+  const before = what === null ? undefined : unsure.get(what), mark = before && at - before.at < HOUR ? before.mark : what === null ? null : newMark()
+  if (what !== null) unsure.delete(what)
+  const noAnswer = () => { if (what === null) return; unsure.set(what, { mark, at }); for (const k of unsure.keys()) { if (unsure.size <= 50) break; unsure.delete(k) } }
   let res
-  try { res = await fetch(`/api${path}`, { method, signal, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }) } catch (err) {
+  try { res = await fetch(`/api${path}`, { method, signal, headers: { ...(mark === null ? {} : { 'x-evoflock-once': mark }), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: text_ }) }) } catch (err) {
+    noAnswer()
     if (err.name === 'AbortError') throw err
     throw new Failed('Evoflock can’t be reached.', 0)
   }
   if (res.status === 401) { if (!early) { forget(); lost() } throw new Failed('Please sign in again.', 401) }
   let data = null, text = ''
-  try { text = await res.text(); data = JSON.parse(text) } catch (err) { if (err.name === 'AbortError') throw err /* else: not every answer has a body */ }
+  try { text = await res.text(); data = JSON.parse(text) } catch (err) { if (err.name === 'AbortError') { noAnswer(); throw err } /* else: not every answer has a body */ }
+  // not the home's own words: whatever stands before it gave up waiting
+  if (data === null && [502, 503, 504].includes(res.status)) noAnswer()
+  // a page of something that stands between: a sign-in of the network, a proxy. It is no answer, and nothing was done
+  if (res.ok && data === null && text.trim()) { noAnswer(); throw new Failed('Evoflock can’t be reached: something else answers at its address.', 0) }
   if (!res.ok || data?.ok === false) throw new Failed(data?.error ?? `It didn’t work (${res.status}).`, res.status, data)
   if (method === 'GET' && data !== null) keep(path, text, at)
   return data

@@ -7,10 +7,11 @@ import { when } from '../lib/time.js'
 import { rich } from '../lib/rich.js'
 import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { asSeen } from '../lib/work-card.js'
 import { able, change, chips, clip, copy, dayOptions, face, files, keep, nameIn, remove, short, soon, timeField } from './jobs-parts.js'
 
 // ---- one job, on paper
-const does = (cx, j, word, o = {}) => change(cx, (b) => post(`/jobs/${j.id}/${word}`, b), o)
+const does = (cx, j, word, o = {}) => change(cx, (b) => post(`/jobs/${j.id}/${word}${asSeen(j)}`, b), o)
 const others = (j) => [...(able().length > 2 ? [{ value: 'fit', label: 'Whoever fits best' }] : []), ...able().map((c) => ({ value: c.id, label: nameOf(c) }))]
 const whoPick = (cx, j) => (able().length > 1 || !able().some((c) => c.id === j.who.id) ? pick({ value: able().some((c) => c.id === j.who.id) ? j.who.id : null, label: 'Who does it', options: others(j), onchange: (v) => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { who: v === 'fit' ? v : Number(v) }, words: ({ job }) => `${nameIn(job.who)} has it now.` }) }) : '')
 const plainText = (o) => [o.title, o.about, o.text, o.items.map((i) => `- ${[i.title, i.about, i.note].filter(Boolean).join(', ')}`).join('\n')].filter(Boolean).join('\n\n')

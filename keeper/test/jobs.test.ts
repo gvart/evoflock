@@ -588,3 +588,22 @@ test('finished jobs that are too old for the list are brought page by page, and 
   jobs.remove(over[0]!.id)
   assert.equal(jobs.olderThanList(), 6, 'one moves up into the list')
 })
+
+test('a page that was left open does not answer what it never showed', () => {
+  const { jobs, act, now } = world()
+  const j = jobs.give({ text: 'Water the plants', who: 1 }), seen = () => { const r = jobs.get(j.id).run!; return `${r.id}-${r.since}` }
+  act(1, 'take'); now.t += MIN; act(1, 'ask', { text: 'All of them?' })
+  const first = seen()
+  jobs.answer(j.id, { text: 'Yes' }, first); now.t += MIN
+  act(1, 'ask', { text: 'May I use the good water?' })
+  no(() => jobs.answer(j.id, { text: 'Yes' }, first), /changed since you looked/, 409)
+  jobs.answer(j.id, { text: 'No' }, seen()); now.t += MIN
+  act(1, 'hand_in', { text: 'Done' })
+  const result = seen()
+  jobs.again(j.id, { text: 'The fern too' }, result); now.t += MIN
+  act(1, 'hand_in', { text: 'The fern died' })
+  no(() => jobs.good(j.id, result), /changed since you looked/, 409)
+  no(() => jobs.again(j.id, { text: 'Once more' }, result), /changed since you looked/, 409)
+  // an older page says nothing of it, and is taken as before
+  assert.equal(jobs.good(j.id, null).state, 'good')
+})

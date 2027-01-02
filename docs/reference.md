@@ -938,6 +938,11 @@ follow; `by` names the agent that needs to know it. It waits as one need, `from:
 and `word`. "Send answers" sends one message of yours in that room that answers `word`, with a line for each question and
 your files; what you left empty says "You decide.", and the agent goes on by its own suggestion.
 
+**A press counts once, and for what you saw.** When you press a button and no answer comes (the line broke, the home was busy), press it again: what was done already is not done a second time, be it a job, a
+project or a new agent. Each change carries a mark in `x-evoflock-once`; the home keeps its answer for an hour, or until it restarts, and gives it to whoever asks again with that mark. A page that was left open does
+not say yes to something newer: jobs and projects are answered with `?seen=`, and with 409 when they have changed since; the page then shows how it is now. When the home restarts while something you said yes to is under way, whoever asked is
+told how it ended at the next start.
+
 **What waits for an answer** is in `waits` of the reason `asks`, the newest first. Each has an `id`, a sentence (`text`), and
 `answer`: how it is answered, at `POST /api/needs/<id>`.
 
@@ -1824,7 +1829,7 @@ In a browser these pages show the same, and lead to the site for everything that
 |---|---|
 | `GET /api/asks` | what waits, first, and what was answered in the last 7 days: who asks, what for, why, where it goes and what is sent. `shown` has the lines of a mail, an event or a tool's inputs. `away` means the relay did not answer, so calls may wait that are not in the list |
 | `GET /api/asks/<id>/body` | all of what would be sent, as a file |
-| `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no |
+| `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no. For a plan or a result `?seen=<plan or at>` says which one you looked at |
 
 A question waits for 7 days. The creature goes on meanwhile. It is told your answer at once, also in the middle of a wake, and a yes wakes it, so that it can go on.
 
@@ -2035,7 +2040,7 @@ You say what should be done, one creature does it, and you get the result back: 
 | `POST /api/jobs` `{text, who, files, when, repeat, zone}` | give a job. `who` is a creature's number or `"fit"`, or a list of up to 50 numbers: then each gets the same job as one of its own, or none does, and the answer has `jobs`. `files` are ids from `POST /api/chat/files`. `when` is `"now"`, `"tonight"` (20:00) or a time in milliseconds; or instead `repeat`: `{days: ["mon", "sat"], time: "07:30", zone}`. `zone` is a time zone such as `Europe/Berlin`; without it that of the observatory's machine counts |
 | `GET /api/jobs/<id>`, `GET /api/jobs/<id>/how` | the job with each time it was done and all that was said; how it was done, in plain steps (`?run=<id>` for an earlier time) |
 | `PATCH /api/jobs/<id>` | other words, files, days or time, or somebody else (`who`) |
-| `POST /api/jobs/<id>/answer` `{text, files}` | answer its question |
+| `POST /api/jobs/<id>/answer` `{text, files}` | answer its question. `?seen=<run>-<since>`, from `run` of the job, says what you looked at; `again`, `good`, `take-back` and `undo` take it too |
 | `POST …/again` `{text, files}` | something should be different: it does it again |
 | `POST …/good`, `…/take-back`, `…/undo`, `…/seen` | you are happy with it; it need not be done; what you did last was not meant; you have looked at it |
 | `POST …/pause`, `…/stop`, `…/go` | for one that repeats. What it is at now it finishes. A time that comes while the last one is not over is left out, and `left` counts these; after one that it could not do, the next begins as usual. Times missed while the home was off are made up for once |

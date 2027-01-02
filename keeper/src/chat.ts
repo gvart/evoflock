@@ -418,6 +418,10 @@ export class Chat {
     const l = this.me(creature)
     if (l) this.tx(() => this.tell([l], 'answer', this.roomWith(creature), null, { text, wakes }))
   }
+  /** A yes whose end its agent is still to be told, by the id of the question. */
+  /** True: it was not noted, or was, before this. */
+  owesAnswer(id: string, yes: boolean): boolean { return (yes ? this.run('INSERT OR IGNORE INTO meta VALUES (?, ?)', `yes:${id}`, String(this.now())) : this.run('DELETE FROM meta WHERE key = ?', `yes:${id}`)).changes === 1 }
+  owedAnswers(): string[] { return this.all("SELECT key FROM meta WHERE key LIKE 'yes:%' ORDER BY value").map((r) => (r.key as string).slice(4)) }
   /** Those who live now and whom it has met. */
   knownBy(id: number): number[] { return this.known().flatMap((k) => (k.a === id ? [k.b] : k.b === id ? [k.a] : [])) }
   /** Files as they were sent, by whoever may give them: a creature only its own. */

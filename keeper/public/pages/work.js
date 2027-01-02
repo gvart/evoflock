@@ -3,10 +3,10 @@
 import { get, of } from '../lib/api.js'
 import { menuFor } from '../lib/menu.js'
 import { usd } from '../lib/jar.js'
-import { roomOf } from '../lib/chat.js'
+import { chat, roomOf } from '../lib/chat.js'
 import { has } from '../lib/features.js'
 import { byId, house, nameOf, refresh, takeProjects } from '../lib/house.js'
-import { halted, MANY } from '../lib/waiting.js'
+import { allWaiting, halted, MANY } from '../lib/waiting.js'
 import { face as faceOf, titleOf } from '../lib/need-list.js'
 import { inPlace, placeOf } from '../lib/places.js'
 import { ago, clock, dayKey } from '../lib/time.js'
@@ -87,10 +87,15 @@ function partIn(cx, its) {
   const doing = (p) => { if (p.state === 'planned' && String(p.lead?.id) === String(its.id)) return ['Its plan', 'waits for your yes', true]; const mine = p.steps.filter((x) => String(x.who?.id) === String(its.id)), now = ['asks', 'shown', 'stuck', 'working'].map((k) => mine.find((x) => x.state === k)).find(Boolean), next = mine.find((x) => x.state === 'ready'); return now ? [now.title, PART[now.state], now.state !== 'working'] : next ? [next.title, 'next', false] : [String(p.lead?.id) === String(its.id) ? 'Is in charge' : 'Has nothing there right now', '', false] }
   return html`<section aria-label="In projects"><h2>In projects <small>${l.length}</small></h2><ul class="wjs">${l.map((p) => { const [what, how, need] = doing(p); return html`<li key=${p.id}><a class="wjl inp" href=${cx.href('projects', { sub: p.id })}><span class="wjf">${p.team.slice(0, 3).map((w) => whoIs(w, 24))}</span><span class="wjt el">${p.name}</span><span class="wjh"><span class="el">${what}${how ? html`, <span class=${need ? 'ned' : null}>${how}</span>` : ''}</span></span><span class="wjw sm el">${farSays(p)}</span></a></li>` })}</ul></section>`
 }
+/** How much waits on the cards of these projects, counted as the menu counts it. */
+const inCards = (cards, its) => { const ids = new Set(cards.map(([x]) => String(x.id))); return has('talk') && chat.loaded && house.needs && !its ? allWaiting().filter(({ e }) => ids.has(String(e.items[0].wait?.project?.id))).length : cards.reduce((n, [, w]) => n + w.length, 0) }
 function list(cx, d, parts, asks, its) {
   const s = cx.state, older = s.older ?? cx.data.older ?? 0, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter((x) => halted(x.e)), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x.e))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
   const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length || (k === 'done' && older)), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
-  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
+  // the number is the one of the menu and of Home: what stands on the card of a project is among it, a finished job to look at is not
+  const ready = p.you.filter((r) => r.s === 'r').length, below = inCards(p.cards, its), n = all.length - ready + below
+  const where = [below ? (below === n ? (n === 1 ? 'It stands in its project below.' : 'They stand in their projects below.') : `${below} of them in the projects below.`) : '', ready && n ? `${ready === 1 ? 'One finished job is' : `${ready} finished jobs are`} ready to look at.` : ''].filter(Boolean).join(' ')
+  return html`${all.length || below ? html`<section aria-label="Waits for you"><h2>${n ? 'Waits for you' : 'Ready to look at'} <small>${n || ready}</small></h2>${where ? html`<p class="sm">${where}</p>` : ''}${few.length ? html`<ul class="wy">${few}</ul>` : ''}${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
 ${any ? projects(cx, p) : ''}
 ${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
 ${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length + (k === 'done' && !its ? older : 0) || ''}</span></button>`)}</div>
@@ -123,9 +128,13 @@ const orNull = (p) => p.catch((err) => { if (err.name === 'AbortError' || err.st
 export default {
   css: true, every: 5000,
   async load(cx) {
-    const [l, projects, starts, spent] = await Promise.all([get('/jobs', cx.signal), orNull(get('/team-projects', cx.signal)), orNull(get('/starts', cx.signal)), orNull(spentToday(cx.signal))])
+    const [l, projects, starts, spent] = await Promise.all([orNull(get('/jobs', cx.signal)), orNull(get('/team-projects', cx.signal)), orNull(get('/starts', cx.signal)), orNull(spentToday(cx.signal))])
     takeProjects(projects)
-    return { jobs: l.jobs, older: l.older ?? 0, projects, starts: starts?.starts ?? null, spent, missing: [!projects && 'projects', !starts && 'automatic jobs'].filter(Boolean) }
+    // with neither there is no page: what is wrong is said in place of it
+    if (!l && !projects) await get('/jobs', cx.signal)
+    // once shown, a list stays while it can't be asked for anew
+    const had = cx.data
+    return { jobs: l?.jobs ?? had?.jobs ?? [], older: l?.older ?? had?.older ?? 0, projects: projects ?? had?.projects ?? null, starts: starts?.starts ?? null, spent, missing: [!l && !had?.jobs?.length && 'jobs', !projects && !had?.projects && 'projects', !starts && 'automatic jobs'].filter(Boolean) }
   },
   enter(cx) {
     chosen(cx); cx.draw()
@@ -144,6 +153,6 @@ export default {
     const box = can ? form(cx, !p.any, its?.id ?? null) : '', new_ = cx.sub[0] === 'new' || (!its && spreads())
     // the box stands at the foot as in Talk; over it, while there is nothing yet or a job is being written with a team, there is room
     return html`<div class="mainx jbp wk">${h1}${any && !new_ ? '' : box}
-${lost.length ? html`<p class="sm" role="status">The ${lost.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks, its) : its ? html`${partIn(cx, its)}${HOW}` : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
+${lost.length ? html`<p class="sm" role="status">The ${lost.join(', ').replace(/, ([^,]*)$/, ' and $1')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks, its) : its ? html`${partIn(cx, its)}${HOW}` : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
   },
 }

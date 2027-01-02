@@ -445,6 +445,13 @@ test('back after a day: one card on the Overview says what happened since the la
   await expect(card).toContainText('Pip is gone')
   await expect(page.getByRole('region', { name: 'Who the team lost' })).toHaveCount(0)
   await expect(card.getByRole('link', { name: /^QUAY-1, Count the lamps/ }).first()).toBeVisible()
+  // the same in one line, on Work's card and on Home's tile
+  await page.evaluate(() => { location.hash = '#/work' })
+  await expect(page.locator('.pjc').filter({ hasText: 'Quay lights' })).toContainText(/Since .+: 1 done, 1 not checked by anyone else, 1 stuck, Pip is gone/, { timeout: 15_000 })
+  await page.evaluate(() => { location.hash = '#/front' })
+  await expect(page.getByRole('link', { name: 'Project Quay lights' })).toContainText(/Since .+: 1 done/, { timeout: 15_000 })
+  await page.evaluate((x) => { location.hash = `#/projects/${x}` }, id)
+  await expect(card.getByRole('button', { name: 'Seen' })).toHaveCount(1, { timeout: 15_000 })
   await card.getByRole('button', { name: 'Seen' }).click()
   await expect(card).toHaveCount(0)
   expect([P.get(id).since, P.get(id).lost]).toEqual([null, null])
