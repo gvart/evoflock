@@ -225,3 +225,38 @@ test('a card is told what its reads call the values of their fields, and a card 
   assert.deepEqual(wordsOf({ ...github, reads: {} }, at), {})
   assert.deepEqual(wordsOf(github, 99), {})
 })
+
+test('the example to copy with a program (docs/examples/shelf): added as from a repository it gives a tile, a card and a project’s panel, a newer version replaces it, and it goes whole', async (t) => {
+  const { readFileSync, existsSync } = await import('node:fs'), { join } = await import('node:path'), { createHash } = await import('node:crypto'), { spawn } = await import('node:child_process')
+  const { Boxes } = await import('../src/extension-box.ts'), { useBoxes } = await import('../src/connections.ts')
+  const at = join(import.meta.dirname, '..', '..', 'docs', 'examples', 'shelf'), shelf = JSON.parse(readFileSync(join(at, 'evoflock-extension.json'), 'utf8'))
+  assert.deepEqual(problems(shelf, 'repository'), [])
+  const x = await world(t, 'mcpapp', { address: 'https://tools.example/mcp' })
+  t.after(() => useBoxes(null))
+  const bring = async (e: any, commit: string, files: Record<string, Buffer>) => {
+    const from = { owner: 'dana', repo: 'shelf', commit, path: '' }
+    const r = await x.send({ do: 'connection-extension-add', from, file: JSON.stringify(e) }); assert.ok(r.ok, r.error)
+    for (const [path, data] of Object.entries(files)) { const f = await x.send({ do: 'connection-extension-file', id: 'shelf', path, data: data.toString('base64') } as any); assert.ok(f.ok, f.error) }
+    const dir = join(x.w.m.connections, 'programs', 'shelf', commit)
+    useBoxes(new Boxes({ runtime: 'podman', image: 'img', memoryLimit: false, spawn: () => spawn(process.execPath, [join(dir, 'server.js')], { stdio: ['pipe', 'pipe', 'ignore'] }) }))
+    return dir
+  }
+  const one = await bring(shelf, 'a'.repeat(40), { 'server.js': readFileSync(join(at, 'server.js')), 'books.json': readFileSync(join(at, 'books.json')) })
+  // the tile on Home, the card of a link, the panel of a project
+  const tile = (await x.send({ do: 'connection-tiles' })).connect!.tiles!.find((v) => v.extension === 'shelf')!
+  assert.deepEqual([tile.widget.name, tile.items.map((i) => i.title)], ['Reading now', ['The Book of Tides', 'Salt: A World History']])
+  const card = (await x.send({ do: 'connection-card', link: 'https://shelf.example/book/longitude' })).connect!.card!
+  assert.deepEqual([card.stranger, card.item.title, card.item.author, card.item.state, card.item.share], [true, 'Longitude', 'Dava Sobel', 'next', 0])
+  const strip = (await x.send({ do: 'connection-strips', project: 1 })).connect!.strips!.find((v) => v.connection.id === 'x-shelf')!
+  assert.deepEqual(strip.parts.map((p) => [p.name, p.show, p.items.length]), [['Books', 'board', 4], ['Reading now', 'list', 2]])
+  // a newer version with another book: only after it is added again, and then at its own commit
+  const books = Buffer.from(JSON.stringify([...JSON.parse(readFileSync(join(at, 'books.json'), 'utf8')), { id: 'sea', title: 'The Sea Around Us', author: 'Rachel Carson', state: 'reading', pages: 250, read: 10 }]))
+  const next = { ...shelf, version: '0.2.0', program: { ...shelf.program, files: { ...shelf.program.files, 'books.json': createHash('sha256').update(books).digest('hex') } } }
+  const two = await bring(next, 'b'.repeat(40), { 'server.js': readFileSync(join(at, 'server.js')), 'books.json': books })
+  assert.equal(existsSync(one), false, 'the files of the older version are gone')
+  assert.equal((await x.send({ do: 'connection-card', link: 'https://shelf.example/book/sea' })).connect!.card!.item.title, 'The Sea Around Us')
+  // removed: nothing of it is left
+  assert.ok((await x.send({ do: 'connection-extension-remove', id: 'shelf' })).ok)
+  assert.equal(existsSync(two), false)
+  assert.equal((await x.send({ do: 'connection-card', link: 'https://shelf.example/book/sea' })).connect!.card, null)
+})

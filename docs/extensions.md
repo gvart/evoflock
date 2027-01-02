@@ -33,7 +33,12 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    uses one of its reading tools and says which fields it uses (`"pick": { "title": "name" }` gives each item's `name` as
    `{title}`), and a card with the `link` it stands for and the blocks it shows under `show`.
    `keeper/extensions/linear/` is a short one to read.
-7. **Share it.** Push the folder to a public repository at GitHub. Another person types `owner/name` (or
+7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
+   file that the home runs in a closed box. It gives a card, a tile on Home and a panel for a project. Its `server.js`
+   says in its first lines what a program must answer. `npm run check-extension -- <your folder> --run` starts your
+   program and asks it what a home would ask: it shows what every read gets, fills one card, and names what a home
+   would miss.
+8. **Share it.** Push the folder to a public repository at GitHub. Another person types `owner/name` (or
    `owner/name#folder`) under Extensions, Find more, sees one sheet of what it reaches, and adds it. A tag
    (`owner/name@v0.1.0`) names one version for good.
 
@@ -66,6 +71,9 @@ until the person adds it again and says yes to its sheet.
 Blocks: `title`, `text`, `chip`, `person`, `number`, `picture`, `film`, `progress`, `curve`, `table`, `change`, `time`, `phone`,
 `places`, `page`, `checks`. A block that is
 missing is added to the app for everybody, never drawn by one extension for itself.
+
+A block is one kind with its text, `{ "chip": "{state}" }`; beside it may stand `name`, `mark`, `end`, `to`, `icon`,
+`before`, `than` and `if`. A `progress` wants a share from 0 to 1 (or a percentage above 1), a `number` a number.
 
 What stands in braces is filled from the link of a card or from what a read picked. There are no conditions and no loops.
 

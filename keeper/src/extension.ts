@@ -244,6 +244,10 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (!show.length) bad(`${at}.show`, 'at least one block is needed')
     show.forEach((b, j) => {
       const kinds = isObj(b) ? Object.keys(b).filter((k) => !['name', 'mark', 'end', 'if', 'to', 'icon', 'before', 'than'].includes(k)) : []
+      // a block with one more name than it knows is the usual slip: say which name, and what may stand beside a block
+      const blocks = kinds.filter((k) => (BLOCKS as readonly string[]).includes(k)), strange = kinds.filter((k) => !blocks.includes(k))
+      if (isObj(b) && blocks.length === 1 && strange.length) return bad(`${at}.show.${j}.${strange[0]}`, `this is not known beside "${blocks[0]}". A block is one kind with its text, such as { "${blocks[0]}": "{field}" }, and beside it may stand: name, mark, end, to, icon, before, than, if`)
+      if (isObj(b) && blocks.length > 1) return bad(`${at}.show.${j}`, `one block shows one thing: "${blocks[0]}" and "${blocks[1]}" are two blocks, each in braces of its own`)
       if (!isObj(b) || kinds.length !== 1 || !(BLOCKS as readonly string[]).includes(kinds[0]!) || typeof b[kinds[0]!] !== 'string') return bad(`${at}.show.${j}`, `one of ${BLOCKS.join(', ')}, with a text`)
       filled(b[kinds[0]!] as string, `${at}.show.${j}`, from); text(b, 'name', `${at}.show.${j}`, 40, false)
       if (b.if !== undefined && !from.includes(String(b.if))) bad(`${at}.show.${j}.if`, `a field that is known here: ${from.join(', ')}`)
@@ -277,7 +281,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (k === 'panel' && p.parts !== undefined) { keys(p, k, ['name', 'parts', 'empty']); text(p, 'name', k, 30); text(p, 'empty', k, 120, false); const parts = list(p.parts, 'panel.parts', LIMITS.parts); if (!parts.length) bad('panel.parts', 'at least one part'); return parts.forEach((x, i) => place(`panel.parts.${i}`, x, shows)) }
     keys(p, k, ['name', 'read', 'show', 'by', 'names', 'empty']); text(p, 'name', k, 30); text(p, 'empty', k, 120, false)
     const r = read(p.read, `${k}.read`, 'alone')
-    if (typeof p.show !== 'string' || !shows.includes(p.show)) bad(`${k}.show`, `one of ${shows.join(', ')}`)
+    if (typeof p.show !== 'string' || !shows.includes(p.show)) bad(`${k}.show`, typeof p.show === 'string' && shows === PANEL && (WIDGET as readonly string[]).includes(p.show) ? `"${p.show}" is for the tile on Home (widget). A part of a panel shows one of ${shows.join(', ')}; a board counts its items per state too` : typeof p.show === 'string' && shows === WIDGET && (PANEL as readonly string[]).includes(p.show) ? `"${p.show}" is for a project's panel. The tile on Home shows one of ${shows.join(', ')}` : `one of ${shows.join(', ')}`)
     if (p.show === 'gallery' && r && !r.picks.includes('picture') && !r.picks.includes('film')) bad(`${k}.read`, 'a gallery needs a read that picks picture or film')
     if (p.show === 'spend' && r && typeof p.read === 'string' && !(Array.isArray((v.reads as Record<string, unknown>)[p.read]) ? [] : [(v.reads as Record<string, any>)[p.read]]).some((x) => x?.own === 'calls')) bad(`${k}.read`, 'spend needs a read of the home’s own record: "own": "calls"')
     const needsBy = (p.show === 'board' || p.show === 'count') && !r?.homes
