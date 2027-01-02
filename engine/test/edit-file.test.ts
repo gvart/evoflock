@@ -95,6 +95,9 @@ test("the tool gives one zip that opens, with the files as they were", { skip: h
   assert.equal(JSON.parse(got.get("cut/timeline.otio")!.toString()).tracks.children[0].children[1].source_range.start_time.value, 90000);
   if (process.env.KEEP_ZIP) fs.copyFileSync(path.join(home, "out/cut.zip"), process.env.KEEP_ZIP);
   assert.match((await use({ to: "voice.srt", spoken: [{ file: "voice.json" }] })).text, /voice\.srt has 2 subtitles/);
+  // sentences spoken into files of their own: the short last one of the first gives way to the second
+  fs.writeFileSync(path.join(home, "one.json"), JSON.stringify(spoken("The water. Hi.")));
+  assert.match((await use({ to: "voice.srt", spoken: [{ file: "one.json" }, { file: "one.json", at: 0.9 }] })).text, /voice\.srt has 4 subtitles/);
   // the same, laid into a picture: a box behind the words, and nothing outside of it
   assert.match((await use({ to: "voice.ass", captions: [{ at: 0, to: 1, text: "A" }] })).text, /width and height/);
   assert.match((await use({ to: "voice.ass", width: 640, height: 360, captions: [{ at: 0, to: 1, text: "Hello {there}" }] })).text, /ass=voice\.ass/);
