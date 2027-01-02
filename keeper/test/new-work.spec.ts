@@ -252,3 +252,24 @@ test('the box for a team stands at the top with all it asks, and at the foot aga
   await expect(page.locator('.body:not([inert]) .wkf_').getByRole('combobox', { name: 'Who does it' })).toContainText('Whoever fits best')
   expect(wrong).toEqual([])
 })
+
+test('agents that all stopped are one line with one press, and do not hide a question', async ({ page }) => {
+  busy()
+  await page.route('**/api/needs', async (r) => {
+    const a = await r.fetch(), v = await a.json(), stopped = (id: number, name: string) => ({ kind: 'failed', what: 'stopped', level: 'danger', at: Date.now() - 60_000, text: 'Its program does not run.', name, id })
+    const had = new Set(v.creatures.map((c: { id: number }) => c.id))
+    for (const c of v.creatures) c.reasons.unshift(stopped(c.id, c.name))
+    for (const [id, name] of [[3, 'Pip'], [4, 'Juno'], [5, 'Rook'], [6, 'Fern']] as const) if (!had.has(id)) v.creatures.push({ id, name, host: null, level: 'danger', at: 1, reasons: [stopped(id, name)] })
+    await r.fulfill({ json: v })
+  })
+  const told: string[] = []
+  await page.route('**/command', async (r) => { told.push(r.request().url()); await r.fulfill({ json: { ok: true } }) })
+  await enter(page, '#/work')
+  const waits = page.getByRole('region', { name: 'Waits for you' })
+  const again = waits.getByRole('button', { name: /Start them again/ })
+  await expect(again).toContainText(/\d agents have stopped/)
+  await expect(waits.getByRole('link', { name: /Review the data model/ })).toBeVisible()
+  await expect(waits.getByText('Its program does not run.')).toHaveCount(0)
+  await again.click()
+  await expect.poll(() => told.length).toBeGreaterThan(3)
+})

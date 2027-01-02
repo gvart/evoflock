@@ -47,3 +47,4 @@
 @media (max-width: 1199px) { :root:not(.m) .wjl.inp { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) } }
 /* a narrow window: the box keeps clear of the small chat on its one side only, and has the rest */
 @media (max-width: 1299px) { :root:not(.m) .wkf_ > .jnw { width: calc(100% - max(0px, var(--chat, 60px) - 20px)); margin: 0 } }
+.wyc:is(button) { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer }
