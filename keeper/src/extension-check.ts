@@ -54,7 +54,7 @@ export function check(at: string): { ok: boolean; lines: string[] } {
     ...(r.program ? ['  It brings a program, which runs in the closed box.'] : []),
     ...(app.frame ? ['  Its own pages are taken only from a file chosen under Extensions, Your app. From a repository a home takes everything else and says that they stay off.'] : []),
     // what the format lets one write and a home does not use yet: said here, so that nobody waits for it in a home
-    ...(e.connect.sign === 'key' ? ['  A home can’t connect it yet: nowhere can a person type the key of a service that only an extension names, so nothing of this would show. Until that is built, work with a tool server that one signs in to ("sign": "mcp") or bring a program ("sign": "none").'] : []),
+    ...(e.connect.sign === 'key' ? [`  A home asks its person for the key and uses it only to read from ${e.connect.base}: nothing of it can change anything there, and a program does not get the key.`] : []),
     ...((['mentions', 'starts', 'news'] as const).filter((k) => e[k] !== undefined && !(Array.isArray(e[k]) && !(e[k] as unknown[]).length)).map((k) => `  A home does not use "${k}" of an extension yet. It is checked and kept, and does nothing until that is built.`)),
   ] }
 }

@@ -683,22 +683,63 @@ test('a newer version that the home found is said in the list and leads to the u
   expect(wrong).toEqual([])
 })
 
-test('the sheet of an extension for a service with only a key says that a home can’t take the key yet, and promises nothing', async ({ page }) => {
+test('an extension for a service with only a key: the sheet says the key is only used to read, and on its row the key is typed, changed and taken away', async ({ page }) => {
   const wrong = await enter(page, '#/connections')
   const from = { owner: 'jo', repo: 'evoflock-greenhouse', commit: 'abc1234'.padEnd(40, '0'), path: '' }
-  await page.route('**/api/extension-look**', (route) => route.fulfill({ json: { from, about: { id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null }, adds: [], problems: [],
+  await page.route('**/api/extension-look**', (route) => route.fulfill({ json: { from, about: { id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null }, adds: ['a tile on Home'], problems: [],
     reach: { hosts: ['api.greenhouse.example'], sign: 'key', at: 'https://api.greenhouse.example/v1', program: null, alone: ['/plants'], reads: null, changes: [], holds: false, guide: 'Plants.', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } }))
+  // the home's list of what was taken in, with the state of the key as the page changes it
+  const key = { at: 'api.greenhouse.example', set: false, end: null as string | null, hint: 'under Account, API keys' }, sent: unknown[] = []
+  await page.route('**/api/extensions', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { programs: true, looks: true, newer: {}, extensions: [{ id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null, from, at: 1, reaches: ['api.greenhouse.example'], connected: key.set ? 1 : 0, adds: ['a tile on Home'], key }] } }) : route.fallback())
+  await page.route('**/api/extensions/greenhouse/key', (route) => { const b = route.request().postDataJSON() as { key: string | null }; sent.push([route.request().method(), b]); key.set = b.key !== null; key.end = b.key ? b.key.slice(-4) : null; return route.fulfill({ json: { ok: true } }) })
   await page.goto(`${house.base}/#/findmore`)
   await page.getByRole('textbox', { name: /repository/i }).fill('jo/evoflock-greenhouse')
   await page.keyboard.press('Enter')
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByRole('heading', { name: 'Add “Greenhouse”?' })).toBeVisible()
   await expect(sheet).toContainText('a service with a key, at https://api.greenhouse.example/v1')
-  await expect(sheet).toContainText('A home can’t take a key for an extension from a repository yet. You can add it, but nothing of it will show until that is built.')
+  await expect(sheet).toContainText('After you add it, it asks for your key. The key is sent only there and only to read: nothing of this extension can change anything with it.')
   await expect(sheet).not.toContainText('a tool server you connect')
-  await expect(sheet).toContainText('Nothing you see yet.')
+  await expect(sheet).not.toContainText('can’t take a key')
   if (process.env.PICS) await sheet.screenshot({ path: `${process.env.PICS}/sheet-key-service.png` })
   for (const w of [1100, 390]) { await page.setViewportSize({ width: w, height: 844 }); const r = (await sheet.boundingBox())!; expect(r.x, `${w}`).toBeGreaterThanOrEqual(0); expect(r.x + r.width, `${w}`).toBeLessThanOrEqual(w) }
   await sheet.getByRole('button', { name: 'Not now' }).click()
+  // a fresh window of a desk's width: a page that was made narrow and wide again is not what anybody has
+  await page.setViewportSize({ width: 1280, height: 844 }); await page.reload()
+
+  // its row: it needs the key, in words, with the one bright button
+  const row = page.locator('.cnrl > li', { hasText: 'Greenhouse' })
+  await expect(row).toContainText('needs your key for api.greenhouse.example, and shows nothing until then')
+  await row.getByRole('button', { name: 'Type the key for Greenhouse' }).click()
+  const form = page.getByRole('dialog')
+  await expect(form.getByRole('heading', { name: 'The key for Greenhouse' })).toBeVisible()
+  await expect(form).toContainText('It is sent only to api.greenhouse.example, and only to read. Greenhouse can change nothing there with it, and no program and no agent gets it.')
+  await expect(form).toContainText('Greenhouse says where to find one: Under Account, API keys')
+  await expect(form.getByRole('button', { name: 'Take the key away' })).toHaveCount(0)
+  expect(await form.getByLabel('Key').getAttribute('type')).toBe('password')
+  if (process.env.PICS) await form.screenshot({ path: `${process.env.PICS}/key-form.png` })
+  // an empty field keeps nothing; by the keyboard alone
+  await form.getByLabel('Key').focus(); await page.keyboard.press('Enter')
+  await expect(form).toBeVisible(); expect(sent).toEqual([])
+  await page.keyboard.type('gh_live_0123456789ab'); await page.keyboard.press('Enter')
+  await expect(page.getByText('The key is kept. Greenhouse reads with it from now on.')).toBeVisible()
+  expect(sent).toEqual([['PUT', { key: 'gh_live_0123456789ab' }]])
+  await expect(row).toContainText('reads from api.greenhouse.example with your key, which ends in 89ab')
+  await expect(page.locator('body')).not.toContainText('gh_live_0123456789ab')
+  if (process.env.PICS) await row.screenshot({ path: `${process.env.PICS}/key-row-set.png` })
+  // a long line about the key is cut short; it never pushes the row's buttons out of the window
+  { const r = (await row.boundingBox())!, b = (await row.getByRole('button', { name: 'Remove Greenhouse' }).boundingBox())!, v = page.viewportSize()!; expect(b.x + b.width).toBeLessThanOrEqual(r.x + r.width + 1); expect(r.x + r.width).toBeLessThanOrEqual(v.width) }
+  // taken away again
+  await row.getByRole('button', { name: 'Change the key for Greenhouse' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Take the key away' }).click()
+  await expect(page.getByText('The key for Greenhouse is taken away. It shows nothing until you type one.')).toBeVisible()
+  expect(sent[1]).toEqual(['PUT', { key: null }])
+  await expect(row).toContainText('needs your key')
+  // on a phone the row and the form stay inside the screen
+  await page.setViewportSize({ width: 390, height: 844 })
+  await row.getByRole('button', { name: 'Type the key for Greenhouse' }).click()
+  for (const part of [row, page.getByRole('dialog')]) { const r = (await part.boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(390) }
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/key-form-390.png` })
+  await page.getByRole('dialog').getByRole('button', { name: 'Not now' }).click()
   expect(wrong).toEqual([])
 })

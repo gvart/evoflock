@@ -164,7 +164,7 @@ test('the example with a choice: a try takes the first that the service names fo
   assert.match(bad.lines.join('\n'), /reads\.houses\.pick\.id: no item has "number"\. An item has: id, name/)
 })
 
-test('what a home does not use yet is said with the check: a service with a key, and mentions, starts and news', () => {
+test('what a home does with a key, and what it does not use yet (mentions, starts and news), is said with the check', () => {
   const at = join(import.meta.dirname, '../../docs/examples/greenhouse')
   const dir = mkdtempSync(join(tmpdir(), 'ext-')); cpSync(at, dir, { recursive: true })
   const file = join(dir, 'evoflock-extension.json'), v = JSON.parse(readFileSync(file, 'utf8'))
@@ -177,7 +177,7 @@ test('what a home does not use yet is said with the check: a service with a key,
   writeFileSync(file, JSON.stringify(v))
   const r = check(dir), all = r.lines.join('\n')
   assert.equal(r.ok, true, all)
-  assert.match(all, /A home can’t connect it yet: nowhere can a person type the key/)
+  assert.match(all, /A home asks its person for the key and uses it only to read from https:\/\/greenhouse\.example\/v1/)
   assert.match(all, /A home does not use "news" of an extension yet/)
   // the shape of "leave" is said, not only that something is missing
   v.leave = 'https://greenhouse.example/settings'; delete v.news; writeFileSync(file, JSON.stringify(v))
