@@ -263,6 +263,8 @@ body:has(> .pg[hidden] + .gate[hidden])::after { content: ''; position: fixed; l
 .xsm { text-decoration: none }
 .xsh { display: flex; align-items: center; gap: var(--sp-3); justify-content: space-between; margin-top: var(--sp-3) } .xsh h2 { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-3) }
 .m .xsm { display: inline-flex; align-items: center; min-height: 44px }
+/* a long title keeps its width: the mark of whose screen it is goes under it, and its words may wrap */
+.k-hdr:has(.xsm) { flex-wrap: wrap } .k-hdr:has(.xsm) > .k-hdt { flex: 1 1 12rem; min-width: min(100%, 12rem) } .xsm .k-chip { white-space: normal; max-width: 100% }
 /* the line that says the home doesn't answer leaves room for the flask over it */
 .m .stale { padding-right: 70px }
 /* a phone that lies on its side: the head of a place is one row, and a tab has its word beside its picture */

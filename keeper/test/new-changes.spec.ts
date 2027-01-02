@@ -494,3 +494,24 @@ test('the example to copy (docs/examples/morning-round) is added from its two fi
   page.once('dialog', (d) => void d.accept())
   await page.locator('.xcc').filter({ hasText: 'Morning round' }).last().getByRole('button', { name: 'Switch off' }).click()
 })
+
+test('on a small phone with the longest names: the card under Your app, the tiles under More, an added screen of six parts and its empty words all fit', async ({ page }) => {
+  await enter(page, '#/changes', 360, 'light')
+  const long = (s: string) => s.padEnd(30, ' and more of the same').slice(0, 30), reads = { team: { own: 'agents' }, open: { own: 'waits' }, jobs: { own: 'work' }, plans: { own: 'projects' } }
+  const parts = [['Everybody who lives here now', 'team', 'list'], ['Whatever waits for your word', 'open', 'board'], ['All of the work, old and new', 'jobs', 'board'], ['Projects that are under way', 'plans', 'list'], ['The same work once more', 'jobs', 'list'], ['And who waits, as a list', 'open', 'list']].map(([name, read, show]) => ({ name: long(name!), read, show, empty: 'Nothing is here at the moment, and this sentence is long on purpose to see how an empty part wraps on a narrow screen.' }))
+  await page.locator('#page input[type=file]').setInputFiles(file({ extension: 1, name: 'An extension with a long name!', reads, screens: ['one', 'two', 'three', 'four', 'five'].map((id, i) => ({ id, name: long(`Screen number ${id} of five`), place: 'menu', parts: i ? parts.slice(0, 1) : parts })) }))
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  await looks(page, 'long-card')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /More/ }).click()
+  const more = page.getByRole('navigation', { name: 'More' })
+  await expect(more.getByRole('link', { name: /Screen number five/ })).toBeVisible()
+  await looks(page, 'long-more')
+  await more.getByRole('link', { name: /Screen number one/ }).click()
+  await expect(page.getByRole('region', { name: long('Everybody who lives here now') })).toContainText('Alba')
+  await expect(page.locator('#page').getByRole('heading', { level: 1, name: /Screen number one/ })).toBeVisible()
+  await looks(page, 'long-screen')
+  // the title keeps its width beside the mark of whose screen it is: it is not broken letter by letter
+  { const t = (await page.locator('#page').getByRole('heading', { level: 1, name: /Screen number one/ }).boundingBox())!; expect(t.width, 'the title is wide').toBeGreaterThan(180); expect(t.height, 'and at most three lines high').toBeLessThan(110) }
+  // every part is there, each with its name, and none is wider than the screen
+  for (const p of parts) { const r = (await page.getByRole('region', { name: p.name }).boundingBox())!; expect(r.x, p.name).toBeGreaterThanOrEqual(0); expect(r.x + r.width, p.name).toBeLessThanOrEqual(360) }
+})
