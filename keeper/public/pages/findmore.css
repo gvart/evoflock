@@ -1,3 +1,5 @@
 @import "./connections.css";
 /* Extensions, Find more */
 .xfm { display: grid; gap: var(--sp-5); max-width: 860px }
+/* one row alone in its box has no line over it */
+.xfm > .bx > .asr:first-child { border-top: 0 }

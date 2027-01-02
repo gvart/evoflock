@@ -60,5 +60,11 @@ test('a tile whose service gave nothing says why and what to do: sign in again l
   const vercel = page.getByRole('link', { name: 'Vercel: 1 site' })
   await expect(vercel).toContainText('As it was'); await expect(vercel).toHaveAttribute('href', '#/connections')
   await page.locator('.fr-g').screenshot({ path: '/tmp/pics/tiles-why.png' })
+  // on a phone the same tiles fit: nothing sticks out sideways, the words can be read, and a tile is large enough to press
+  await page.setViewportSize({ width: 390, height: 844 }); await page.reload()
+  await expect(page.getByRole('link', { name: 'GitHub: Sign in to GitHub again' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false)
+  for (const name of ['GitHub: Sign in to GitHub again', 'Notion: Notion is slow to answer', 'Vercel: 1 site']) { const b = await page.getByRole('link', { name }).boundingBox(); expect(b!.height, name).toBeGreaterThanOrEqual(44); expect(b!.x + b!.width, name).toBeLessThanOrEqual(390) }
+  await page.screenshot({ path: '/tmp/pics/tiles-why-phone.png', fullPage: true })
   expect(wrong).toEqual([])
 })

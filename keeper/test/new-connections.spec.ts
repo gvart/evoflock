@@ -479,7 +479,7 @@ test('a sign-in that ended is said in the list, on the connection’s page and i
   silent = null
   await page.reload()
   await expect(page.locator(`.cnrow[data-id="${id}"]`)).toBeVisible()
-  await expect(page.locator(`.cnrow[data-id="${id}"] .cnbad`)).toHaveCount(0)
+  await expect(page.locator(`.cnrow[data-id="${id}"]`).locator('.cnbad, .cnneed')).toHaveCount(0)
   expect(wrong).toEqual([])
 })
 test('a connection’s page shows your own things there, and a sentence to try goes into an agent’s chat box without being sent', async ({ page }) => {
@@ -535,5 +535,36 @@ test('an extension from a repository: the sheet says what it reaches before your
   await page.getByRole('dialog').getByRole('button', { name: 'Remove it' }).click()
   await expect(part.getByRole('button', { name: 'Remove Paperless' })).toHaveCount(0)
   expect(gone).toEqual(['/api/extensions/paperless'])
+  expect(wrong).toEqual([])
+})
+
+for (const [width, theme] of [[390, 'dark'], [360, 'light'], [1100, 'light']] as const) test(`${width} px, ${theme}: an ended sign-in and a service that says no can be read and pressed, in the list, on the page, under Your app and Find more`, async ({ page }) => {
+  const wrong = await enter(page, '#/connections', { width, theme })
+  const one = await add(page, { name: 'An ended one with quite a long name' }), two = await add(page, { kind: 'reddit', name: 'Red', values: { user: 'robin', secret: KEY } })
+  const ended = one.about?.id ?? one.id, no = two.about?.id ?? two.id
+  await page.route('**/api/connections', async (route) => { if (route.request().method() !== 'GET') return route.fallback(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, connections: j.connections.map((c: { id: string }) => (c.id === ended ? { ...c, silent: 'ended' } : c.id === no ? { ...c, silent: 'refused' } : c)) } }) })
+  for (const at of ['#/connections', `#/connections/${ended}`, `#/connections/${no}`, '#/changes', '#/findmore']) {
+    await page.goto(`${house.base}/${at}`); await page.reload()
+    await page.locator('#page h1').waitFor(); await page.waitForTimeout(500)
+    expect(await sideways(page), at).toBe(false)
+    expect(await weak(page), at).toEqual([])
+    if (width < 960) expect(await small(page), at).toEqual([])
+    if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/ext-${width}-${at.replace(/\W+/g, '-')}.png` })
+    // by keyboard: Tab walks through what can be pressed on the page, each with a ring one can see, and never gets stuck
+    if (width >= 960) {
+      await page.locator('#page h1').click()
+      const seen: string[] = [], dull: string[] = []
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press('Tab')
+        const f = await page.evaluate(() => { const e = document.activeElement as HTMLElement | null; if (!e || e === document.body) return null; const s = getComputedStyle(e); return { name: `${e.tagName} ${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 30)} ${e.id}`, inPage: !!e.closest('#page'), ring: (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== 'none' } })
+        if (!f) break
+        if (f.inPage) { seen.push(f.name); if (!f.ring) dull.push(f.name) }
+      }
+      expect(dull, `${at}: focused without a ring`).toEqual([])
+      expect(new Set(seen).size, `${at}: Tab reaches several things and is not stuck on one: ${seen.join(' | ')}`).toBeGreaterThan(2)
+    }
+    // on a phone the repository's field is wide enough to read what to type
+    if (at === '#/findmore' && width < 520) expect(await page.locator('#cnrp').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(width * 0.7)
+  }
   expect(wrong).toEqual([])
 })
