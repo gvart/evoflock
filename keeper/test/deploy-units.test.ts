@@ -292,7 +292,7 @@ test('an image that cannot be built whole: the one that is there stays; without 
 })
 
 /** Runs old-images.sh with a pretended runtime. `images`: id, name ("-" for none) and whether it has our mark; `used`: ids. */
-function oldImages(o: { images: [string, string, boolean][]; used?: string[]; /** those of agents that are only just made anew */ usedAtFirst?: string[]; creatures?: object[]; onTask?: Record<number, object>; running?: number[]; docker?: boolean }) {
+function oldImages(o: { images: [string, string, boolean][]; used?: string[]; /** those of agents that are only just made anew */ usedAtFirst?: string[]; creatures?: object[]; onTask?: Record<number, object>; running?: number[]; /** the stopped containers of agents that are away, with the image each was made from */ left?: Record<number, string>; docker?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), 'images-')), bin = join(root, 'bin'), keeper = join(root, 'keeper')
   mkdirSync(bin); mkdirSync(keeper)
   writeFileSync(join(keeper, 'creatures.json'), JSON.stringify(o.creatures ?? [{ id: 2, enabled: true }]))
@@ -304,7 +304,9 @@ case "$*" in
   "image inspect"*) echo "${o.docker ? 'sha256:' : ''}new" ;;
   *dangling=true*label=creature.sum*) printf '%s\\n' ${none.map((l) => `'${l}'`).join(' ')} ;;
   *reference=localhost/creature*) printf '%s\\n' ${ours.map((l) => `'${l}'`).join(' ')} ;;
-  "ps -aq --filter ancestor="*) for u in ${(o.used ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c1; done; [[ -e ${root}/slept ]] || for u in ${(o.usedAtFirst ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c2; done ;;
+  "inspect --format {{.Image}} "*) case "$*" in ${Object.entries(o.left ?? {}).map(([id, image]) => `*creature-${id}) [[ ! -e ${root}/rm-${id} ]] && echo "${o.docker ? 'sha256:' : ''}${image}" ;;`).join(' ')} *) exit 1 ;; esac ;;
+  "rm creature-"*) touch "${root}/rm-\${2##*-}" ;;
+  "ps -aq --filter ancestor="*) ${Object.entries(o.left ?? {}).map(([id, image]) => `[[ -e ${root}/rm-${id} || $* != *"=${image}" ]] || echo c${id};`).join(' ')} for u in ${(o.used ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c1; done; [[ -e ${root}/slept ]] || for u in ${(o.usedAtFirst ?? []).join(' ')}; do [[ $* != *"=$u" ]] || echo c2; done ;;
   inspect*) for r in ${(o.running ?? [2]).join(' ')}; do [[ $* != *"creature-$r" ]] || { echo "true then"; exit; }; done; echo "false then" ;;
   "image rm "*) ;;
   *) echo "what? $*" >&2; exit 9 ;;
@@ -316,7 +318,7 @@ esac
   const r = spawnSync('bash', ['-c', body], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}` } })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stderr, '')
-  return { out: r.stdout, gone: readFileSync(join(root, 'log'), 'utf8').split('\n').filter((l) => / rm |prune/.test(l)) }
+  return { out: r.stdout, gone: readFileSync(join(root, 'log'), 'utf8').split('\n').filter((l) => /(^| )rm |prune/.test(l)) }
 }
 
 test('after an update the image of earlier versions goes: only ours, only unused, and only when everybody runs again', () => {
@@ -333,6 +335,13 @@ test('after an update the image of earlier versions goes: only ours, only unused
   assert.deepEqual([waits.gone, /not everybody runs again/.test(waits.out)], [[], true])
   assert.equal(oldImages({ images, creatures: three, onTask: { 3: { gone: false } } }).gone.length, 0)
   assert.equal(oldImages({ images, creatures: three, onTask: { 3: { gone: true } } }).gone.length, 2, 'one that nobody called is not waited for')
+  // it rests in a container of the image from before, which would hold that image until an update after its next task
+  for (const docker of [false, true]) {
+    const own: [string, string, boolean][] = docker ? [['new', recipe('b'), false], ['old', recipe('a'), false]] : images.slice(0, 2)
+    const away = { images: own, docker, creatures: [{ id: 2, enabled: true }, { id: 3, enabled: true }, { id: 5, enabled: true }], onTask: { 3: { gone: true }, 5: { gone: true } } }
+    assert.deepEqual(oldImages({ ...away, left: { 3: 'old', 5: 'new' } }).gone, ['rm creature-3', `image rm ${docker ? recipe('a') : 'old'}`], 'only the container of before goes, then its image')
+    assert.deepEqual(oldImages({ ...away, left: { 3: 'old' }, running: [] }).gone, [], 'nothing goes while somebody does not run')
+  }
   assert.deepEqual(oldImages({ images: [['new', 'localhost/creature:latest', true]] }), { out: '', gone: [] })
 })
 
