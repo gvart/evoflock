@@ -5,7 +5,7 @@ import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat, unsent }
 import { colourOf, creature, drafted } from './lib/creature.js'
 import { atWork, lineOf } from './lib/trainings.js'
 import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, mean, nameOf, onHouse, refresh, start, stateOf, stop, takesJobs, unborn, unset, untried, waitsIn } from './lib/house.js'
-import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
+import { askSetup, has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initKeyboard } from './lib/keyboard.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { arranged, changedBy, firstPage, initOwnLook, inOrder, loadLooks, onOwnLook, screens, showOriginal, standIn, standsFor } from './lib/own-look.js'
@@ -448,6 +448,7 @@ function begin() {
   onOwnLook(() => { const to = read(location.hash); if (signedIn && here && to?.page && (here.route.stands ?? null) !== (inPlace(to).page.stands ?? null)) void open() })
   // a page that was hidden opens when its feature is switched on, and one that is open closes when it is switched off
   onFeatures(() => { drawMenu(); if (here ? hiddenBy(here.route.name) : offAt) void open(); else if (here) paint(here) })
+  addEventListener('focus', () => { if (signedIn) void askSetup() })
   onLook(() => { drawMenu(); showEdge(here?.route.name !== 'talk' && !bare()); if (here) paint(here) })
   let sized = 0; addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => here && paint(here), 120) }); RAIL.addEventListener('change', drawMenu)
   addEventListener('hashchange', () => { if (signedIn) void open() })

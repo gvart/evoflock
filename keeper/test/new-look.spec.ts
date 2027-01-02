@@ -55,6 +55,30 @@ test('who forgot the password is told the way to a new one, and who signs in els
   await far.close(); await house.close()
 })
 
+test('a feature switched off in one window stays off when another one is switched in a second window', async ({ page, context }) => {
+  const house = await demo(), one = page, two = await context.newPage()
+  const on = async () => (await (await page.request.get(`${house.base}/api/setup`)).json()).features as string[] | null
+  await one.goto(house.base)
+  await one.getByLabel('Password').fill(DEMO_PASSWORD)
+  await one.keyboard.press('Enter')
+  await expect(one.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  for (const p of [one, two]) { await p.goto(`${house.base}/#/features`); await expect(p.getByRole('status').filter({ hasText: '7 of 7' })).toBeVisible() }
+  const flip = (p: Page, name: string) => p.getByRole('switch', { name, exact: true }).click()
+  await flip(one, 'Lab')
+  await expect.poll(async () => (await on())?.length).toBe(6)
+  await flip(two, 'Whiteboards')
+  await expect.poll(on).not.toContain('white')
+  expect(await on()).not.toContain('lab')
+  await expect(two.getByRole('status').filter({ hasText: '5 of 7' })).toBeVisible()
+  // the first one sees it as soon as the person comes back to it
+  await one.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(one.getByRole('status').filter({ hasText: '5 of 7' })).toBeVisible()
+  // two at once in one window are both kept
+  await one.evaluate(() => { for (const b of document.querySelectorAll<HTMLElement>('[role=switch][aria-checked=false]')) b.click() })
+  await expect.poll(async () => (await on())?.length).toBe(7)
+  await house.close()
+})
+
 test('a wrong password says so, the right one opens Home, where the creature that lives here is', async ({ page }) => {
   await page.goto(`${house.base}/new`)
   await page.getByLabel('Password').fill('nope')

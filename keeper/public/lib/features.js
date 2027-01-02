@@ -1,6 +1,6 @@
 // What of the app the person wants to see: seven features with a switch each. One that is off is only hidden: its pages say so
 // and offer to switch it on, nothing of it is deleted, and what runs goes on. The house keeps the choice, for every device.
-import { post } from './api.js'
+import { get, post } from './api.js'
 import { house } from './house.js'
 
 /** [{id, name, line, where it shows, icon}] in the order they are listed. */
@@ -41,13 +41,30 @@ export function hiddenBy(page) {
 
 const listeners = new Set()
 export const onFeatures = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
-/** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
-export async function saveFeatures(l) {
-  const was = house.setup?.features ?? null, to = tidy(l)
-  const show = (v) => { if (house.setup) house.setup.features = v; for (const fn of listeners) fn() }
-  show(to)
-  try { await post('/setup', { step: 'features', data: { features: to } }) } catch (err) { show(was); throw err }
+/** What another window or device chose meanwhile is taken over: a page that stays open does not ask for it by itself. */
+export async function askSetup() {
+  const was = JSON.stringify(house.setup), now = await get('/setup').catch(() => null)
+  if (!now || !house.setup || JSON.stringify(now) === was || JSON.stringify(house.setup) !== was) return
+  house.setup = now
+  for (const fn of listeners) fn()
 }
+/** Keeps a list in which each can be switched on or off: shown at once, and saved one after another. Of what was chosen here only the
+ *  difference to what was seen here is put onto what the house has now, so nothing chosen in another window is undone; `whole`:
+ *  exactly this list. When it fails it is as it was, and this throws. */
+let turn = Promise.resolve(), newest = 0
+async function keep(key, seen, to, now, whole = false) {
+  const mine = ++newest, was = house.setup?.[key] ?? null
+  const show = (v) => { if (house.setup) house.setup[key] = v; for (const fn of listeners) fn() }
+  show(to)
+  const save = turn.then(async () => {
+    const has = whole ? null : now(await get('/setup')), list = whole ? to : [...has.filter((x) => to.includes(x) || !seen.includes(x)), ...to.filter((x) => !seen.includes(x) && !has.includes(x))]
+    await post('/setup', { step: key, data: { [key]: list } })
+    if (mine === newest && list.length + to.length !== 2 * list.filter((x) => to.includes(x)).length) show(list)
+  })
+  turn = save.catch(() => {})
+  try { await save } catch (err) { show(was); throw err }
+}
+export const saveFeatures = (l, whole = false) => keep('features', features(), tidy(l), (s) => s.features ?? ALL, whole)
 
 // ---- tickets in chats: a card under a message that names one, # to find one, the strip above a project's chat. On until switched off
 export const ticketsInChats = () => house.setup?.ticketCards !== false
@@ -81,10 +98,4 @@ const CAN_TRY = EXPERIMENTS.map((x) => x.id)
 /** The experimental features that are on. */
 export const trying = () => (Array.isArray(house.setup?.experimental) ? CAN_TRY.filter((x) => house.setup.experimental.includes(x)) : [])
 export const tries = (id) => trying().includes(id)
-/** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
-export async function saveTrying(l) {
-  const was = house.setup?.experimental ?? [], to = CAN_TRY.filter((x) => l.includes(x))
-  const show = (v) => { if (house.setup) house.setup.experimental = v; for (const fn of listeners) fn() }
-  show(to)
-  try { await post('/setup', { step: 'experimental', data: { experimental: to } }) } catch (err) { show(was); throw err }
-}
+export const saveTrying = (l) => keep('experimental', trying(), CAN_TRY.filter((x) => l.includes(x)), (s) => s.experimental ?? [])
