@@ -56,7 +56,7 @@ export function check(at: string): { ok: boolean; lines: string[] } {
     // what the format lets one write and a home does not use yet: said here, so that nobody waits for it in a home
     ...(e.connect.sign === 'key' ? [`  A home asks its person for the key and uses it only to read from ${e.connect.base}: nothing of it can change anything there, and a program does not get the key.`] : []),
     ...(e.mentions?.length ? [`  After @ in the chat box a home offers what ${e.mentions.map((m) => `"${m.search}"`).join(' and ')} ${e.mentions.length === 1 ? 'finds' : 'find'} for the letters typed: each item needs a "title" and an https "link", and the link is what gets written.`] : []),
-    ...(e.starts?.some((y) => 'read' in y) ? ['  A home shows each of "starts" on the extension’s row with a switch, and all are off. Its person switches one on and says what should be done, by whom, and how many jobs a day at most. Only what comes after that starts a job, and the agent gets the "title" and the https "link" of the item. An update that changes a start switches it off again.'] : []),
+    ...(e.starts?.some((y) => 'read' in y) ? ['  A home shows each of "starts" on the extension’s row with a switch, and all are off. Its person switches one on and says what should be done, by whom, and how many jobs a day at most. Only what comes after that starts a job, and the agent gets the "title" of the item and its https "link" when that leads to a host among "reaches". An update that changes a start switches it off again.'] : []),
     ...(e.news !== undefined ? ['  A home hands "news" of an extension to no agent: what it reads is for its person’s own screen. The tile on Home says by itself how many of its things are new.'] : []),
   ] }
 }

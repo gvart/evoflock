@@ -348,8 +348,9 @@ their person's plan, so each start is a line with a switch on the extension's ro
 - Only what comes after the yes starts a job. `new`: an item whose `id` was not there. `changed`: an item that was there and
   whose fields in `of` differ; without `of` every picked field counts, so name them. `before`: so many `minutes` before the
   time in the field `at`.
-- The agent is told the person's words, and of the item only its `title` (120 letters) and its `link` (https). They are
-  marked as coming from outside, never as the person's words. Nothing else of the item is handed on.
+- The agent is told the person's words, and of the item only its `title` (120 letters) and its `link`: https, and to a host
+  among your `reaches`, else the link is left out. They are marked as coming from outside, never as the person's words, and
+  nothing else of the item is handed on. Such a job gives its agent no right it did not have: what asks first still asks.
 - The read is asked as often as its `every` says, never more often than once a minute.
 - An update that changes a start, its read, or where the extension connects switches that start off, and its row says
   so. One that the update leaves alone stays on. Removing the extension ends its starts.

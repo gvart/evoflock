@@ -637,7 +637,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           let key = 'n'
           if (st.when === 'changed') key = createHash('sha256').update(JSON.stringify((st.of ?? Object.keys(i).filter((k) => k !== 'id').sort()).map((k) => [k, i[k] ?? null]))).digest('hex').slice(0, 24)
           if (st.when === 'before') { const at = typeof i[st.at!] === 'string' || typeof i[st.at!] === 'number' ? new Date(i[st.at!] as string | number).getTime() : NaN; if (!(t >= at - st.minutes! * 60_000 && t < at)) return []; key = String(at) }
-          const link = typeof i.link === 'string' && /^https:\/\//.test(i.link) && i.link.length <= 2000 ? i.link : null
+          // a link is handed to an agent only when it leads to a host the extension named, which its person saw before the yes
+          const to = typeof i.link === 'string' && i.link.length <= 2000 ? URL.parse(i.link) : null, link = to && to.protocol === 'https:' && !to.username && !to.password && (p.reaches ?? []).includes(to.hostname) ? to.href : null
           return [{ id, key, title: short(i.title, 120), link }]
         })
         return yes({ startLook: { what: startWhat(p, st), extension: p.name, name: st.name, when: st.when, service: x.name, items } })
