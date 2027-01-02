@@ -115,11 +115,12 @@ class NeedsYes extends Error {
 /** What is told of a call that is about to be made: whether it only looks. What it gives back hears how it went: the status,
  *  or null when it never reached the service. It throws when the call may not be made. */
 /** What the home's projects allow at GitHub: see Delivers. */
-export type Delivery = { passes: { repo: string; number: number; commit: string; creature: number; life: number }[]; undo: { repo: string; number: number; creature: number; life: number }[]; operators: { creature: number; life: number }[]; handed: { repo: string; creature: number; life: number }[]; /** how many new things somebody's team begins in a week at most */ paces: { creature: number; life: number; out: number }[] }
+export type Delivery = { passes: { repo: string; number: number; commit: string; creature: number; life: number }[]; undo: { repo: string; number: number; creature: number; life: number }[]; operators: { creature: number; life: number }[]; handed: { repo: string; creature: number; life: number }[]; /** how many new things somebody's team begins in a week at most */ paces: { creature: number; life: number; out: number }[]; /** the projects that are not over; null from a home that does not say */ open: number[] | null; /** who is in which, and its number for them */ teams: { creature: number; life: number; n: number; id: number; name: string; rests: boolean; out: number | null }[] }
 function deliveryFrom(v: Record<string, unknown>): Delivery {
   const int = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0, list = (x: unknown) => (Array.isArray(x) ? x.slice(0, 2000) as Record<string, unknown>[] : [])
   const who = (x: Record<string, unknown>) => x !== null && typeof x === 'object' && int(x.creature) && int(x.life), place = (x: Record<string, unknown>) => who(x) && typeof x.repo === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(x.repo), at = (x: Record<string, unknown>) => place(x) && int(x.number)
-  return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'], handed: list(v.handed).filter(place) as Delivery['handed'], paces: list(v.paces).filter((x) => who(x) && int(x.out) && x.out !== 0) as Delivery['paces'] }
+  return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'], handed: list(v.handed).filter(place) as Delivery['handed'], paces: list(v.paces).filter((x) => who(x) && int(x.out) && x.out !== 0) as Delivery['paces'],
+    open: Array.isArray(v.open) ? (v.open as unknown[]).filter(int) as number[] : null, teams: list(v.teams).filter((x) => who(x) && int(x.n) && int(x.id) && typeof x.name === 'string').map((x) => ({ creature: x.creature, life: x.life, n: x.n, id: x.id, name: (x.name as string).slice(0, 200), rests: x.rests === true, out: int(x.out) && x.out !== 0 ? x.out : null })) as Delivery['teams'] }
 }
 const minuteOf = (t: number, zone: string) => shownTime(t, zone).slice(0, 16).replace('T', ', ')
 /** The first thing the person reads of a call that went out before, or may have: a second yes puts it there twice. */
@@ -322,7 +323,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
   /** What the teams allow at GitHub, as the home told it last. It is not kept: the home says it again every half minute. */
-  let delivery: Delivery = { passes: [], undo: [], operators: [], handed: [], paces: [] }
+  let delivery: Delivery = { passes: [], undo: [], operators: [], handed: [], paces: [], open: null, teams: [] }
   let told = false
   const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const deliveryOf = (creature: number, life: number): Delivers => {
@@ -366,9 +367,9 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   /** What was to go out while nobody said yes gets a new day, and the card says so before the person is asked again. */
   function moveDue(a: Asks): void {
     const by = new Map<string, AskRow[]>(), z = zone(), now = Date.now()
-    for (const r of a.planned()) { const k = `${r.creature} ${r.life}`, l = by.get(k); if (l) l.push(r); else by.set(k, [r]) }
+    for (const r of a.planned()) { const k = `${r.creature} ${r.life} ${r.project ?? ''}`, l = by.get(k); if (l) l.push(r); else by.set(k, [r]) }
     for (const l of by.values()) {
-      const out = Math.max(0, ...delivery.paces.filter((p) => p.creature === l[0]!.creature && p.life === l[0]!.life).map((p) => p.out))
+      const own = l[0]!.project == null ? undefined : delivery.teams.find((p) => p.id === l[0]!.project), out = own ? own.out ?? 0 : Math.max(0, ...delivery.paces.filter((p) => p.creature === l[0]!.creature && p.life === l[0]!.life).map((p) => p.out))
       for (const [id, at] of dueAgain(l.map((r) => ({ id: r.id, due: r.due!, at: r.movedTo ?? r.due!, fixed: r.state !== 'waiting' })), now, out ? 7 * 86_400_000 / out : null)) {
         const r = l.find((x) => x.id === id)!, was = dayAndTime(r.movedTo ?? r.due!, z), day = dayAndTime(at, z)
         const line = { name: 'New day', value: r.due! <= now ? `${day}. It was to go out ${dayAndTime(r.due!, z)}, and waited for your yes` : `${day}. What waited before it goes out first` }
@@ -452,8 +453,10 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
         if (!(err instanceof NeedsYes)) throw err
+        const team = typeof v.project === 'number' ? delivery.teams.find((x) => x.creature === me && x.life === lifeOf(now, me) && x.n === v.project) : undefined
+        if (typeof v.project === 'number' && told && !team) throw new Refused(400, 'you are in no project with that number: project_look shows yours')
         const was = err.back ? null : askable().before({ connection: now.id, call: err.call }), shown = err.tool?.shown
-        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: shown && was ? { ...shown, lines: [beforeLine(was, zone()), ...shown.lines] } : shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call, back: err.back, ...(err.tool?.long ? { long: true } : {}), due: dueOf(err.call.path, err.call.body, zone()) })
+        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: shown && was ? { ...shown, lines: [beforeLine(was, zone()), ...shown.lines] } : shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call, back: err.back, ...(err.tool?.long ? { long: true } : {}), due: dueOf(err.call.path, err.call.body, zone()), project: team?.id ?? null })
         moveDue(askable())
         const moved = askable().get(ask)?.movedTo ?? null
         how = `waits for a yes (${ask})`
@@ -498,6 +501,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   async function person(req: IncomingMessage, res: ServerResponse, address: string, query = ''): Promise<void> {
     if (address === '/delivery') {
       delivery = deliveryFrom(await bodyOf(req, 512 * 1024)); told = true
+      if (delivery.open) for (const r of asks()?.endedBut(delivery.open) ?? []) files()?.done(heldIn(r.call.body))
       return json(res, {})
     }
     if (address === '/uses') {
@@ -549,7 +553,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const s = readable(), tokens = readTokens(dir)
       moveDue(a)
       lookAtSent(a).catch((err: Error) => console.error('looking at what went out:', err.message))
-      return json(res, { asks: a.list((r) => stillHas(r, s, tokens) !== undefined) })
+      return json(res, { asks: a.list((r) => stillHas(r, s, tokens) !== undefined, (r) => { const t = r.project == null ? undefined : delivery.teams.find((x) => x.id === r.project); return t ? `${t.name}${t.rests ? ', on pause now' : ''}` : null }) })
     }
     const [, id, body, file] = /^\/asks\/(c[0-9a-f]{12})(?:(\/body)|\/file\/(\d{1,2}))?$/.exec(address) ?? []
     // a day that is over by now moves before the yes counts: nothing goes out at once that was planned

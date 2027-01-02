@@ -11,11 +11,11 @@ export type AskState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone'
 export type Does = 'sends' | 'pays' | 'deletes' | 'changes'
 /** A call of a tool as a person reads it: which one, and each of its inputs in words. */
 export type AskShown = { tool?: string; /** what whoever asks wants to do, after "wants to" */ wants?: string; lines: Line[]; /** pictures and films among its files, which the page can show; n: which file */ files?: { n: number; name: string; type: string; size: number }[] }
-export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call; shown?: AskShown | null; /** the service was asked already, and wants this answered first */ back?: Back | null; /** a post or an upload: nothing is lost by waiting, and making it again costs work, so it waits longer */ long?: boolean; /** when it is to go out, as it says itself */ due?: number | null }
+export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call; shown?: AskShown | null; /** the service was asked already, and wants this answered first */ back?: Back | null; /** a post or an upload: nothing is lost by waiting, and making it again costs work, so it waits longer */ long?: boolean; /** when it is to go out, as it says itself */ due?: number | null; /** the project it was asked for */ project?: number | null }
 export type AskRow = NewAsk & { id: string; at: number; state: AskState; answeredAt: number | null; status: number | null; say: string | null; /** what was found wrong with it after it went out */ trouble: string | null; /** the new day it got when nobody had said yes by the first one */ movedTo: number | null }
 export type AskView = { id: string; creature: number; at: number; connection: { id: string; name: string; kind: string }; does: Does; method: string; to: string; path: string; headers: Record<string, string>
   /** what is sent: its size, and its beginning when it is text */ size: number; text: string | null; /** there is more than `text` shows */ more: boolean; /** what stands in the place of `text` for a tool */ shown: AskShown | null; /** what the service itself lets a person choose from, and how it calls a no */ choices?: { value: string; label: string }[]; no?: string
-  why: string | null; state: AskState; answeredAt: number | null; /** what the service answered */ status: number | null; say: string | null; /** it waited until nobody was asked any more */ lapsed?: true; /** what was found wrong with it after it went out */ trouble?: string }
+  why: string | null; state: AskState; answeredAt: number | null; /** what the service answered */ status: number | null; say: string | null; /** it waited until nobody was asked any more */ lapsed?: true; /** what was found wrong with it after it went out */ trouble?: string; /** the project it is for, where whoever asked said so */ project?: number }
 
 const DAY = 86_400_000
 /** how long a question waits, and how long it is kept after that */
@@ -60,17 +60,17 @@ export function openAsks(file: string, now: () => number) {
   // and before the same was known again
   if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'goods')) db.exec('ALTER TABLE asks ADD COLUMN goods TEXT')
   // and before it was looked at again once it was out, and posts waited longer
-  for (const [c, type] of [['waits_until', 'INTEGER'], ['out_at', 'INTEGER'], ['look_at', 'INTEGER'], ['looked_at', 'INTEGER'], ['trouble', 'TEXT'], ['due_at', 'INTEGER'], ['moved_to', 'INTEGER']]) if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((x) => x.name === c)) db.exec(`ALTER TABLE asks ADD COLUMN ${c} ${type}`)
+  for (const [c, type] of [['waits_until', 'INTEGER'], ['out_at', 'INTEGER'], ['look_at', 'INTEGER'], ['looked_at', 'INTEGER'], ['trouble', 'TEXT'], ['due_at', 'INTEGER'], ['moved_to', 'INTEGER'], ['project', 'INTEGER']]) if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((x) => x.name === c)) db.exec(`ALTER TABLE asks ADD COLUMN ${c} ${type}`)
   // whether it reached the service cannot be told, so it is not made again
   db.prepare("UPDATE asks SET state = 'failed', answered_at = ?, say = 'the relay stopped in the middle of it: it may have been done, or not: look before you do it again', body = NULL WHERE state = 'running'").run(now())
   const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as Row[]
   const rowOf = (r: Row): AskRow => ({ id: r.id as string, creature: r.creature as number, life: r.life as number, mark: r.mark as string, connection: r.connection as string, name: r.name as string, kind: r.kind as string, does: r.does as Does, to: r.dest as string, why: r.why as string | null,
     call: { method: r.method as string, path: r.path as string, headers: JSON.parse(r.headers as string) as Record<string, string>, ...(r.body ? { body: Buffer.from(r.body as Uint8Array) } : {}) },
-    at: r.at as number, state: r.state as AskState, answeredAt: r.answered_at as number | null, status: r.status as number | null, say: r.say as string | null, shown: r.shown ? JSON.parse(r.shown as string) as AskShown : null, back: r.back ? JSON.parse(r.back as string) as Back : null, long: r.waits_until !== null, trouble: r.trouble as string | null, due: r.due_at as number | null, movedTo: r.moved_to as number | null })
+    at: r.at as number, state: r.state as AskState, answeredAt: r.answered_at as number | null, status: r.status as number | null, say: r.say as string | null, shown: r.shown ? JSON.parse(r.shown as string) as AskShown : null, back: r.back ? JSON.parse(r.back as string) as Back : null, long: r.waits_until !== null, trouble: r.trouble as string | null, due: r.due_at as number | null, movedTo: r.moved_to as number | null, project: r.project as number | null })
   const viewOf = (r: AskRow): AskView => {
     const text = r.call.body ? textOf(r.call.body) : null, lines = r.shown?.lines.map((l) => ({ name: visible(l.name), value: visible(l.value), ...(l.rich ? { rich: true as const } : {}) })), cut = lines?.map((l) => ({ ...l, value: l.value.slice(0, SHOWN_LINE) }))
     return { id: r.id, creature: r.creature, at: r.at, connection: { id: r.connection, name: r.name, kind: r.kind }, does: r.does, method: r.call.method, to: r.to, path: r.call.path, headers: r.call.headers ?? {},
-      size: r.call.body?.length ?? 0, text: text === null ? null : text.slice(0, SHOWN), more: cut ? cut.some((l, i) => l.value.length < lines![i]!.value.length) : r.call.body !== undefined && (text === null || text.length > SHOWN), shown: cut ? { ...r.shown, lines: cut } : null, ...(r.back ? { choices: r.back.choices.map((c) => ({ value: c.value, label: visible(c.label) })), ...(r.back.no ? { no: visible(r.back.no) } : {}) } : {}), why: r.why, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say, ...(r.state === 'gone' && r.say?.startsWith(LAPSED) ? { lapsed: true as const } : {}), ...(r.trouble ? { trouble: r.trouble } : {}) }
+      size: r.call.body?.length ?? 0, text: text === null ? null : text.slice(0, SHOWN), more: cut ? cut.some((l, i) => l.value.length < lines![i]!.value.length) : r.call.body !== undefined && (text === null || text.length > SHOWN), shown: cut ? { ...r.shown, lines: cut } : null, ...(r.back ? { choices: r.back.choices.map((c) => ({ value: c.value, label: visible(c.label) })), ...(r.back.no ? { no: visible(r.back.no) } : {}) } : {}), why: r.why, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say, ...(r.state === 'gone' && r.say?.startsWith(LAPSED) ? { lapsed: true as const } : {}), ...(r.trouble ? { trouble: r.trouble } : {}), ...(r.project ? { project: r.project } : {}) }
   }
   const end = (id: string, state: AskState, say: string | null, status: number | null = null) => db.prepare('UPDATE asks SET state = ?, answered_at = ?, say = ?, status = ?, back = NULL WHERE id = ?').run(state, now(), say, status, id)
   function sweep(): void {
@@ -98,20 +98,27 @@ export function openAsks(file: string, now: () => number) {
       const { n, size } = db.prepare("SELECT count(*) AS n, coalesce(sum(length(body)), 0) AS size FROM asks WHERE creature = ? AND state = 'waiting'").get(a.creature) as { n: number; size: number }
       if (n >= MAX_WAITING || size + (a.call.body?.length ?? 0) > MAX_BYTES) throw new Refused(429, 'too much waits for a yes from your person already; ask again when they have answered')
       const id = `c${randomBytes(6).toString('hex')}`
-      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, goods, waits_until, due_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
-        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null, goodsOf(a), a.long ? now() + WAITS_LONG_MS : null, a.due ?? null)
+      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, goods, waits_until, due_at, project, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
+        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null, goodsOf(a), a.long ? now() + WAITS_LONG_MS : null, a.due ?? null, a.project ?? null)
       return id
     },
     /** All that wait and all that were answered lately, the newest first. `still`: whether one that waits can still be made. */
-    list(still: (r: AskRow) => boolean): AskView[] {
+    list(still: (r: AskRow) => boolean, /** the name of its project, which the person reads first */ project: (r: AskRow) => string | null = () => null): AskView[] {
       sweep()
       return all('SELECT * FROM asks ORDER BY at DESC, rowid DESC LIMIT ?', MAX_LIST).map((x) => {
         const r = rowOf(x)
         if (r.state === 'waiting' && !still(r)) { end(r.id, 'gone', 'the connection was taken back, or it lives no more'); return viewOf(get(r.id)!) }
-        return viewOf(r)
+        const name = r.state === 'waiting' && r.shown ? project(r) : null
+        return viewOf(name ? { ...r, shown: { ...r.shown!, lines: [{ name: 'Project', value: name }, ...r.shown!.lines] } } : r)
       })
     },
     get,
+    /** What was asked for a project that is over waits no more. */
+    endedBut(open: number[]): AskRow[] {
+      const l = all("SELECT * FROM asks WHERE state = 'waiting' AND project IS NOT NULL").map(rowOf).filter((r) => !open.includes(r.project!))
+      for (const r of l) end(r.id, 'gone', 'the project it was for has ended')
+      return l
+    },
     /** The large files that a call which waits, or is being made, needs. */
     held: (): Set<string> => new Set(all("SELECT body FROM asks WHERE state IN ('waiting', 'running') AND body IS NOT NULL").flatMap((r) => heldIn(Buffer.from(r.body as Uint8Array)))),
     /** True for one caller only: whoever gets it makes the call. */

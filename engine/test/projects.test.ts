@@ -258,3 +258,13 @@ test("with several projects, what is ready beside the step it is at is not told 
   assert.match(free, /"Moss" is stuck with step 1, "List"/);
   assert.doesNotMatch(free, /Nothing in it waits for you now/);
 });
+
+test("in several projects at once: which is which is said first, and the long rules once", () => {
+  const one = mine({ handsOff: true, involve: [], role: "checker", roles: {}, steps: [step(1, { who: "you", state: "ready", station: "check", builtBy: "Moss" })] }).projects[0]!;
+  const text = projectLines({ working: false, projects: [one, { ...one, project: 2, name: "Shop" }] })!;
+  assert.match(text, /You are in 2, and the one where something has waited for you longest stands first\. Keep them apart/);
+  assert.equal(text.match(/Your person handed this over: they are told/g)!.length, 1);
+  assert.equal(text.match(/Look at the work itself/g)!.length, 1);
+  assert.match(text, /"Shop"[^]*Your person handed this one over as well[^]*Check it as said above\./);
+  assert.doesNotMatch(projectLines({ working: false, projects: [one] })!, /Keep them apart/);
+});

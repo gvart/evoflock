@@ -1135,7 +1135,7 @@ test('anyone in the team takes back what is out and breaks things, and it is che
 test('a step carries its pull request, the check says which commit it saw, and only that is let out', () => {
   const { all, act, me } = world(), C = 'c'.repeat(40)
   const p = all.start(all.create({ ...SHOP, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Pay', who: 2, after: [0] }] }).id)
-  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [me(4)], handed: [], paces: [] })
+  { const { open: _, teams: __, ...d } = all.delivery(); assert.deepEqual(d, { passes: [], undo: [], operators: [me(4)], handed: [], paces: [] }) }
   no(() => act(2, 'hand_in', { step: 1, text: 'The cart.', pull_request: 'see my branch' }), /owner\/project#12/)
   act(2, 'hand_in', { step: 1, text: 'The cart.', pull_request: 'https://github.com/gvart/tide-clock/pull/12' })
   assert.deepEqual([step(all, p.id, 1).pull, step(all, p.id, 1).commit], ['gvart/tide-clock#12', null])
@@ -1173,7 +1173,7 @@ test('a step carries its pull request, the check says which commit it saw, and o
   act(3, 'pass', { step: 1, text: 'Looked.', commit: C })
   assert.equal(all.delivery().passes.length, 1)
   all.pause(p.id)
-  assert.deepEqual(all.delivery(), { passes: [], undo: [], operators: [], handed: [], paces: [] })
+  { const { open: _, teams: __, ...d } = all.delivery(); assert.deepEqual(d, { passes: [], undo: [], operators: [], handed: [], paces: [] }) }
 })
 
 // ---- told, not asked
@@ -1728,4 +1728,28 @@ test('a ticket done for more than 45 days is put away from the board and kept: n
   all.settle(); assert.equal(at(1).away, null)
   now.t += 46 * 86_400_000; all.settle(); assert.notEqual(at(1).away, null)
   assert.ok(all.log(p.id).some((l) => l.what === 'brought back'))
+})
+
+test('several projects at once: what waits longest comes first, a number is not taken for that of another, and what came in does not stop the list', () => {
+  const { all, act, chat, me, now } = world()
+  for (const id of [1, 2, 3, 4]) chat.knows(me(id), 'jobs only endless stations')
+  const make = (name: string) => all.create({ name, team: [1, 2, 3, 4], lead: 1, most: 5, endless: true, handsOff: true, rhythm: { days: ['mon'], time: '09:00', zone: 'UTC', report: 'mon' }, roles: { 2: 'builder', 3: 'checker', 4: 'operator' }, steps: [1, 2].map((n) => ({ title: `${name} ${n}`, who: 2, hope: 'better' })) }).id
+  const a = make('A'); now.t += 1000
+  const b = make('B'); for (const p of [a, b]) if (all.get(p).state !== 'running') all.start(p)
+  const order = (n: number) => all.seenBy(me(n))!.projects.map((p) => p.name)
+  act(1, 'page', { project: 1, page: { repo: 'x/a' } }); act(1, 'page', { project: 2, page: { repo: 'x/b' } })
+  assert.deepEqual(order(2), ['A', 'B'])
+  act(2, 'take', { project: 2, step: 1 }); assert.deepEqual(order(2), ['B', 'A'], 'what it is at stands first')
+  assert.throws(() => act(2, 'hand_in', { project: 1, step: 1, text: 'done' }), /you are at step 1 of "B", and this is step 1 of "A"/)
+  assert.throws(() => act(2, 'hand_in', { project: 2, step: 1, text: 'done', pull_request: 'x/a#4' }), /that pull request is in x\/a, the code of your project "A"/)
+  act(2, 'hand_in', { project: 2, step: 1, text: 'done', pull_request: 'x/b#4' }); now.t += 1000
+  act(2, 'hand_in', { project: 1, step: 1, text: 'done' }); assert.deepEqual(order(3), ['B', 'A'], 'the check that waits longer stands first')
+  const d = all.delivery(); assert.deepEqual(d.open, [a, b]); assert.deepEqual(d.teams.filter((x) => x.creature === 4).map((x) => [x.n, x.id, x.name, x.rests]), [[1, a, 'A', false], [2, b, 'B', false]])
+  all.pause(b); assert.deepEqual([order(3), all.delivery().teams.find((x) => x.id === b)!.rests], [['A', 'B'], true])
+  // what came in stands at the top and is for whoever leads; nobody saw to it for a day
+  all.ticket(a, { title: 'Too late', text: '', link: null, from: 'GitHub' })
+  act(3, 'pass', { project: 1, step: 1, text: 'ok' }); act(4, 'pass', { project: 1, step: 1, text: 'out' }); all.turns()
+  const second = () => all.get(a).steps.find((s) => s.title === 'A 2')!.state
+  assert.equal(second(), 'waits'); now.t += 23 * 3_600_000; all.turns(); assert.equal(second(), 'waits'); now.t += 2 * 3_600_000; all.turns(); assert.equal(second(), 'ready')
+  all.end(b); assert.deepEqual(all.delivery().open, [a])
 })
