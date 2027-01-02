@@ -6,6 +6,7 @@ import { colourOf, creature, drafted } from './lib/creature.js'
 import { atWork, lineOf } from './lib/trainings.js'
 import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, unset, untried, waitsIn } from './lib/house.js'
 import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
+import { initKeyboard } from './lib/keyboard.js'
 import { initLook, onLook, size } from './lib/look.js'
 import { arranged, changedBy, firstPage, initOwnLook, inOrder, loadLooks, onOwnLook, screens, showOriginal, standIn, standsFor } from './lib/own-look.js'
 import { initMenu, menuFor } from './lib/menu.js'
@@ -428,7 +429,7 @@ function begin() {
   draw($('pg'), html`<a class="skip" href="#page" onclick=${(e) => { e.preventDefault(); $('page').lastElementChild?.focus() }}>Skip to the page</a><div id="menu" style="flex:none"></div><div class="pcol"><header id="its" style="flex:none"></header><div id="flask" role="complementary" aria-label="The Lab"></div><main id="page" data-own></main><div data-edge data-own aria-hidden="true"></div></div><span class="lqd" data-own aria-hidden="true"></span><div id="edge" class="ldg" data-own role="complementary" aria-label="Chats with news"></div>${GOO}`)
   document.querySelector('[data-edge]').innerHTML = '<svg viewBox="0 0 120 836" preserveAspectRatio="none"><path class="ef" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836z"></path><path class="es" d="M120 0C118 130 92 190 58 270C22 354 14 430 40 520C62 600 112 690 120 836" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"></path></svg>'
   document.querySelector('.lqd').innerHTML = '<span class="dr"></span><span class="ri"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span><span class="sp"></span>'
-  initLook(); initOwnLook(); initUi(); initPlaying(); initMenu(); initNative(); initEdge($('edge'))
+  initLook(); initKeyboard(); initOwnLook(); initUi(); initPlaying(); initMenu(); initNative(); initEdge($('edge'))
   menuFor('creature', (e) => { const c = house.creatures.find((x) => String(x.id) === e.dataset.id); return c && { title: nameOf(c), items: [{ icon: 'house', text: 'Its page', key: 'o', do: () => { location.hash = href('home', { c: c.id }) } }, ...(c.alive ? [{ icon: 'talk', text: 'Write to it', key: 'w', do: () => talkTo({ creature: c.id }) }, { icon: 'jobs', text: 'Give it a job', key: 'j', do: () => { location.hash = href('jobs', { sub: ['new', c.id] }) } }] : []), '-', { icon: 'day', text: 'Its story', key: 's', do: () => { location.hash = href('story', { c: c.id }) } }, { icon: 'eye', text: 'Its mind', key: 'm', do: () => { location.hash = href('mind', { c: c.id }) } }, { icon: 'versions', text: 'Its versions', key: 'v', do: () => { location.hash = href('versions', { c: c.id }) } }] } })
   menuFor('page', () => ({ title: '', items: [{ icon: 'back', text: 'Back', key: 'b', do: () => history.back() }, { icon: 'talk', text: 'Write to someone', key: 'w', do: () => talkTo() }, ...(window.wrenApp ? [] : [{ icon: 'copy', text: 'Copy the address', key: 'c', do: () => navigator.clipboard?.writeText(location.href).then(() => say('Copied.')) }])] }))
   // somebody new has a talk at once: the chats are asked for again, once for each

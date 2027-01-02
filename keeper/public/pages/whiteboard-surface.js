@@ -19,7 +19,7 @@ const TOOLS = [
   { id: 'move', name: 'Move and choose', key: 'v', d: 'M5 3l14 9-6 1.500 4 6-2.500 1.500-4-6L5 19z' },
   { id: 'note', name: 'Note', key: 'n', d: 'M5 4h14v10l-5 6H5zM14 20v-6h5' },
   { id: 'text', name: 'Text', key: 't', d: 'M5 6V4h14v2M12 4v16M9 20h6' },
-  { id: 'shape', name: 'Shape', key: 's', d: 'M4 5h10v10H4zM13 21a6 6 0 1 0 0-.01' },
+  { id: 'shape', name: 'Shape', key: 's', d: 'M3.500 3.500h10v10h-10zM10 15.500a5.500 5.500 0 1 0 0-.01' },
   { id: 'line', name: 'Arrow from one thing to another', key: 'a', d: 'M5 19L19 5M10 5h9v9' },
   { id: 'section', name: 'Section', key: 'f', d: 'M4 8h16v12H4zM4 4h7' },
   { id: 'doc', name: 'Document', key: 'd', d: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7' },
@@ -542,6 +542,8 @@ const sendComment = async (cx, input, body) => {
   const r = await go(cx, () => post(`/whiteboards/${S.id}/comments`, { ...body, text }))
   if (!r?.thread) return
   input.value = ''; S.draft = null; S.talk = talkOf(r.thread)
+  // its box goes: the focus stays on the whiteboard instead of going to what stands first in it
+  surf(cx)?.focus({ preventScroll: true })
   if (r.told?.length) say(`${r.told.map((id) => nameOf(byId(id)) || `Agent ${id}`).join(', ')} ${r.told.length === 1 ? 'wakes' : 'wake'} for it and can answer here.`)
   cx.draw()
 }

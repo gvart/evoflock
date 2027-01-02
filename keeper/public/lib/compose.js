@@ -8,6 +8,7 @@ import { byId, house, living, nameOf } from './house.js'
 import { colourOf } from './creature.js'
 import { strand } from './strand.js'
 import { put, suggestAt, suggestKey } from './suggest.js'
+import { byFinger } from './keyboard.js'
 import { icon } from './ui.js'
 import { html } from './view.js'
 import { micButton } from './voice.js'
@@ -71,7 +72,7 @@ export function field({ S, id, room, label, holds, draw, /** after a letter: not
     if (suggestKey(room, e, t, draw)) return
     const f = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && FORMS.find((x) => x.key === e.key.toLowerCase())
     if (f) { e.preventDefault(); return form(t, f) }
-    if (e.key === 'Enter' && !e.isComposing) { if (e.shiftKey) return nextLine(e, t); e.preventDefault(); return send() }
+    if (e.key === 'Enter' && !e.isComposing) { if (e.shiftKey || byFinger()) return nextLine(e, t); e.preventDefault(); return send() }
     key?.(e)
   }}></textarea></div>`}`
 }

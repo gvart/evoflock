@@ -169,7 +169,7 @@ export function initUi() {
   document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target) }, true)
   addEventListener('resize', () => closeMenu())
   // the way back leads out of what stood in front of the page before
-  addEventListener('hashchange', () => { for (const b of [...boxes].reverse()) if (b.at !== location.hash) b.close(null) })
+  addEventListener('hashchange', () => { closeMenu(); for (const b of [...boxes].reverse()) if (b.at !== location.hash) b.close(null) })
   document.addEventListener('keydown', (e) => {
     const b = boxes.at(-1)
     if (b && e.key === 'Escape' && !menu) { e.preventDefault(); e.stopPropagation(); b.close(null); return }
