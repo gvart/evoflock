@@ -24,7 +24,7 @@ export function head(cx, line, { title = `${nameOf(cx.creature)}’s versions`, 
 /** What stands around one of them that is on its way (see app.js). */
 export const around = (cx, body) => html`${head(cx, '')}<div class="mainx vs-main">${body}</div>`
 /** For a creature whose life is over: nothing of it can change any more. */
-export const over = (cx) => html`${head(cx, 'Its life is over.')}${empty('Its versions went with it', 'You can look back at its life, and grow someone new from how it was at the end.', html`<a class="btn pri" href=${cx.href('lives')}>Look back</a>`)}`
+export const over = (cx) => html`${head(cx, 'Its life is over.')}${empty('Its versions went with it', 'You can look back at its life, and grow someone new from how it was at the end.', html`<a class="btn pri" href=${cx.href('lives', { sub: cx.creature?.lifeId == null ? [] : [cx.creature.id, cx.creature.lifeId] })}>Look back</a>`)}`
 /** Five sides of a nature: now, and what it is held against. `was`: null when it wasn't written down. */
 export const nature = (now, was, before, after = 'Now') => html`${TRAITS.map((t) => html`<div class="vs-tr"><span>${upper(t)}</span><span class="sm">${was ? shift(was[t], now[t]) : now[t] >= 65 ? 'a lot' : now[t] >= 35 ? 'some' : 'a little'}</span><span class="vs-tb" aria-hidden="true">${was ? html`<i style=${`left:${Math.min(was[t], now[t])}%;width:${Math.abs(was[t] - now[t])}%`}></i><u style=${`left:${was[t]}%`}></u>` : ''}<b style=${`left:${now[t]}%`}></b></span></div>`)}<p class="sm vs-key">${was ? html`<span><u aria-hidden="true"></u>${before}</span>` : ''}<span><b aria-hidden="true"></b>${after}</span></p>`
 

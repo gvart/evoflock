@@ -180,3 +180,19 @@ test('one that answers mail is told to lack a mailbox, and gets the one you conn
   await expect(page.getByRole('link', { name: 'Go to Fern' })).toHaveAttribute('href', /#\/c\/2$|#\/c\/2\//)
   expect(wrong).toEqual([])
 })
+
+test('one that has not woken yet has no mind to read: its pages say that, and its life knows its last day', async ({ page }) => {
+  const wrong = await enter(page)
+  for (const name of ['How should it live?', 'What will it think with?', 'Where does it live, and with whom?', 'Anything to tell it first?']) { await next(page); await title(page, name) }
+  await page.getByLabel(/^Its name/).fill('Fern')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByRole('link', { name: 'Go to its page' }).or(page.getByRole('link', { name: 'Go to Fern' }))).toBeVisible()
+  for (const at of ['mind', 'memories', 'wake', 'genome']) {
+    await page.goto(`${house.base}/#/c/2/${at}`)
+    await expect(page.getByText('Fern has not been awake yet')).toHaveCount(1)
+    await page.goto(`${house.base}/#/c/2/life`)
+    await expect(page.getByRole('heading', { name: 'What happens on day 30' })).toHaveCount(1)
+    await expect(page.getByText('Fern has not been awake yet')).toHaveCount(0)
+  }
+  expect(wrong).toEqual([])
+})

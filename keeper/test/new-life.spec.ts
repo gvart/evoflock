@@ -30,3 +30,19 @@ for (const theme of ['dark', 'light']) test(`half way through it stands in the m
   expect(await unreadable(page)).toEqual([])
   await fits(page)
 })
+test('when its life is over its mind and days don’t fail: they lead to the look back at it', async ({ page }) => {
+  const wrong = await enter(page, house.base, '#/c/3/life')
+  const ok = await page.evaluate(async () => (await fetch('/api/c/3/creature/end', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pip' }) })).json())
+  expect(ok).toMatchObject({ ok: true })
+  await page.reload()
+  for (const at of ['mind', 'memories', 'beliefs', 'wake']) {
+    await page.goto(`${house.base}/#/c/3/${at}`)
+    await expect(page.getByRole('heading', { level: 1, name: 'Pip’s life is over' })).toHaveCount(1)
+    await page.goto(`${house.base}/#/c/3/story`)
+    await expect(page.getByText('It made no folder for anything.')).toHaveCount(1)
+    await expect(page.getByText('This page didn’t load')).toHaveCount(0)
+  }
+  await page.locator('#page').getByRole('link', { name: 'Look back at its life' }).click()
+  await expect(page.getByRole('heading', { name: /^Pip lived for 1 day/ })).toBeVisible()
+  expect(wrong).toEqual([])
+})
