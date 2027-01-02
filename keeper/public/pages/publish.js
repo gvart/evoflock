@@ -123,7 +123,7 @@ async function publish(cx) {
     say(`${r.state === 'waits' ? `${r.name} is there. Somebody at evoflock.com looks at it before others see it.` : `${r.name} is public now.`}${text}`, text ? { bad: true } : undefined)
     void askShared().catch(() => {})
     cx.go('manage', { sub: r.slug })
-  } catch (err) { if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message }) }
+  } catch (err) { s.unsure = /can’t tell whether/.test(err.message); if (id !== s.up?.id) void desk('drop', { id }).catch(() => {}); if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message }) }
 }
 /** The agent that wrote the draft hears what to change, and what it prepared waits no more. */
 async function sendBack(cx) {
@@ -311,7 +311,7 @@ export default {
     if (!d) return ''
     if (d.none) return html`<div class="mainx"><h1 class="vh">Publish</h1>${empty('There is nothing to publish here', 'This agent or draft is not here any more.', html`<a class="btn pri" href=${cx.href('agents', { sub: 'drafts' })}>To the drafts</a>`)}</div>`
     const on = s.up ? s.step : null, t = on ? target(cx) : null
-    return html`<div class="mainx dr-pg"><a class="tx dr-bk" href=${d.who.back.to}>${icon('back', 16)}${d.who.back.name}</a><header class="dr-h">${creature(d.who.creature ?? null, 48, d.who.creature ? {} : { colour: colourFor(d.who.name), awake: false })}<div><h1>Publish ${t ? `a new version of ${t.name}` : d.who.name}</h1></div><span class="pb-no">${icon('lock', 16)}Nothing is public yet</span></header>${on ? steps(cx, on) : ''}
+    return html`<div class="mainx dr-pg"><a class="tx dr-bk" href=${d.who.back.to}>${icon('back', 16)}${d.who.back.name}</a><header class="dr-h">${creature(d.who.creature ?? null, 48, d.who.creature ? {} : { colour: colourFor(d.who.name), awake: false })}<div><h1>Publish ${t ? `a new version of ${t.name}` : d.who.name}</h1></div><span class="pb-no">${s.unsure ? html`${icon('warn', 16)}It may be public already` : html`${icon('lock', 16)}Nothing is public yet`}</span></header>${on ? steps(cx, on) : ''}
 ${on ? writtenBy(cx) : ''}${on === 'read' ? readStep(cx) : on === 'page' ? pageStep(cx) : on === 'proof' ? proofStep(cx) : gate(cx)}</div>`
   },
 }

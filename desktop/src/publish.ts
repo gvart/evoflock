@@ -34,6 +34,8 @@ function markOf(genome: unknown): string {
   const { licence: _, made: _m, signed: _s, prev: _p, ...rest } = genome
   return createHash('sha256').update(JSON.stringify(sorted(rest))).digest('hex')
 }
+/** No answer came. Whether the site did what it was asked is not known then. */
+class Silent extends Error { readonly quick: boolean; constructor(host: string, quick: boolean, why = 'can’t be reached from this computer') { super(`${host} ${why}. Try again later.`); this.quick = quick } }
 const only = (v: unknown, keys: string[]): Obj => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k]) => keys.includes(k)))
 
 export class Publish {
@@ -45,6 +47,8 @@ export class Publish {
   private trouble: string | null = null
   /** what was shown to the person, by the number of the upload */
   private readonly shown = new Map<string, { sha256: string; mark: string }>()
+  /** published without an answer, by the number of the upload that was read: the name it has there, and the versions of before */
+  private readonly unsure = new Map<string, { name: string; was: Map<string, number> }>()
 
   constructor(o: PublishOptions) {
     this.o = o; this.base = o.base ?? SITE; this.clock = o.clock ?? Date.now
@@ -58,12 +62,13 @@ export class Publish {
 
   private async ask(path: string, init: RequestInit, key: string | null): Promise<{ status: number; v: unknown }> {
     let r: Response, body: string
+    const since = Date.now()
     try {
       r = await this.o.fetcher(`${this.base}${path}`, { ...init, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT), headers: { ...init.headers, ...(init.body ? { 'content-type': 'application/json' } : {}), ...(key ? { authorization: `Bearer ${key}` } : {}) } })
       const b = await r.arrayBuffer()
       if (b.byteLength > MAX_ANSWER) throw new Error('too much')
       body = Buffer.from(b).toString('utf8')
-    } catch { throw new Error(`${this.host} can’t be reached from this computer. Nothing was changed there, as far as this app knows.`) }
+    } catch { throw new Silent(this.host, Date.now() - since < 5000) }
     let v: unknown = null
     try { v = JSON.parse(body) } catch { /* said by whoever asked */ }
     return { status: r.status, v }
@@ -82,9 +87,20 @@ export class Publish {
       if (this.kept === k) { this.drop(); this.trouble = `This computer may not publish any more: its yes was taken back on ${this.host}.` }
       throw new Error(`This computer may not publish any more: its yes was taken back on ${this.host}.`)
     }
+    // no words of the site: something before it gave up, and the site may have done it all the same
+    if (status >= 500 && !isObj(v)) throw new Silent(this.host, true, 'could not do it now')
     if (status !== 200 || !isObj(v)) throw new Error((isObj(v) && text(v.error, 300)) || `${this.host} could not do it now. Try again later.`)
     return v
   }
+
+  /** For what may be done twice and is then the same: a change, or taking off. It is asked once more when the line broke. */
+  private async surely(path: string, body: unknown): Promise<Obj> {
+    const put = () => this.own(path, 'PUT', body)
+    try {
+      return await put().catch(async (err: unknown) => { if (!(err instanceof Silent) || !err.quick) throw err; await this.rest(); return put() })
+    } catch (err) { throw err instanceof Silent ? new Error(`${this.host} didn’t answer, so this app can’t tell whether it was done. Try again in a moment: twice does no harm.`) : err }
+  }
+  private readonly rest = () => new Promise<void>((r) => { setTimeout(r, this.o.every ?? 1000) })
 
   // ---- the one yes for this computer
   view(): PublishView {
@@ -135,7 +151,7 @@ export class Publish {
       writeFileSync(`${this.o.file}.new`, safe.close(JSON.stringify(k)), { mode: 0o600 }); renameSync(`${this.o.file}.new`, this.o.file)
     } catch (err) { console.error('the key for publishing was not kept:', (err as Error).message) }
   }
-  private drop(): void { this.kept = null; this.shown.clear(); rmSync(this.o.file, { force: true }) }
+  private drop(): void { this.kept = null; this.shown.clear(); this.unsure.clear(); rmSync(this.o.file, { force: true }) }
   /** Takes the yes back, here and on the site. */
   async end(): Promise<PublishView> {
     this.cancel()
@@ -162,18 +178,36 @@ export class Publish {
   async publish(arg: unknown): Promise<Obj> {
     const a = isObj(arg) ? arg : {}, was = this.shown.get(String(a.read))
     if (!was) throw new Error('Read all of it first.')
+    const read = String(a.read), before = this.unsure.get(read), there = before && await this.done(before)
+    if (there) { this.shown.delete(read); this.unsure.delete(read); return there }
     const now = await this.upload(a.id)
     if (a.id === a.read ? now.sha256 !== was.sha256 : now.mark !== was.mark) throw new Error('The file changed after you read it. Nothing was published. Read it once more.')
-    const r = await this.own(`/api/uploads/${now.id}/publish`, 'POST', { read: true, sha256: now.sha256, form: only(a.form, FORM) })
-    this.shown.delete(String(a.read))
+    const form = only(a.form, FORM), to = isObj(now.v.agent) ? text(now.v.agent.name, 200) : '', asked = { name: text(form.name, 200) || to, was: await this.latest() }
+    let r: Obj
+    try { r = await this.own(`/api/uploads/${now.id}/publish`, 'POST', { read: true, sha256: now.sha256, form }) } catch (err) {
+      if (!(err instanceof Silent)) throw err
+      // it can be public although its answer never came: the site is asked what is there, now and at the next press
+      this.unsure.set(read, asked)
+      await this.rest()
+      let found: Obj | null
+      try { found = await this.done(asked) } catch { throw new Error(`${this.host} didn’t answer, so this app can’t tell whether ${asked.name} is public now. Press again in a moment: it looks there first and publishes nothing twice.`) }
+      if (!found) throw new Error(`${this.host} didn’t answer, and ${asked.name} is not public. Try again in a moment.`)
+      r = found
+    }
+    this.shown.delete(read); this.unsure.delete(read)
     return r
   }
+  private async mine(): Promise<Obj[]> { const v = await this.own('/api/me'); return Array.isArray(v.agents) ? v.agents.filter(isObj) : [] }
+  /** The newest version of each of theirs. */
+  private async latest(): Promise<Map<string, number>> { return new Map((await this.mine()).map((a) => [text(a.slug, 60), Number(a.latest)])) }
+  /** What was published without an answer, when it is there: an agent of that name with a version that was not there before. */
+  private async done(u: { name: string; was: Map<string, number> }): Promise<Obj | null> { return (await this.mine()).find((a) => a.name === u.name && Number(a.latest) > (u.was.get(text(a.slug, 60)) ?? 0)) ?? null }
   async remove(id: unknown): Promise<Obj> { if (typeof id !== 'string' || !UPLOAD.test(id)) throw new Error('no such file'); this.shown.delete(id); return this.own(`/api/uploads/${id}`, 'DELETE') }
 
   // ---- what is public
   private at(slug: unknown): string { if (typeof slug !== 'string' || !NAME.test(slug)) throw new Error('no such agent'); return `/api/mine/${slug}` }
-  change(arg: unknown): Promise<Obj> { const a = isObj(arg) ? arg : {}; return this.own(this.at(a.slug), 'PUT', only(a.page, PAGE)) }
-  off(arg: unknown): Promise<Obj> { const a = isObj(arg) ? arg : {}; if (typeof a.off !== 'boolean') throw new Error('off or on'); return this.own(`${this.at(a.slug)}/off`, 'PUT', { off: a.off }) }
+  change(arg: unknown): Promise<Obj> { const a = isObj(arg) ? arg : {}; return this.surely(this.at(a.slug), only(a.page, PAGE)) }
+  off(arg: unknown): Promise<Obj> { const a = isObj(arg) ? arg : {}; if (typeof a.off !== 'boolean') throw new Error('off or on'); return this.surely(`${this.at(a.slug)}/off`, { off: a.off }) }
 
   /** What the page may ask for: {do, …}. */
   async do(arg: unknown): Promise<unknown> {

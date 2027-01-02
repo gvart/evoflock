@@ -3,7 +3,7 @@
 import { get } from '../lib/api.js'
 import { chip, empty } from '../lib/parts.js'
 import { date } from '../lib/time.js'
-import { dialog, icon, pick, say } from '../lib/ui.js'
+import { dialog, icon, pick, say, whole } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { faceOf } from './published.js'
 import { canDesk, CATEGORIES, cut, desk, go, labelOf, learnedSince, livingAs, MOST, seenBy, setOff, theYes, things } from './publish-parts.js'
@@ -70,7 +70,7 @@ export default {
     const d = cx.data, up = html`<a class="tx dr-bk" href=${cx.href('agents', { sub: 'published' })}>${icon('back', 16)}Published</a>`
     if (!d) return ''
     if (d.out) return html`<div class="mainx">${up}<h1 class="vh">A published agent</h1>${empty('You are not signed in there', 'Sign in to evoflock.com to look after what you published.', html`<a class="btn pri" href=${cx.href('account', { sub: ['then', location.hash] })}>Sign in</a>`)}</div>`
-    if (d.wrong) return html`<div class="mainx">${up}<h1 class="vh">A published agent</h1>${empty('It can’t be looked at here', d.wrong, html`<a class="btn pri" href=${d.page} target="_blank" rel="noopener">Your page on evoflock.com</a>`)}</div>`
+    if (d.wrong) return html`<div class="mainx">${up}<h1 class="vh">A published agent</h1>${empty('It can’t be looked at now', whole(d.wrong), html`<div class="tg"><button type="button" class="btn pri" onclick=${() => void cx.reload()}>Try again</button><a class="btn" href=${d.page} target="_blank" rel="noopener">Your page on evoflock.com</a></div>`)}</div>`
     const a = d.agent, [word, kind, why] = seenBy(a), n = d.since.length, may = canDesk(), next = d.draft ? () => go(cx, 'draft', d.draft.id, a.slug) : d.living !== null ? () => go(cx, 'agent', d.living, a.slug) : null
     const part = (what, name, value, word) => html`<div class="pb-part"><dt>${name}</dt><dd>${value || html`<span class="sm">Nothing yet</span>`}</dd>${may ? html`<button type="button" class="tx" aria-label=${`${word} ${name.toLowerCase()}`} onclick=${() => void change(cx, what)}>${word}</button>` : ''}</div>`
     return html`<div class="mainx dr-pg">${up}<header class="dr-h">${faceOf(a, 64)}<div><div class="dr-t"><h1>${a.name}</h1>${chip(word, kind)}</div><p>${a.page.replace(/^https?:\/\//, '')}</p></div><div class="tg"><a class="btn" href=${a.page} target="_blank" rel="noopener">See its page</a>${next ? html`<button type="button" class="btn pri go" onclick=${next}>New version</button>` : html`<a class="btn pri" href=${cx.href('version', { sub: ['new', `@${d.username}`, a.slug] })}>New version</a>`}</div></header>
