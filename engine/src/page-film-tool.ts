@@ -33,7 +33,7 @@ export function pageFilmTool(server: McpServer, homeDir: string, ask: (a: Record
         text: z.string().max(2000).optional().describe("for type what is typed, for press a key such as Enter or Control+K, for open a page"),
         seconds: z.number().min(0).max(60).optional().describe("how long wait, scroll, point or the typing takes"),
         pixels: z.number().int().min(-20_000).max(20_000).optional().describe("for scroll without on: how far down, less than 0 for up"),
-        zoom: z.number().min(1).max(4).optional().describe("how near the picture is while this step is done, such as 1.6; a step without it shows the whole page again. wait with zoom stays near what came before. Go out again where something else on the page changes"),
+        zoom: z.number().min(1).max(4).optional().describe("how near the picture is while this step is done, such as 1.6, or 1.2 in an upright film, which is narrow; a step without it shows the whole page again. wait with zoom stays near what came before. Go out again where something else on the page changes"),
       })).min(1).max(100),
       width: z.number().int().min(320).max(3840).optional().describe("of the film; 1920 when left out"), height: z.number().int().min(320).max(3840).optional().describe("1080 when left out"),
       scale: z.number().min(1).max(4).optional().describe("how much larger everything on the page is drawn, so that it can be read in a video; 1.5 when left out. A film of 1080 × 1920 with 2.5 shows the page as a phone does"),

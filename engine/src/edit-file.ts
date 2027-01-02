@@ -98,14 +98,29 @@ export function wordsOf(v: any): Word[] {
 }
 const WIDE = /[\u3000-\u9fff\uff00-\uffef]/;
 const join = (a: string, b: string): string => !a ? b : WIDE.test(a.at(-1)!) && WIDE.test(b[0]!) ? a + b : `${a} ${b}`;
-/** Words as subtitles of at most two lines: a new one begins after a sentence, after a pause, and when two lines are full. */
+/** Words as subtitles of at most two lines: a new one begins after a sentence and after a pause. What is longer than two lines is
+ *  parted into as few as it takes, of about the same length and rather after a comma, so that no word or two are left over. */
 export function captionsOf(words: Word[], line: number, shift = 0): Caption[] {
-  const out: Caption[] = [];
-  let c: Word | null = null;
+  const out: Caption[] = [], parts: Word[][] = [];
   for (const w of words) {
-    const longer: string = c ? join(c.text, w.text) : w.text;
-    if (!c || w.at - c.to > 0.7 || /[.!?…。！？]["”»')]?$/.test(c.text) || lines(longer, line).split("\n").length > 2 || w.to - c.at > 6) { c = { ...w }; out.push(c); }
-    else { c.text = longer; c.to = w.to; }
+    const last = parts.at(-1)?.at(-1);
+    if (!last || w.at - last.to > 0.7 || /[.!?…。！？]["”»')]?$/.test(last.text)) parts.push([w]); else parts.at(-1)!.push(w);
+  }
+  for (const p of parts) {
+    // the best way to part the words up to each one, and where its last piece begins
+    const best: { cost: number; from: number; text: string }[] = [{ cost: 0, from: 0, text: "" }];
+    for (let to = 1; to <= p.length; to++) {
+      let text = "";
+      for (let from = to - 1; from >= 0; from--) {
+        text = text ? join(p[from]!.text, text) : p[from]!.text;
+        if (from < to - 1 && (lines(text, line).split("\n").length > 2 || p[to - 1]!.to - p[from]!.at > 6)) break;
+        const cost = best[from]!.cost + 2 + Math.max(0, 1 - text.length / (2 * line)) ** 2 - (to < p.length && /[,;:、，]$/.test(text) ? 0.2 : 0);
+        if (!best[to] || cost < best[to].cost) best[to] = { cost, from, text };
+      }
+    }
+    const mine: Caption[] = [];
+    for (let to = p.length; to > 0; to = best[to]!.from) mine.unshift({ at: p[best[to]!.from]!.at, to: p[to - 1]!.to, text: best[to]!.text });
+    out.push(...mine);
   }
   // it stays long enough to be read, as far as the next one leaves room, and does not blink between two
   return out.map((x, i) => { const next = out[i + 1]?.at ?? Infinity, to = Math.min(next, Math.max(x.to, x.at + Math.max(1, x.text.length / 20))); return { at: x.at + shift, to: (next - to < 0.3 ? next : to) + shift, text: lines(x.text, line) }; });
