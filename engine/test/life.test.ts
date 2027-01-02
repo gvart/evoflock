@@ -237,7 +237,7 @@ test("pause aborts the current wake and holds; removing it resumes", async () =>
 
 test("a message wakes it at once, for a short wake when a reserve refuses any other, and waits only when all is used up", async () => {
   const h: { s?: ReturnType<typeof setup> } = {};
-  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), () => [{ type: "text", text: "I read it" }]]));
+  const a = (h.s = setup([(r) => rests(h.s!.brain, h.s!.clock, 600)(r), (r) => rests(h.s!.brain, h.s!.clock, 600)(r)]));
   await a.step();
   a.clock.advance(MIN);
   a.inbox("1.json", JSON.stringify({ text: "hello little one" }));
@@ -2220,7 +2220,7 @@ test("a wake that ends well without a word does not start again at once for the 
   assert.equal(s.requests.length, 8, "after 1, 2, 4, 8 and then each 15 minutes");
 });
 
-test("a message is read once the wake that got it has spoken, also when the power goes then; before that it is given again", async () => {
+test("a message is given again when the power goes before it was answered, whether the wake had begun to speak or not", async () => {
   for (const spoke of [true, false]) {
     const s = setup(usesThenBlocks(spoke ? [{ type: "text", text: "I read it" }] : [{ type: "other", raw: {} }]));
     lived(s);
@@ -2235,7 +2235,7 @@ test("a message is read once the wake that got it has spoken, also when the powe
     again.recover();
     s.clock.advance(MIN);
     await again.tick();
-    assert.deepEqual(givenIn(s, "are you there?"), spoke ? [0] : [0, 1]);
+    assert.deepEqual(givenIn(s, "are you there?"), [0, 1]);
     await again.stop();
   }
 });
@@ -2332,7 +2332,7 @@ test("time limit: a wake is told no more time than today's minutes allow; wake-n
 test("a wake that spoke, chose a long rest and then failed does not hold up a new message, also after a restart", async () => {
   for (const restart of [false, true]) {
     const h: { s?: S } = {};
-    const s = (h.s = setup([(r) => [...(rests(h.s!.brain, h.s!.clock, 24 * 60)(r) as ModelEvent[]), ...DOWN], () => [{ type: "text", text: "I read it" }]]));
+    const s = (h.s = setup([(r) => [...(rests(h.s!.brain, h.s!.clock, 24 * 60)(r) as ModelEvent[]), ...DOWN], (r) => rests(h.s!.brain, h.s!.clock, 60)(r)]));
     await s.step();
     const w = s.brain.lastWakes(1)[0]!;
     assert.equal(w.status, "error");
@@ -2538,4 +2538,26 @@ test("the parts that matter least are shortened first, and nothing that has to b
   assert.match(least, /shortened: one; two \(look shows all of it\)\./);
   assert.ok(least.endsWith("The end."), "nothing that has to be told is cut, whatever the limit");
   assert.doesNotMatch(fit([{ text: "Now." }, { text: "😀".repeat(400), name: "x", least: 101, rank: 1 }], 100), /\p{Surrogate}/u);
+});
+
+test("words of its person that were read in a wake that broke off before the answer come again, once", async () => {
+  const broke: Script = () => [{ type: "text", text: "let me see" }, { type: "end", reason: "error", costUsd: 0.01, detail: "crash" }];
+  const h: { s?: ReturnType<typeof setup> } = {};
+  const answers: Script = (r) => (h.s!.brain.say("yes, I am", r.wakeId), broke(r));
+  const s = (h.s = setup([broke, broke, answers]));
+  lived(s);
+  s.inbox("1.json", JSON.stringify({ text: "are you there?" }));
+  await s.step();
+  assert.deepEqual(s.brain.unread().map((m) => m.text), ["are you there?"]);
+  await seconds(s, 50);
+  assert.equal(s.requests.length, 1, "not at once again");
+  await seconds(s, 20);
+  assert.equal(s.requests.length, 2);
+  assert.match(s.requests[1]!.prompt, /are you there\?[\s\S]*cut off before you answered/);
+  assert.deepEqual(s.brain.unread(), [], "the second time is the last");
+  // one that was answered before the end does not come again
+  s.inbox("2.json", JSON.stringify({ text: "and now?" }));
+  await s.step();
+  assert.equal(s.requests.length, 3);
+  assert.deepEqual(s.brain.unread(), []);
 });

@@ -157,6 +157,37 @@ export function markHeard(db: DatabaseSync, now: number, ids: number[]): void {
   const st = db.prepare("UPDATE heard SET read_at = ? WHERE id = ? AND read_at IS NULL");
   for (const id of ids) st.run(now, id);
 }
+const AGAIN_KEY = "toldAgain"; // what was given a second time, as "m<id>" and "h<id>"
+const toldAgain = (brain: Brain): string[] => {
+  try {
+    const l: unknown = JSON.parse(brain.state(AGAIN_KEY) ?? "[]");
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+/** A wake that broke off before it answered had read the words of its person all the same, and nobody would hear of them again.
+ *  What it read after it last said something is unread once more, one time for each. Says how many. */
+export function tellAgain(brain: Brain, wake: { id: number; startedAt: number }): number {
+  const { db } = brain, had = toldAgain(brain), keys: string[] = [];
+  const said = (db.prepare("SELECT max(at) AS at FROM messages WHERE direction = 'out' AND source_wake = ?").get(wake.id) as { at: number | null }).at ?? -1;
+  for (const r of db.prepare("SELECT id FROM messages WHERE direction = 'in' AND read_at >= ? AND read_at > ?").all(wake.startedAt, said) as Row[]) keys.push(`m${r.id}`);
+  for (const r of db.prepare("SELECT * FROM heard WHERE read_at >= ? AND kind IN ('person', 'creature', 'note')").all(wake.startedAt) as Row[]) {
+    if (!ofPerson(r)) continue;
+    const there = (db.prepare("SELECT max(at) AS at FROM heard WHERE kind = 'mine' AND source_wake = ? AND room = ?").get(wake.id, r.room as number) as { at: number | null }).at ?? -1;
+    if ((r.read_at as number) > Math.max(there, r.kind === "note" ? said : -1)) keys.push(`h${r.id}`);
+  }
+  const fresh = keys.filter((k) => !had.includes(k));
+  if (!fresh.length) return 0;
+  for (const k of fresh) db.prepare(`UPDATE ${k[0] === "m" ? "messages" : "heard"} SET read_at = NULL WHERE id = ?`).run(Number(k.slice(1)));
+  brain.setState(AGAIN_KEY, JSON.stringify([...had, ...fresh].slice(-200)));
+  return fresh.length;
+}
+/** Whether some of what it has not read was begun on already, by a wake that broke off. */
+export const begunOn = (brain: Brain): boolean => {
+  const l = toldAgain(brain);
+  return l.length > 0 && (brain.unread().some((m) => l.includes(`m${m.id}`)) || pending(brain.db).some((h) => l.includes(`h${h.id}`)));
+};
 /** What was said in one room, in order, up to the message before `before`. */
 export function heardIn(db: DatabaseSync, room: number, before: number, limit: number): string[] {
   return (db.prepare("SELECT * FROM heard WHERE room = ? AND n < ? ORDER BY n DESC LIMIT ?").all(room, before, limit) as Row[]).reverse().map(lineOf);

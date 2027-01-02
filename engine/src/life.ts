@@ -35,7 +35,7 @@ import type { Left, Purse } from "./purse.ts";
 import { accountNames } from "./accounts.ts";
 import { ANSWERS_KEY, briefLine, HOLDS_KEY, retryAfter, STUMBLES_KEY, type Hold } from "./answer.ts";
 import { triesNow } from "./chat-tools.ts";
-import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, newsNow, pending, readParcel, Rooms, roomsNow, upTo } from "./chat.ts";
+import { calledInRoom, calledToBoard, calledToJob, calledToWork, markHeard, newsNow, pending, readParcel, Rooms, roomsNow, tellAgain, upTo } from "./chat.ts";
 import type { ChatClient, Extra } from "./chat.ts";
 import { askedLines, connectionLines, CONNECTIONS_KEY, connectionsFrom } from "./connections.ts";
 import { OWN_MODEL_KEY, ROLE_KEY, roleLines, type RoleClient } from "./roles.ts";
@@ -271,6 +271,7 @@ export class Life {
       if (this.counted()) this.costUnknown(w.id);
       brain.endWake(w.id, { status: "interrupted", costUsd: this.guessCost(), weekDelta: 0, at });
       brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
+      if (!w.note) this.again(w);
       journal.write("recovered", w.id, { outMs: this.outMs });
     }
     this.recoverInbox(path.join(this.d.config().dataDir, "control", "inbox"));
@@ -1107,6 +1108,8 @@ export class Life {
     const asked = brain.state("restartAsked");
     if (asked) brain.setState("restartAsked", "");
     if (status === "rested" || end.costUsd > 0 || r.spoke) this.happened(r);
+    // one that failed may fail again: it is tried a little later
+    if (!rested && this.again(w) && status === "error") brain.setState(STUMBLES_KEY, "1");
     brain.setState("ownCostUsd", String(brain.costSince(now - WEEK)));
     this.face(this.cantThink ? "cant-think" : "asleep", "");
     this.d.onWakeEnd?.(w);
@@ -1137,6 +1140,13 @@ export class Life {
     } catch {
       return null;
     }
+  }
+
+  // what it read and did not answer, as it was cut off, comes again
+  private again(w: Wake): boolean {
+    const n = tellAgain(this.d.brain, w);
+    if (n > 0) this.d.journal.write("told-again", w.id, { n });
+    return n > 0;
   }
 
   // a wake has really happened: it is born, and has read what its prompt told
