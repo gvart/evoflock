@@ -4,7 +4,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fakePacks } from './fixtures/packs.ts'
+import { speak } from '../../engine/src/speak.ts'
+import { fakePacks, trueVoices } from './fixtures/packs.ts'
 import { checkDebs, checkNpmLock, checkReport, makePackages, readWant } from '../src/shared-packages.ts'
 
 const DAY = 86_400_000
@@ -102,6 +103,7 @@ test('what nobody uses any more goes after a month', async () => {
   h.t.now += 2 * DAY; h.p.tidy(); assert.equal(h.p.list().sets.length, 0)
 })
 test('real npm and PyPI, when asked for', { skip: !process.env.PACKS }, async () => {
+  trueVoices()
   const root = mkdtempSync(join(tmpdir(), 'packs-')), sh = (dir: string, s: string) => new Promise<void>((ok, no) => execFile('sh', ['-c', s.replaceAll('/out', dir).replace('export HOME=/tmp', 'true')], (e) => (e ? no(e) : ok())))
   const p = makePackages({ dir: join(root, 'data'), at: join(root, 'packages'), now: Date.now, on: `linux-${process.arch}`, life: () => 1, fetch: sh })
   const r = await p.fetch(1, { npm: ['sharp', 'esbuild@0.24.0'], python: ['numpy', 'requests'] })
@@ -110,6 +112,8 @@ test('real npm and PyPI, when asked for', { skip: !process.env.PACKS }, async ()
   const say = (cmd: string, args: string[], env = {}) => new Promise<string>((ok, no) => execFile(cmd, args, { env: { ...process.env, ...env } }, (e, o) => (e ? no(e) : ok(o))))
   assert.match(await say('node', ['-e', `const s=require('${at('npm')}/node_modules/sharp');console.log(s.versions.sharp)`]), /^0\./)
   assert.match(await say('python3', ['-c', 'import numpy, requests; print(numpy.arange(3).sum())'], { PYTHONPATH: join(at('python'), 'site') }), /^3/)
+  const v = (await p.fetch(1, { voice: ['joe'] })).ready![0]!, out = join(root, 'said.wav'), said = await speak(join(root, 'packages', 'voice', v.id), { text: 'In 2026 it works.', out })
+  console.log(JSON.stringify(v), JSON.stringify(said)); assert.ok(said.exact && said.seconds > 1); assert.deepEqual(said.words.map((w) => w.text), ['In', '2026', 'it', 'works.'])
   await assert.rejects(p.fetch(1, { npm: ['this-is-no-package-of-anybody-1234'] }), /no such package/)
   await assert.rejects(p.fetch(1, { python: ['numpy==99.1'] }), /no finished package/)
 })

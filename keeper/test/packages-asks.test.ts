@@ -67,6 +67,33 @@ test('a browser is asked for with its size, also by one with the internet, and i
   assert.equal((await w.use(3, { browser: true })).state, 'ready', 'it is here'); assert.equal(w.packs.ran.length, 1)
 })
 
+test('a free voice is asked for once: the person chooses which, and then it is there for all', async (t) => {
+  const w = await world(t)
+  assert.match((await w.use(1, { voice: 'en' })).error, /live on this computer/)
+  await w.without(2, { internet: true }); await w.without(3, { internet: false })
+  assert.match((await w.use(2, { voice: 'fr' })).error, /English \(en\), German \(de\), Russian \(ru\)/); assert.match((await w.use(2, { voice: 'en', npm: ['a'] })).error, /the voice alone/)
+  assert.equal((await w.use(2, { voice: 'en' })).state, 'waiting'); assert.equal(w.packs.ran.length, 0, 'also one with the internet waits for the yes')
+  const card = await w.card()
+  assert.equal(card.permit.title, 'use a free voice'); assert.equal(card.permit.voices.first, 'joe'); assert.deepEqual(card.permit.voices.list.map((v: any) => [v.id, !!v.fits]), [['joe', true], ['linda', true], ['cori', true], ['thorsten', false], ['kerstin', false], ['denis', false]])
+  assert.match(card.permit.voices.list[0].card, /^https:\/\/huggingface\.co\/rhasspy\/piper-voices\/blob\/[0-9a-f]{40}\/en\/en_US\/joe\/medium\/MODEL_CARD$/)
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true, choice: 'lessac' })).status, 400); assert.ok(await w.card(), 'it still waits')
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true, choice: 'cori' })).status, 200)
+  const r = await w.until(async () => { const x = await w.use(2, { voice: 'en' }); return x.state === 'ready' ? x : null })
+  assert.match(r.sets[0].path, /^\/opt\/packages\/voice\/[0-9a-f]{16}$/); assert.deepEqual(r.sets[0].voice, { id: 'cori', name: 'Cori', language: 'English' })
+  const n = w.packs.ran.length
+  assert.equal((await w.use(3, { voice: 'en' })).state, 'ready', 'it is here'); assert.equal(w.packs.ran.length, n)
+  // another language is another question; its program is here already
+  assert.equal((await w.use(3, { voice: 'de' })).state, 'waiting')
+  assert.equal((await w.call('POST', `/needs/${(await w.card()).id}`, { yes: true })).status, 200)
+  const de = await w.until(async () => { const x = await w.use(3, { voice: 'de' }); return x.state === 'ready' ? x : null })
+  assert.deepEqual(de.sets[0].voice, { id: 'thorsten', name: 'Thorsten', language: 'German', speaker: 4 }); assert.equal(w.packs.ran.filter((x) => x.includes('--dry-run')).length, 1)
+  // what comes with other bytes is not kept
+  w.packs.voice.model = 'another'
+  assert.equal((await w.use(3, { voice: 'ru' })).state, 'waiting')
+  await w.call('POST', `/needs/${(await w.card()).id}`, { yes: true })
+  assert.match((await w.until(async () => { const x = await w.use(3, { voice: 'ru' }); return x.error ? x : null })).error, /not the voice that was asked for/)
+})
+
 test('a no is a no, one that can’t start programs gets none, and what fails says why', async (t) => {
   const w = await world(t)
   await w.without(2, { internet: false })

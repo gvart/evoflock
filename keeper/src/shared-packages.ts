@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { dirname, join, normalize, relative } from 'node:path'
 import { Refused } from './minds.ts'
+import { fits, firstOf, LANGUAGES, PIPER, readVoice, urlsOf, voiceOf } from './voices.ts'
 
 /** Packages from npm and PyPI that the whole home shares. An agent says what it needs; the home fetches that once, in a
  *  container where nobody lives, and every agent sees it read-only. So a program can use a package without having the internet,
@@ -14,17 +15,19 @@ import { Refused } from './minds.ts'
  *  one file on the disk.
  *
  *  The browser is a set too: Chromium with its libraries and fonts, from Debian, whose signatures apt checks. An old browser is
- *  not safe, so this one is not held to its version: while it is used, the newest takes its place once a month. */
-export const KINDS = ['npm', 'python', 'browser'] as const
+ *  not safe, so this one is not held to its version: while it is used, the newest takes its place once a month.
+ *
+ *  A voice is one too (voices.ts): the program that speaks, from PyPI, and the voice itself from Hugging Face, by its checksum. */
+export const KINDS = ['npm', 'python', 'browser', 'voice'] as const
 export type PackKind = typeof KINDS[number]
 export type Want = Partial<Record<PackKind, string[]>>
 type Named = { name: string; version: string }
 export type PackSet = { id: string; kind: PackKind; /** the processor and the program it is for, like linux-arm64 */ on: string; /** each way in which it was asked for */ wants: string[][]
   /** what was asked for, and how many came with it */ top: Named[]; more: number; bytes: number; /** those with a script for their installation, which was not run */ scripts: string[]; at: number; by: { creature: number; life: number; at: number }[]; /** since when nobody uses it */ free?: number }
-export type PackReady = { kind: PackKind; id: string; top: Named[]; more: number; scripts: string[] }
+export type PackReady = { kind: PackKind; id: string; top: Named[]; more: number; scripts: string[]; /** which one it is, and what whoever speaks with it has to know */ voice?: { id: string; name: string; language: string; speaker?: number; credit?: string } }
 export type PackView = { sets: Omit<PackSet, 'wants' | 'on'>[]; bytes: number; busy: string[]; /** false: this computer has nothing to fetch them in */ can: boolean }
 export type PackCommand =
-  | { do: 'packages-look' | 'packages-fetch'; by: unknown; npm?: unknown; python?: unknown; browser?: unknown }
+  | { do: 'packages-look' | 'packages-fetch'; by: unknown; npm?: unknown; python?: unknown; browser?: unknown; /** a language or a voice */ voice?: unknown }
   | { do: 'packages-list' } | { do: 'packages-remove'; /** none: all that nobody uses */ id?: unknown }
 export type PackAnswer = { /** what is here already */ ready?: PackReady[]; /** all that was asked for is here */ whole?: boolean; busy?: boolean; list?: PackView; removed?: number }
 
@@ -52,7 +55,11 @@ const BROWSER_MS = 30 * DAY
 const plain = (n: string) => n.toLowerCase().replace(/[-_.]+/g, '-')
 
 /** What was asked for, looked at and in order. */
-export function readWant(v: { npm?: unknown; python?: unknown; browser?: unknown }): Want {
+export function readWant(v: { npm?: unknown; python?: unknown; browser?: unknown; voice?: unknown }): Want {
+  if (v.voice !== undefined) {
+    if (v.browser || [v.npm, v.python].some((l) => Array.isArray(l) && l.length)) throw new Refused(400, 'ask for the voice alone, and for packages in another call')
+    return { voice: [readVoice(Array.isArray(v.voice) && v.voice.length === 1 ? v.voice[0] : v.voice)] }
+  }
   const one = Array.isArray(v.browser) ? v.browser.length === 1 && v.browser[0] === 'chromium' : v.browser === true
   if (v.browser !== undefined && v.browser !== false && !one) throw new Refused(400, 'browser is true or left out')
   if (one && [v.npm, v.python].some((l) => Array.isArray(l) && l.length)) throw new Refused(400, 'ask for the browser alone, and for packages in another call')
@@ -127,9 +134,9 @@ export function makePackages(h: PackHost) {
   const change = (f: (sets: PackSet[]) => PackSet[]) => write(f(read()))
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
   const here = (s: PackSet) => s.on === h.on && existsSync(folder(s))
-  const find = (kind: PackKind, want: string[]) => { const l = read().filter((s) => s.kind === kind && s.wants.some((w) => same(w, want))); return { ready: l.filter(here).sort((a, b) => b.at - a.at)[0], before: l[0] } }
+  const find = (kind: PackKind, want: string[]) => { const l = read().filter((s) => s.kind === kind && s.wants.some((w) => same(w, want) || (kind === 'voice' && fits(w[0]!, want[0]!)))); return { ready: l.filter(here).sort((a, b) => b.at - a.at)[0], before: l[0] } }
   const old = (s: PackSet) => s.kind === 'browser' && h.now() - s.at > BROWSER_MS
-  const seen = (s: PackSet): PackReady => ({ kind: s.kind, id: s.id, top: s.top, more: s.more, scripts: s.scripts })
+  const seen = (s: PackSet): PackReady => ({ kind: s.kind, id: s.id, top: s.top, more: s.more, scripts: s.scripts, ...((v) => (v ? { voice: { id: v.id, name: v.name, language: LANGUAGES[v.lang], ...(v.speaker === undefined ? {} : { speaker: v.speaker }), ...(v.credit ? { credit: v.credit } : {}) } } : {}))(s.kind === 'voice' ? voiceOf(s.wants[0]![0]) : undefined) })
   function used(id: string, by: number): void {
     const life = h.life(by)
     if (life !== null) change((l) => l.map((s) => { const kind = l.find((x) => x.id === id)?.kind; if (s.kind === 'browser' && kind === 'browser' && s.id !== id) return { ...s, by: s.by.filter((b) => b.creature !== by) }; if (s.id !== id || s.on !== h.on) return s; const { free: _, ...rest } = s; return { ...rest, by: [...s.by.filter((b) => b.creature !== by || b.life !== life), { creature: by, life, at: h.now() }] } }))
@@ -185,9 +192,9 @@ export function makePackages(h: PackHost) {
     const top = new Map(read().filter((s) => s.kind === kind).sort((a, b) => a.at - b.at).flatMap((s) => s.top.map((t) => [kind === 'npm' ? t.name : plain(t.name), t.version] as const)))
     return want.map((w) => { const m = (kind === 'npm' ? NPM : PYTHON).exec(w)!, v = top.get(kind === 'npm' ? m[1]! : plain(m[1]!)); return (kind === 'npm' ? m[2] : m[3]) || !v ? w : kind === 'npm' ? `${w}@${v}` : `${w}==${v}` })
   }
-  async function get(kind: PackKind, want: string[]): Promise<string> {
+  async function get(kind: PackKind, asked: string[]): Promise<string> {
     if (!h.fetch) throw new Refused(409, 'this home can’t fetch packages: it has nothing that keeps them apart from everything else')
-    const { ready, before } = find(kind, want)
+    const { ready, before } = find(kind, asked), want = kind === 'voice' ? [before?.wants[0]![0] ?? firstOf(asked[0]!).id] : asked
     if (ready && !old(ready)) return ready.id
     mkdirSync(h.at, { recursive: true, mode: 0o755 }); try { chmodSync(h.at, 0o755) } catch { /* not ours to change */ }
     const disk = statfsSync(h.at)
@@ -224,6 +231,16 @@ export function makePackages(h: PackHost) {
         await run(DEBS)
         lock = got('need.txt'); ({ top, more } = checkDebs(lock))
         if (!existsSync(join(tmp, 'browser', 'chromium', 'chromium'))) throw new Refused(409, 'Debian brought no browser')
+      } else if (kind === 'voice') {
+        // two voices share one program
+        const v = voiceOf(want[0])!, other = read().filter((s) => s.kind === 'voice' && s.on === h.on).sort((a, b) => b.at - a.at)[0], from = urlsOf(v)
+        let lines = other ? (JSON.parse(readFileSync(lockOf(other.id), 'utf8')) as { lines: string }).lines : ''
+        if (!lines) { await run(`${PIP} --dry-run --ignore-installed --report /out/report.json ${quote(PIPER)}`); lines = checkReport(got('report.json')).lines }
+        put('need.txt', lines)
+        await run(`mkdir -p voice && curl -fsSL --proto =https --proto-redir =https --retry 3 -o voice/model.onnx ${quote(from.model)} && curl -fsSL --proto =https --proto-redir =https --retry 3 -o voice/model.onnx.json ${quote(from.config)}`)
+        for (const [name, sum] of [['model.onnx', v.model], ['model.onnx.json', v.config]] as const) if (createHash('sha256').update(readFileSync(join(tmp, 'voice', name))).digest('hex') !== sum) throw new Refused(409, 'what came is not the voice that was asked for, so it was not kept')
+        await run(`${PIP} --no-deps --require-hashes --target /out/voice/site -r /out/need.txt`)
+        lock = JSON.stringify({ voice: v.id, model: v.model, lines }); top = [{ name: v.name, version: `${LANGUAGES[v.lang]} voice` }]; more = lines.trim().split('\n').length
       } else {
         const again = before?.on === h.on, had = before ? readFileSync(lockOf(before.id), 'utf8') : ''
         if (again) lock = had
@@ -238,7 +255,7 @@ export function makePackages(h: PackHost) {
         put('need.txt', lock)
         await run(`${PIP} --no-deps --require-hashes --target /out/site -r /out/need.txt`)
       }
-      const id = createHash('sha256').update(`${kind}\n${h.on}\n${lock}`).digest('hex').slice(0, 16), part = { npm: 'node_modules', python: 'site', browser: 'browser' }[kind], to = join(h.at, kind, id)
+      const id = createHash('sha256').update(`${kind}\n${h.on}\n${lock}`).digest('hex').slice(0, 16), part = { npm: 'node_modules', python: 'site', browser: 'browser', voice: 'voice' }[kind], to = join(h.at, kind, id)
       if (!existsSync(to)) {
         const made = join(tmp, 'set')
         mkdirSync(made)
@@ -259,6 +276,8 @@ export function makePackages(h: PackHost) {
   const going = new Map<string, Promise<string>>(), failed = new Map<string, { said: Error; at: number }>()
   let line: Promise<unknown> = Promise.resolve()
   const keyOf = (kind: PackKind, want: string[]) => `${kind} ${want.join(' ')}`
+  /** Under which names it is fetched: a voice is asked for by its language, and comes by its name. */
+  const keysOf = (kind: PackKind, want: string[], of: Map<string, unknown>) => (kind === 'voice' ? [...of.keys()].filter((x) => x.startsWith('voice ') && (x.slice(6) === want[0] || fits(x.slice(6), want[0]!))) : of.has(keyOf(kind, want)) ? [keyOf(kind, want)] : [])
   function start(kind: PackKind, want: string[]): Promise<string> {
     const key = keyOf(kind, want), now = going.get(key)
     if (now) return now
@@ -278,8 +297,8 @@ export function makePackages(h: PackHost) {
       for (const x of l) if (x.s) used(x.s.id, by)
       // it works on with the one that is here, and has the newer one the next time
       for (const x of l) if (x.s && old(x.s) && h.fetch && !(h.now() - (failed.get(keyOf(x.k, x.want))?.at ?? -Infinity) < DAY)) void start(x.k, x.want).catch(() => {})
-      const bad = l.map((x) => failed.get(keyOf(x.k, x.want))).find((f) => f && h.now() - f.at < 10 * 60_000), busy = l.some((x) => going.has(keyOf(x.k, x.want)))
-      if (bad && !busy && l.some((x) => !x.s)) { for (const x of l) failed.delete(keyOf(x.k, x.want)); throw bad.said }
+      const bad = l.flatMap((x) => keysOf(x.k, x.want, failed).map((k) => failed.get(k))).find((f) => f && h.now() - f.at < 10 * 60_000), busy = l.some((x) => keysOf(x.k, x.want, going).length)
+      if (bad && !busy && l.some((x) => !x.s)) { for (const x of l) for (const k of keysOf(x.k, x.want, failed)) failed.delete(k); throw bad.said }
       return { ready: l.flatMap((x) => (x.s ? [seen(x.s)] : [])), whole: l.every((x) => x.s), busy: busy && l.some((x) => !x.s) }
     },
     /** Fetches what is missing. */
@@ -330,6 +349,7 @@ const NOBODY = 65534
 
 /** Why it did not work, from what npm or pip said, in words an agent can use. */
 function why(said: string, kind: PackKind): string {
+  if (kind === 'voice') return /No matching distribution/.test(said) ? 'the program that speaks does not exist for this computer' : 'The voice did not come. Try again later'
   const none = /404 Not Found - GET \S+\/([^\s/]+)|No matching distribution found for (\S+)|No matching version found for (\S+?)\.?(?:\s|$)|notarget (No matching version[^\n]*)/.exec(said)
   if (none) return kind === 'npm' ? `npm has no such package or version: ${decodeURIComponent((none[1] ?? none[3] ?? none[4] ?? '').slice(0, 120))}. What is younger than three days is passed over` : `PyPI has no finished package for this computer: ${(none[2] ?? '').slice(0, 120)}. What would have to be built here is not fetched`
   if (/ERESOLVE|ResolutionImpossible|conflicting dependencies/.test(said)) return 'these versions do not fit together'
