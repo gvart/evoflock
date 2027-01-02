@@ -53,7 +53,7 @@ export async function google(t: TestContext) {
       return table(['views'], [[1204]])
     }
     if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: g.more.find((m) => m.id === id)?.length ?? 'PT1M40S' }, snippet: { title: id === 'older12' ? 'Before' : 'One', channelTitle: 'Tide and Clock', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mqdefault.jpg' } }, channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - (g.more.find((m) => m.id === id)?.days ?? (id === 'older12' ? 40 : 10)) * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
-    if (u.pathname === '/upload/videos' && req.method === 'POST') { g.meta = { ...JSON.parse(body.toString()), size: Number(req.headers['x-upload-content-length']), type: req.headers['x-upload-content-type'] }; res.writeHead(200, { location: g.elsewhere ? 'http://127.0.0.2:9/x' : `${at}/upload/videos?upload_id=1` }); return void res.end() }
+    if (u.pathname === '/upload/videos' && req.method === 'POST') { g.got = Buffer.alloc(0); g.meta = { ...JSON.parse(body.toString()), size: Number(req.headers['x-upload-content-length']), type: req.headers['x-upload-content-type'] }; res.writeHead(200, { location: g.elsewhere ? 'http://127.0.0.2:9/x' : `${at}/upload/videos?upload_id=1` }); return void res.end() }
     if (u.pathname === '/upload/videos') {
       if (g.slow) await new Promise((r) => setTimeout(r, g.slow))
       const range = String(req.headers['content-range']); g.pieces.push(range)
