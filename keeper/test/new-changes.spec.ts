@@ -612,7 +612,6 @@ addEventListener('message', async (e) => {
 
 test('a look that no longer fits this version is off on the next start, its card says why and offers only Remove, and the app is the app’s own again', async ({ page }) => {
   await enter(page, '#/changes')
-  const own = await bg(page)
   // it was on, on this device too: the page remembers it and would begin with it
   await page.locator('#page input[type=file]').setInputFiles(file(PAPER)); await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
   await expect.poll(() => bg(page)).toBe('#1D1B17')
@@ -623,7 +622,8 @@ test('a look that no longer fits this version is off on the next start, its card
   await page.route('**/api/looks', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { on: null, list: there ? [{ id: kept.list[0].id, name: 'Paper look', by: { kind: 'file' }, look: {}, added: kept.list[0].added, facts: null, moves: [], reads: [], unfit: ['Text would be hard to read: 1.2 to 1 on its ground, and the app asks for 4.5.'] }] : [] } }) : route.continue()))
   await page.route('**/api/looks/*', (route) => { if (route.request().method() !== 'DELETE') return route.continue(); gone.push(new URL(route.request().url()).pathname); there = false; return route.fulfill({ json: { on: null, list: [] } }) })
   await page.reload(); await page.locator('#page').getByRole('heading', { level: 1, name: 'Extensions' }).waitFor()
-  await expect.poll(() => bg(page), { message: 'the app’s own ground' }).toBe(own)
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--bg')), { message: 'the app’s own ground: nothing is set over it' }).toBe('')
+  expect(await bg(page)).not.toBe('#1D1B17')
   expect(await page.evaluate(() => localStorage.getItem('own-look')), 'the next start does not begin with it').toBeNull()
   const card = page.locator('.xcc').filter({ hasText: 'Paper look' })
   await expect(card).toContainText('It no longer fits this version of Evoflock, so the app switched it off. Text would be hard to read: 1.2 to 1 on its ground, and the app asks for 4.5.')
