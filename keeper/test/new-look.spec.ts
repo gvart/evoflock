@@ -386,3 +386,13 @@ test('a menu longer than the window keeps the settings in reach', async ({ page 
   await expect(settings).toBeInViewport({ ratio: 1 })
   await settings.click({ trial: true })
 })
+
+test('the app that opens before its house answers goes on by itself once it does', async ({ page }) => {
+  await enter(page, '#/agents')
+  let away = true
+  await page.route('**/api/setup', (r) => (away ? r.abort() : r.continue()))
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Evoflock can’t be reached')
+  away = false
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible({ timeout: 15_000 })
+})

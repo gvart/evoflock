@@ -434,6 +434,11 @@ function begin() {
   // the sky follows the clock of whoever looks: dawn, day, dusk, night
   const sky = () => { const h = new Date().getHours(); document.documentElement.dataset.sky = h < 5 || h >= 22 ? 'night' : h < 9 ? 'dawn' : h < 17 ? 'day' : 'dusk' }
   sky(); setInterval(sky, 300_000)
-  enter().catch((err) => { if (err.status !== 401) { $('in').hidden = false; draw($('in'), Broken(err, () => location.reload())) } })
+  enter().catch((err) => {
+    if (err.status === 401) return
+    $('in').hidden = false; draw($('in'), Broken(err, () => location.reload()))
+    // it didn't answer at all: the app opens by itself as soon as it does, as every page does that is open
+    if (!house.setup) { const on = () => { clearInterval(again); location.reload() }, again = setInterval(() => void get('/setup').then(on, (e) => { if (e.status === 401) on() }), 4000) }
+  })
 }
 begin()
