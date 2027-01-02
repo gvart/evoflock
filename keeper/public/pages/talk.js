@@ -38,7 +38,7 @@ import { answer as answerWait } from './home-needs.js'
 import { APP, boxOf, entriesIn, idOf, isOpen, leaveWait, lineOf, linesIn, mark, said as saidThere, stops, wantWait } from '../lib/waiting.js'
 
 import { linkCards } from '../lib/link-cards.js'
-import { ticketCards, ticketList } from '../lib/ticket-cards.js'
+import { projectStrip, ticketCards, ticketList } from '../lib/ticket-cards.js'
 import { answersLine, toWhom } from '../lib/whom.js'
 import { sign } from './connections-brands.js'
 const kept = { get: () => { try { return localStorage.getItem('room') } catch { return null } }, set: (id) => { try { localStorage.setItem('room', String(id)) } catch { /* private window */ } } }
@@ -413,10 +413,10 @@ export default {
     const over = S.drag ? html`<div class="tdr" key="drag"><span class="dpo" aria-hidden="true"><i></i><i></i><i></i>${icon('plus', 54, 1.8)}</span><b>Let go, and ${r.kind === 'one' ? `${roomName(r)} gets them` : 'everyone here gets them'}</b><span>Pictures, videos, sounds or any files</span></div>` : ''
     const news = html`<p class="vh" aria-live="polite">${last && last.creature !== null && isNew(S, last) ? `${named(last)}: ${plain(last)}` : ''}</p><p class="vh" role="status">${lately(S)}</p>`
     const jumpTo = (id) => { if (phone) S.cat = null; void jump(cx, id) }
-    if (phone) return html`<div class="tkph grp" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><h1 class="vh">${roomName(r)}</h1>${news}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
+    if (phone) return html`<div class="tkph grp" ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}><h1 class="vh">${roomName(r)}</h1>${news}${projectStrip(r.id)}${S.cat ? html`<div class="tcp">${missed(S, jumpTo)}</div>` : ''}${list(cx, S, M)}${composer(cx, S, r)}${over}</div>`
     const long = opened()
     return html`<div class=${`tk8 grp${long ? ' av' : ''}`} ondragover=${D.over} ondragleave=${D.leave} ondrop=${D.drop}>${night()}${news}
-<div class="tkmn"><h1 class="vh">${roomName(r)}</h1><div class="tti"><span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
+<div class="tkmn"><h1 class="vh">${roomName(r)}</h1>${projectStrip(r.id)}<div class="tti"><span class="tud">${n && (!S.stay.end || i < n - 1) ? html`<button type="button" class="tx" onclick=${back}>To now</button>` : ''}<button type="button" class="rnd" aria-label="One back" ?disabled=${i <= 0} onclick=${() => step(cx, -1)}>${icon('M5 12l5-5 5 5')}</button><button type="button" class="rnd" aria-label="One on" ?disabled=${i >= n - 1} onclick=${() => step(cx, 1)}>${icon('M5 8l5 5 5-5')}</button></span></div>
 <section class="tks" key=${`l${r.id}`} aria-label="What was said" tabindex="0" onscroll=${(e, el) => scrolled(cx, el)} onkeydown=${(e) => { if (typing(e) || e.target.closest('.flo')) return; const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); step(cx, d) } else if (e.key === 'End' && n) { e.preventDefault(); back() } else if (e.key === 'Home' && n) { e.preventDefault(); go(cx, M.said[0].id) } }}><div class="tkn">${list(cx, S, M)}</div></section>${composer(cx, S, r)}</div>
 ${long ? html`<div class="tsa" key="text">${textView(long, shutText)}</div>` : html`<div class="tsd" key="lens"><section class="ln8" aria-label="What belongs to it">${S.cat ? missed(S, jumpTo) : x ? lens(S, x.m, r, M.asides.get(x.id) ?? []) : ''}</section>${here(cx, S, r)}</div>`}${over}</div>`
   },

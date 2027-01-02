@@ -145,6 +145,10 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
 test('in a conversation a ticket that is named is a card, and "#" offers the tickets to name', async ({ page }) => {
   const wrong = await enter(house, page, `#/talk/${room}`, { width: 1440, height: 900 })
   const box = page.locator('.body:not([inert]) #tw'), s = (await get(page)).steps[1]
+  // above the conversation: how the project stands, and the way to its board
+  const strip = page.getByRole('group', { name: 'How Tide clock film stands' })
+  await expect(strip).toContainText(/\d of 5 tickets done/)
+  await expect(strip.getByRole('link', { name: 'Board' })).toHaveAttribute('href', at('/board'))
   await box.fill('Can we hear #voi')
   const offered = page.getByRole('group', { name: 'Tickets to name' })
   await expect(offered.getByRole('button')).toHaveText([/^TIDE-2Record the voiceTide clock film, /])
@@ -159,13 +163,66 @@ test('in a conversation a ticket that is named is a card, and "#" offers the tic
   await card.click()
   await expect(page).toHaveURL(new RegExp(`${at(`/board/${s.id}`)}$`))
   await expect(page.getByRole('heading', { name: 'Record the voice', level: 1 })).toBeVisible()
+  // switched off in the app's settings, a chat shows the words as they are: no card, no strip, nothing after #
+  await open(page, '#/app')
+  await page.getByRole('switch', { name: 'Tickets in chats' }).click()
+  await expect(page.getByText('Chats show them as plain text now.')).toBeVisible()
+  await open(page, `#/talk/${room}`)
+  await expect(page.getByText('Can we hear TIDE-2 before Friday?')).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await expect(strip).toHaveCount(0)
+  await box.fill('And #voice')
+  await expect(offered).toHaveCount(0)
+  await box.fill('')
+  await open(page, '#/app')
+  await page.getByRole('switch', { name: 'Tickets in chats' }).click()
+  await expect(page.getByText('Chats show tickets.')).toBeVisible()
+  await open(page, `#/talk/${room}`)
+  await expect(card).toBeVisible()
+  await expect(strip).toBeVisible()
   expect(wrong).toEqual([])
 })
 
+test('the columns of a board are renamed, added and taken away, and the home says what a board needs', async ({ page }) => {
+  const wrong = await enter(house, page, at('/board'), { width: 1440, height: 900 })
+  await page.getByRole('link', { name: 'Columns' }).click()
+  await expect(page).toHaveURL(new RegExp(`${at('/board/columns')}$`))
+  await expect(page.getByRole('button', { name: 'Keep them' })).toBeDisabled()
+  await page.getByLabel('Name of column 1').fill('Ideas')
+  await page.getByLabel('Name of column 2').fill('Script')
+  await page.getByRole('button', { name: 'Add a column' }).click()
+  await expect(page.getByLabel('Name of column 3')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Keep them' })).toBeDisabled()
+  await page.getByLabel('Name of column 3').fill('Voice and cut')
+  // what is done can't stand before what is worked on: the home says so, and nothing changes
+  await page.getByRole('button', { name: 'Column 5: earlier' }).click()
+  await page.getByRole('button', { name: 'Column 4: earlier' }).click()
+  await page.getByRole('button', { name: 'Keep them' }).click()
+  await expect(page.getByText(/columns go from what is to do/)).toBeVisible()
+  await page.getByRole('button', { name: 'Column 3: later' }).click()
+  await page.getByRole('button', { name: 'Column 4: later' }).click()
+  await page.getByRole('button', { name: 'Keep them' }).click()
+  await expect(page.getByText('The board has these columns now.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${at('/board')}$`))
+  await expect(page.getByRole('region').locator('h2')).toHaveText([/^Ideas/, /^Script/, /^Voice and cut/, /^In review/, /^Done/])
+  expect((await get(page)).ownColumns).toBe(true)
+  // a ticket at work is put into the second column of work, from its own page
+  await column(page, 'Script').getByRole('link', { name: /Write the script/ }).click()
+  await choose(page, 'Column', 'Voice and cut')
+  await page.getByRole('link', { name: 'Board', exact: true }).click()
+  await expect(column(page, 'Voice and cut').getByRole('link', { name: /Write the script/ })).toBeVisible()
+  // and back to the columns every project begins with
+  await page.getByRole('link', { name: 'Columns' }).click()
+  await page.getByRole('button', { name: 'Back to Evoflock’s columns' }).click()
+  await expect(page.getByRole('region').locator('h2')).toHaveText([/^To do/, /^In progress/, /^In review/, /^Done/])
+  expect(wrong.filter((x) => !/400/.test(x))).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticket fit a phone and a desk, ${theme}`, async ({ page }) => {
+  test.setTimeout(90_000)
   const wrong = await enter(house, page, at(), { theme, width: 390, height: 844 })
   const s = (await get(page)).steps[0]
-  for (const h of [at(), at('/board'), at(`/board/${s.id}`), at('/board/new')]) { await open(page, h); await page.waitForTimeout(400); await sound(page) }
+  for (const h of [at(), at('/board'), at(`/board/${s.id}`), at('/board/new'), at('/board/columns'), `#/talk/${room}`]) { await open(page, h); await page.waitForTimeout(400); await sound(page) }
   // on a phone one column at a time
   await open(page, at('/board'))
   await expect(page.getByRole('region')).toHaveCount(1)

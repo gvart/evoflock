@@ -49,6 +49,15 @@ export async function saveFeatures(l) {
   try { await post('/setup', { step: 'features', data: { features: to } }) } catch (err) { show(was); throw err }
 }
 
+// ---- tickets in chats: a card under a message that names one, # to find one, the strip above a project's chat. On until switched off
+export const ticketsInChats = () => house.setup?.ticketCards !== false
+/** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
+export async function saveTicketCards(on) {
+  const was = ticketsInChats(), show = (v) => { if (house.setup) house.setup.ticketCards = v; for (const fn of listeners) fn() }
+  show(on)
+  try { await post('/setup', { step: 'tickets', data: { ticketCards: on } }) } catch (err) { show(was); throw err }
+}
+
 // ---- talks between agents, in which the person said nothing: among the others only when they want to see them
 export const agentTalks = () => house.setup?.agentTalks === true
 /** Shows this choice at once, and has the house keep it. When that fails it is as it was, and this throws. */
