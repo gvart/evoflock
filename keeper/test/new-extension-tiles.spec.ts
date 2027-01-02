@@ -68,3 +68,30 @@ test('a tile whose service gave nothing says why and what to do: sign in again l
   await page.screenshot({ path: '/tmp/pics/tiles-why-phone.png', fullPage: true })
   expect(wrong).toEqual([])
 })
+
+test('a tile says how many of its things are new since you last looked at Home; after you went elsewhere it no longer does', async ({ page }) => {
+  const wrong: string[] = []
+  const pr = (n: number, title: string) => ({ title, link: `https://github.com/gvart/tide-clock/pull/${n}` })
+  let items = [pr(1, 'fix: the clock shows summer time')]
+  await page.route('**/api/extension-tiles', (route) => route.fulfill({ json: { tiles: [tile('github', 'GitHub', { name: 'Wait for you', show: 'list' }, items)] } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${house.base}/#/front`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  // the first look: nothing is called new
+  const first = page.getByRole('link', { name: /^GitHub: 1 / })
+  await expect(first).toBeVisible(); await expect(first).not.toContainText('new')
+  // two more came while the person was away
+  items = [pr(3, 'feat: moon phases'), pr(2, 'feat: tides for two harbours'), ...items]
+  await page.reload()
+  const fresh = page.getByRole('link', { name: /^GitHub: 3 .*, 2 new$/ })
+  await expect(fresh.locator('.k-chip.on')).toHaveText('2 new')
+  if (process.env.PICS) await fresh.screenshot({ path: `${process.env.PICS}/tile-new.png` })
+  // looked at, gone elsewhere, back: they are no longer new
+  await page.goto(`${house.base}/#/connections`); await page.goto(`${house.base}/#/front`)
+  const seen = page.getByRole('link', { name: /^GitHub: 3 / })
+  await expect(seen).toBeVisible(); await expect(seen.locator('.k-chip.on')).toHaveCount(0)
+  expect(wrong).toEqual([])
+})

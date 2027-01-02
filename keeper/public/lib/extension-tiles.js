@@ -56,16 +56,31 @@ export function silent(name, why) {
     slow: { answer: `${name} is slow to answer`, line: 'What it says shows here as soon as it comes', short: 'Slow to answer' },
   })[why] ?? { answer: `${name} did not answer`, line: 'It is asked again in a while', short: 'Did not answer' }
 }
-/** One tile for Home: { key, to, label, whose, answer, line, drawn }. `sign(icon, size)` draws the connection's sign. */
-export function tileOf(t, { sign = null, now = Date.now() } = {}) {
+/** What tells one item of a tile from another: its link, else its id, else what it is called. */
+const keyOfItem = (i) => String(i.link ?? i.id ?? i.title ?? '').slice(0, 300)
+/** How many of a tile's items were not there when its person last looked at Home. `seen`: the keys that stood there then;
+ *  null when this tile was never looked at, and then nothing counts as new. */
+export function newOn(t, seen) {
+  if (!Array.isArray(seen) || t.old) return 0
+  const was = new Set(seen)
+  return new Set(t.items.map(keyOfItem).filter((k) => k && !was.has(k))).size
+}
+const SEEN = (t) => `xt-seen:${t.extension}-${t.connection.id}`
+const seenOf = (t) => { try { const v = JSON.parse(localStorage.getItem(SEEN(t)) ?? 'null'); return Array.isArray(v) ? v : null } catch { return null } }
+/** The person looked at Home and went on: what stands on its tiles now is no longer new. One that is silent keeps what was noted. */
+export function tilesSeen(raw = raw_) { for (const t of raw) if (!t.old) try { localStorage.setItem(SEEN(t), JSON.stringify([...new Set(t.items.map(keyOfItem).filter(Boolean))].slice(0, 100))) } catch { /* a private window: then nothing is ever new */ } }
+/** One tile for Home: { key, to, label, whose, answer, line, drawn }. `sign(icon, size)` draws the connection's sign. `seen(t)`: see newOn. */
+export function tileOf(t, { sign = null, now = Date.now(), seen = seenOf } = {}) {
   // silence is not "nothing": only a service that answered can say that there is nothing
   const why = t.old ? silent(t.name, t.why) : null, known = says(t, now), s = known && t.old && (!t.items.length || why.needs) ? { answer: why.answer, line: why.line } : known
   if (!s) return null
-  const from = t.connection.name === t.name ? '' : t.connection.name
-  return { key: `${t.extension}-${t.connection.id}`, to: why?.needs ? (/^[kx]-/.test(t.connection.id) ? /* one from a repository: its key is typed where it was added */ '#/findmore' : `#/connections/${t.connection.id}`) : '#/connections', ...(why?.needs ? { needs: true } : {}), label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length && !why.needs ? html`<span class="k-chip">As it was</span>` : why?.needs ? html`<span class="k-chip need">Needs you</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
+  const from = t.connection.name === t.name ? '' : t.connection.name, fresh = newOn(t, seen(t))
+  return { key: `${t.extension}-${t.connection.id}`, to: why?.needs ? (/^[kx]-/.test(t.connection.id) ? /* one from a repository: its key is typed where it was added */ '#/findmore' : `#/connections/${t.connection.id}`) : '#/connections', ...(why?.needs ? { needs: true } : {}), label: `${t.name}: ${s.answer}${fresh ? `, ${fresh} new` : ''}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length && !why.needs ? html`<span class="k-chip">As it was</span>` : why?.needs ? html`<span class="k-chip need">Needs you</span>` : fresh ? html`<span class="k-chip on">${fresh} new</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
 }
 
-let held = [], raw_ = [], at = 0, asking = false
+let held = [], raw_ = [], at = 0, asking = false, shown = false, sign_ = null
+// the tiles were on the screen and the person goes elsewhere: they were seen. The chips go the next time Home is drawn
+if (typeof addEventListener === 'function') addEventListener('hashchange', () => { if (!shown) return; shown = false; tilesSeen(); held = raw_.map((t) => tileOf(t, { sign: sign_ })).filter(Boolean) })
 const out = new Map()
 /** Connections whose sign-in has ended, by name, as far as this window saw: on Home's tiles and in the list of extensions. */
 export const signedOut = () => [...out.values()]
@@ -75,8 +90,9 @@ export const noteSignIns = (list, all = false) => { if (all) out.clear(); for (c
 export function tilesNow(again, { sign = null, ask = () => get('/extension-tiles') } = {}) {
   if (!asking && Date.now() - at > 60_000) {
     asking = true
-    Promise.resolve().then(ask).then((r) => r?.tiles ?? [], () => raw_).then((raw) => { const changed = JSON.stringify(raw) !== JSON.stringify(raw_); held = raw.map((t) => tileOf(t, { sign })).filter(Boolean); noteSignIns(raw.map((t) => ({ id: t.connection.id, name: t.connection.name, ended: t.old && t.why === 'ended' }))); raw_ = raw; at = Date.now(); asking = false; if (changed) again?.() })
+    Promise.resolve().then(ask).then((r) => r?.tiles ?? [], () => raw_).then((raw) => { const changed = JSON.stringify(raw) !== JSON.stringify(raw_); held = raw.map((t) => tileOf(t, { sign })).filter(Boolean); noteSignIns(raw.map((t) => ({ id: t.connection.id, name: t.connection.name, ended: t.old && t.why === 'ended' }))); raw_ = raw; at = Date.now(); asking = false; /* a tile seen for the first time has nothing new */ tilesSeen(raw.filter((t) => seenOf(t) === null)); if (changed) again?.() })
   }
+  shown = held.length > 0; sign_ = sign
   return held
 }
 /** For a test: nothing is known any more. */
