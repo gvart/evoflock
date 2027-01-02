@@ -39,20 +39,25 @@ const wordsOf = (err: unknown): string => {
 const late = <T>(p: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((yes, no) => { const end = () => no(signal.reason); if (signal.aborted) return end(); signal.addEventListener('abort', end, { once: true }); p.then(yes, no).finally(() => signal.removeEventListener('abort', end)) })
 
 /** One question, to an address that was looked at first: the name is not looked up again in between. */
-async function ask(u: URL, signal: AbortSignal, o: { inside: boolean | undefined; self: boolean }): Promise<{ status: number; to: string | null; inside: boolean }> {
+async function ask(u: URL, signal: AbortSignal, o: { inside: boolean | undefined; self: boolean; headers?: Record<string, string>; /** reads up to so many bytes of what comes */ read?: number }): Promise<{ status: number; to: string | null; inside: boolean; body: string }> {
   const host = u.hostname.replace(/^\[|\]$/g, ''), all = await late(lookup(host, { all: true }), signal), places = all.map((a) => placeOf(a.address, o.self))
   const inside = o.inside ?? places.includes('home'), good = all.filter((_, i) => places[i] === 'out' || (places[i] === 'home' && inside))
   if (!good.length) throw new Down(places.includes('home') ? 'its name leads into your own network now' : 'its name leads to this computer itself, or to an address that is never asked')
   // in one's own network certificates are mostly made at home, and nothing is told to the site
   const own = good.every((a) => placeOf(a.address, o.self) === 'home')
   const r = await new Promise<IncomingMessage>((yes, no) => {
-    const q = (u.protocol === 'https:' ? locked : plain)(u, { agent: false, signal, headers: { 'user-agent': 'evoflock', accept: '*/*' }, ...(u.protocol === 'https:' ? { rejectUnauthorized: !own } : {}),
+    const q = (u.protocol === 'https:' ? locked : plain)(u, { agent: false, signal, headers: { 'user-agent': 'evoflock', accept: '*/*', ...o.headers }, ...(u.protocol === 'https:' ? { rejectUnauthorized: !own } : {}),
       lookup: (_h, opts, cb) => { if (opts.all) (cb as (e: null, a: typeof good) => void)(null, good); else cb(null, good[0]!.address, good[0]!.family) } })
     q.once('response', yes); q.on('error', no); q.end()
   })
-  // what it says is not read
-  r.on('error', () => {}); r.destroy()
-  return { status: r.statusCode ?? 0, to: (r.statusCode ?? 0) >= 300 && (r.statusCode ?? 0) < 400 ? r.headers.location ?? null : null, inside }
+  let body = ''
+  if (o.read && r.statusCode === 200) {
+    const parts: Buffer[] = []
+    let size = 0
+    for await (const b of r) { size += (b as Buffer).length; if (size > o.read) { r.destroy(); throw new Down('what comes is too much') } parts.push(b as Buffer) }
+    body = Buffer.concat(parts).toString('utf8')
+  } else { r.on('error', () => {}); r.destroy() } // what it says is not read
+  return { status: r.statusCode ?? 0, to: (r.statusCode ?? 0) >= 300 && (r.statusCode ?? 0) < 400 ? r.headers.location ?? null : null, inside, body }
 }
 /** It answers when anything comes but an error of its own (500 and above): also a page that asks who you are, or that is not there. */
 export async function visit(address: string, o: VisitOptions = {}): Promise<Visit> {
@@ -69,6 +74,22 @@ export async function visit(address: string, o: VisitOptions = {}): Promise<Visi
     }
     throw new Down('it sends on in circles')
   } catch (err) { return { ok: false, why: wordsOf(err), inside: inside ?? false } }
+}
+/** One thing that went wrong in a service, as it tells it itself. */
+export type Fault = { n: number; title: string; text: string }
+const MAX_FAULTS = 100, MAX_BODY = 512 * 1024
+/** What went wrong in a service that a team built, from an address it has for that (projects.ts tells them how). It is sent on nowhere, and only what has exactly this shape
+ *  is passed on: an address that leads to something else, in the network at home above all, says nothing but that it is the wrong one. */
+export async function faultsAt(address: string, headers: Record<string, string>, o: VisitOptions = {}): Promise<{ ok: true; newest: number; faults: Fault[] } | { ok: false; why: string }> {
+  try {
+    const r = await ask(new URL(address), AbortSignal.timeout(o.ms ?? MS), { inside: o.inside, self: o.self ?? false, headers: { ...headers, accept: 'application/json' }, read: MAX_BODY })
+    if (r.status !== 200) throw new Down(r.status === 401 || r.status === 403 ? `it turned the home away (${r.status}): it does not take the signature` : `it says ${r.status} where 200 should come`)
+    let v: unknown
+    try { v = JSON.parse(r.body) } catch { throw new Down('what comes is not JSON') }
+    const g = (typeof v === 'object' && v !== null ? v : {}) as { newest?: unknown; errors?: unknown }, count = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
+    if (!count(g.newest) || !Array.isArray(g.errors) || !g.errors.every((x: unknown) => typeof x === 'object' && x !== null && count((x as Fault).n) && typeof (x as Fault).title === 'string' && ['string', 'undefined'].includes(typeof (x as Fault).text))) throw new Down('what comes is not { newest, errors: [{ n, title, text }] }')
+    return { ok: true, newest: g.newest, faults: (g.errors as Fault[]).slice(0, MAX_FAULTS).map((x) => ({ n: x.n, title: x.title, text: x.text ?? '' })) }
+  } catch (err) { return { ok: false, why: wordsOf(err) } }
 }
 /** Whether this home itself is on the internet: else every site would seem to be down. It says nothing to those it reaches. */
 export async function online(ms = 5000): Promise<boolean> {
