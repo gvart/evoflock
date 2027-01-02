@@ -80,7 +80,7 @@ export function endlessFirst(cx, p, w) {
   return html`<section class="jpl"><div class="jph">${who(p.lead, 46)}<div><h2>${plan ? `${n} would try this first` : 'This is tried first'}</h2><p class="sm">It takes one at a time, looks whether it helped, and adds what it learns.</p></div></div>
 ${ideas(cx, p, l)}${adds(cx, p)}${needsBox(p)}<div class="tg jst">${settings(cx, p)}</div>
 <div class="tg"><button type="button" class="btn pri" ?disabled=${!l.length || !p.lead} onclick=${() => change(cx, (b) => post(at(p, '/start'), b), { body: { plan: p.plan }, words: `${n} begins.` })}>Begin</button>${plan ? html`<button type="button" class="btn" aria-expanded=${String(cx.state.no === plan.id)} onclick=${() => cx.set({ no: cx.state.no === plan.id ? null : plan.id })}>Ask for another list</button>` : ''}</div>
-${plan && cx.state.no === plan.id ? field(cx, plan, { label: 'What should be different?', go: 'Ask again', send: (why) => change(cx, (v) => post(`/asks/${plan.id}`, v), { body: { yes: false, why }, words: `${n} writes another list.` }) }) : ''}</section>`
+${plan && cx.state.no === plan.id ? field(cx, plan, { label: 'What should be different?', go: 'Ask again', send: (why) => change(cx, (v) => post(`/asks/${plan.id}?seen=${plan.plan}`, v), { body: { yes: false, why }, words: `${n} writes another list.` }) }) : ''}</section>`
 }
 
 // ---- what needs the person, and no other project has

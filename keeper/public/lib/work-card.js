@@ -95,3 +95,6 @@ export function workCard(id, name) {
 <div class="k-ck"><p><span><b>${now}</b></span><span>${p.endless && !p.startedAt ? '' : farSays(p)}</span></p></div>${asks && sub ? voice(creature(byId(at.who.id) ?? { id: at.who.id }, 22), nameIn(at.who), sub) : sub ? html`<p class="k-tx">${sub}</p>` : ''}
 <div class="k-acts">${over ? html`<a class="btn xs" href=${to} aria-label=${`Look at it: ${p.name}`}>Look at it</a><span></span>` : html`<span></span><a class="k-out" href=${to} aria-label=${`Open: ${p.name}`}>the project<span aria-hidden="true"> →</span></a>`}</div></div></article>`
 }
+
+/** Said with an answer: which time of the job the page shows, and since when. Another one is then not answered by mistake. */
+export const asSeen = (j) => (j.run ? `?seen=${j.run.id}-${j.run.since}` : '')

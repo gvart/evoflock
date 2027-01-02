@@ -15,6 +15,7 @@ import { isLookFile } from '../lib/look-card.js'
 import { ago, clock, DAY, dayKey, long, when } from '../lib/time.js'
 import { did, icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { asSeen } from '../lib/work-card.js'
 import { href } from '../routes.js'
 import { answer, answering } from './home-needs.js'
 
@@ -48,7 +49,7 @@ export function jobsIn(room) {
 async function does(j, word, body, told, undo = false) {
   if (work.sending) return false
   work.sending = j.id; changed()
-  const ok = await did(() => post(`/jobs/${j.id}/${word}`, body), told, undo ? { undo: () => post(`/jobs/${j.id}/undo`, {}).then(loadJobs) } : {})
+  const ok = await did(() => post(`/jobs/${j.id}/${word}${asSeen(j)}`, body), told, undo ? { undo: () => post(`/jobs/${j.id}/undo${asSeen(j)}`, {}).then(loadJobs) } : {})
   work.sending = null
   await loadJobs(); changed(); void refresh()
   return !!ok

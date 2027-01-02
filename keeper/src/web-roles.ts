@@ -147,7 +147,26 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     for (let i = 0; i < 100; i++) {
       await new Promise((go) => setTimeout(go, FOLLOW.ms).unref())
       const a = (await ask({ do: 'ask-list' })).ask?.asks?.find((x) => x.id === id)
-      if (a && a.state !== 'running') return tell(a, true, undefined)
+      if (a && a.state !== 'running') { owed(id, false); if (a.state !== 'waiting' && a.state !== 'no') tell(a, true, undefined); return }
+    }
+  }
+  /** Notes that whoever asked this is still to be told what came of a yes, or that it was. */
+  function owed(id: string, yes: boolean): boolean { try { return house.chat()?.owesAnswer(id, yes) ?? false } catch (err) { console.error('web: noting a yes', err); return false } }
+  /** At the start: what was said yes to before this program stopped, and whose end nobody was told. */
+  async function resume(): Promise<void> {
+    let left: string[] = []
+    try { left = house.chat()?.owedAnswers() ?? [] } catch (err) { console.error('web: a yes from before', err) }
+    for (let i = 0; i < 100 && left.length; i++) {
+      const all = await ask({ do: 'ask-list' }).then((r) => (r.ok && !r.ask?.away ? r.ask?.asks : undefined)).catch(() => undefined)
+      if (all) left = left.filter((id) => {
+        const a = all.find((x) => x.id === id)
+        if (a?.state === 'running') return true
+        owed(id, false)
+        // one that waits still has its question; a no was told when it was said
+        if (a && a.state !== 'waiting' && a.state !== 'no') tell(a, true, undefined)
+        return false
+      })
+      if (left.length) await new Promise((go) => setTimeout(go, FOLLOW.ms).unref())
     }
   }
 
@@ -173,7 +192,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (req.method !== 'POST' || body || file !== undefined) return false
     const b = await said(req, res)
     if (!b) return true
-    const r = await answer(id, b)
+    const r = await answer(id, b, new URL(req.url ?? '', 'http://x').searchParams.get('seen'))
     json(res, r.status, r.body)
     return true
   }
@@ -210,10 +229,10 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     } catch (err) { console.error('web: questions that need no answer any more', err) }
   }
   /** The person's yes or no to one of them. */
-  async function answer(id: string, b: Record<string, unknown>): Promise<Said> {
+  async function answer(id: string, b: Record<string, unknown>, seen: string | null = null): Promise<Said> {
     if (house.work && /^[pq]/.test(id)) {
       try {
-        const one = house.work.answer(id, b.yes, b.why)
+        const one = house.work.answer(id, b.yes, b.why, seen)
         log({ do: 'ask-answer', ok: true, yes: b.yes === true, creature: one.creature, ...('work' in one ? { project: one.work.project } : {}) })
         return { status: 200, body: { ok: true, ask: asked(one) } }
       } catch (err) {
@@ -221,6 +240,8 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
         return { status: err.status, body: { ok: false, error: err.message, ...err.more } }
       }
     }
+    // what a yes sets off may outlive this program: whoever asked is then told at the next start
+    const mine = b.yes === true && /^[cr]/.test(id) && owed(id, true)
     let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.choice === undefined ? {} : { choice: b.choice }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }), ...(b.scope === undefined ? {} : { scope: b.scope }), ...(b.acts === undefined ? {} : { acts: b.acts }) })
     let one = r.ask?.one
     const project = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.project : undefined
@@ -251,7 +272,10 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     // the service asks for one more yes: whoever asked is told after that
     if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why, b.for === 'always' ? b.scope ?? 'one' : undefined)
-    if (r.ok && one?.state === 'running') void follow(id).catch((err) => console.error('web: a call that goes on', err))
+    // no answer came: it may have been done all the same, and whoever asked hears of that
+    const unsure = mine && !r.ok && (r.status ?? 502) >= 502
+    if (mine && one?.state !== 'running' && !unsure) owed(id, false)
+    if (unsure || (r.ok && one?.state === 'running')) void follow(id).catch((err) => console.error('web: a call that goes on', err))
     if (r.ok && b.yes === true && one && ('grant' in one || b.for === 'always')) await settle()
     return r.ok && one ? { status: 200, body: { ok: true, ask: asked(one) } } : failure(r)
   }
@@ -305,5 +329,5 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     else json(res, 200, { ok: true, ...(r.role?.id ? { id: r.role.id } : {}), ...(r.role?.stopped === undefined ? {} : { stopped: r.role.stopped }), ...(a ? { act: act(a) } : {}) })
     return true
   }
-  return { route, answer, settle }
+  return { route, answer, settle, resume }
 }

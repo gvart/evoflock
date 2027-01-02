@@ -1424,3 +1424,22 @@ test('since its person last looked: after some hours away one telling of what wa
   now.t += 9 * 60 * MIN
   assert.equal(all.get(p.id).since, null, 'hours later with nothing new: no card')
 })
+
+test('a page that was left open does not say yes to another plan or result than it showed', () => {
+  const { all, act, now } = world()
+  const { id } = all.create({ name: 'A song', team: [1, 2], lead: 3 })
+  act(3, 'plan', { steps: PLAN })
+  const old = all.waiting()[0]!
+  all.answer(old.id, false, 'Shorter', String(old.plan))
+  act(3, 'plan', { steps: PLAN.slice(0, 1) })
+  no(() => all.answer(old.id, true, undefined, String(old.plan)), /changed since you looked/)
+  const plan = all.waiting()[0]!
+  assert.equal(all.answer(plan.id, true, undefined, String(plan.plan)).state, 'done')
+  const s = all.get(id).steps[0]!, who = s.who!.id
+  act(who, 'ask', { step: 1, text: 'Which key?' })
+  const first = all.waiting()[0]!
+  all.stepAnswer(id, s.id, { text: 'In G' }, String(first.at)); now.t += 60_000
+  act(who, 'ask', { step: 1, text: 'May I spend $20?' })
+  no(() => all.stepAnswer(id, s.id, { text: 'In G' }, String(first.at)), /asks something else/)
+  all.stepAnswer(id, s.id, { text: 'No' })
+})

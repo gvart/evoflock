@@ -93,7 +93,7 @@ export function projectRoutes(c: ProjectContext) {
       if (at === '') return method === 'POST' ? ['made', (b) => all.create(b)] : null
       if (rest === '' && pid) return method === 'PATCH' ? ['changed', (b) => all.change(id, b)] : null
       if (rest === '/steps') return method === 'POST' ? ['step-add', (b) => all.stepAdd(id, b)] : null
-      if (step?.[2] === 'answer') return method === 'POST' ? ['step-answer', (b) => all.stepAnswer(id, Number(step[1]), b)] : null
+      if (step?.[2] === 'answer') return method === 'POST' ? ['step-answer', (b) => all.stepAnswer(id, Number(step[1]), b, q.get('seen'))] : null
       if (step?.[2] === 'comments') return method === 'POST' ? ['step-comment', (b) => all.comment(id, Number(step[1]), b)] : null
       if (step?.[2]) return method === 'POST' ? ['step-done', (b) => all.stepDone(id, Number(step[1]), b)] : null
       if (step) return method === 'PATCH' ? ['step-change', (b) => all.stepChange(id, Number(step[1]), b)] : method === 'DELETE' ? ['step-drop', () => all.stepDrop(id, Number(step[1]))] : null
@@ -119,8 +119,8 @@ export function projectRoutes(c: ProjectContext) {
     },
     /** What a yes or no answers, as one of the questions, the newest first. */
     asks: (): Ask[] => projects().waiting().filter((w) => w.yes).map(asAsk).reverse(),
-    answer(id: string, yes: unknown, why: unknown): Ask {
-      const { state, ...w } = projects().answer(id, yes, why)
+    answer(id: string, yes: unknown, why: unknown, seen?: string | null): Ask {
+      const { state, ...w } = projects().answer(id, yes, why, seen)
       return { ...asAsk(w), state, answeredAt: c.now(), say: state === 'no' ? String(why) : null }
     },
     /** One that an agent asked to start and to lead, after the person's yes. */

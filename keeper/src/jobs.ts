@@ -31,6 +31,12 @@ export type RunView = {
 }
 /** What started a job by itself (starts.ts). `title` and `text` came from outside: whoever does the job is told so, and that nobody it works for wrote them. */
 export type Came = { start: number; /** the owner's name for it */ name: string; title: string; text: string; link: string | null; /** what it was there, so that after a fall in between it does not begin twice */ key?: string }
+/** A page that was left open must not answer what it never showed. `seen`: the time it is about and when that changed last, as the
+ *  page had it; left out by an older page. `time`: only which time it is, where it goes on by itself meanwhile. */
+function asSeen(r: { id: number; since: number } | null | undefined, seen: string | null | undefined, time = false): void {
+  const m = /^(\d{1,12})-(\d{1,16})$/.exec(seen ?? '')
+  if (m && r && (Number(m[1]) !== r.id || (!time && Number(m[2]) !== r.since))) throw new No('it has changed since you looked. Look at it as it is now', 409)
+}
 export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; /** null: the owner gave it */ came: Came | null; /** the agent here that called this one for it */ by: Who | null; createdAt: number; state: JobState
   group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; /** of one that repeats: how many of its times were left out since the last one began, as that was not over */ left?: number; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
@@ -450,8 +456,9 @@ export class Jobs {
     })
   }
   /** The last time it was done, in one of these states. */
-  private at(id: unknown, states: readonly RunState[], otherwise: string): Run {
+  private at(id: unknown, states: readonly RunState[], otherwise: string, seen?: string | null): Run {
     const r = this.runOf(id, undefined)
+    asSeen(r, seen)
     if (!states.includes(r.state)) throw new No(otherwise, 409)
     return r
   }
@@ -469,12 +476,12 @@ export class Jobs {
     this.tell(r, kind, true, words)
     return this.get(r.job)
   }
-  answer(id: unknown, v: unknown): JobView { return this.tx(() => this.reply(this.at(id, ['asks', 'cannot'], 'it asks nothing now'), 'answer', isObj(v) ? v : {}, 'your answer')) }
+  answer(id: unknown, v: unknown, seen?: string | null): JobView { return this.tx(() => this.reply(this.at(id, ['asks', 'cannot'], 'it asks nothing now', seen), 'answer', isObj(v) ? v : {}, 'your answer')) }
   /** Something should be different: it is done again. */
-  again(id: unknown, v: unknown): JobView { return this.tx(() => this.reply(this.at(id, ['ready', 'good'], 'there is no result yet'), 'change', isObj(v) ? v : {}, 'what should be different')) }
-  good(id: unknown): JobView {
+  again(id: unknown, v: unknown, seen?: string | null): JobView { return this.tx(() => this.reply(this.at(id, ['ready', 'good'], 'there is no result yet', seen), 'change', isObj(v) ? v : {}, 'what should be different')) }
+  good(id: unknown, seen?: string | null): JobView {
     return this.tx(() => {
-      const r = this.at(id, ['ready'], 'there is no result that waits')
+      const r = this.at(id, ['ready'], 'there is no result that waits', seen)
       this.set(r, 'good', 'ready')
       this.fresh(r, false)
       this.tell(r, 'good', false)
@@ -482,9 +489,10 @@ export class Jobs {
     })
   }
   /** It need not be done, this time. */
-  takeBack(id: unknown): JobView {
+  takeBack(id: unknown, seen?: string | null): JobView {
     return this.tx(() => {
       const j = this.job(id), r = this.last(j)
+      asSeen(r, seen, true)
       if (!r || !OPEN.includes(r.state)) {
         if (j.next_at === null || j.repeat !== null) throw new No(j.repeat !== null ? 'nobody is at it now; pause or stop it instead' : 'this job is over', 409)
         this.run('UPDATE jobs SET next_at = NULL WHERE id = ?', j.id)
@@ -497,9 +505,10 @@ export class Jobs {
     })
   }
   /** The last thing the owner did was not meant. */
-  undo(id: unknown): JobView {
+  undo(id: unknown, seen?: string | null): JobView {
     return this.tx(() => {
       const j = this.job(id), r = this.last(j)
+      asSeen(r, seen, true)
       if (!r && j.repeat === null && j.next_at === null && j.at !== null) {
         if (j.at > this.now()) this.run('UPDATE jobs SET next_at = ? WHERE id = ?', j.at, j.id)
         else this.begin(j)

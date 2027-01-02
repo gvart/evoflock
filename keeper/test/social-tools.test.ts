@@ -364,3 +364,24 @@ test('whoever asked is told that a long upload began, and how it ended', async (
   assert.match(told[0]!, /^You asked to put a video on YouTube\. Your person said yes, and it is on its way now/)
   assert.match(told[1]!, /and it is done: https:\/\/youtu\.be\/vid1234$/)
 })
+
+test('a yes whose end nobody was told of, as the home stopped in between, is told at the next start, once', async (t) => {
+  const was = FOLLOW.ms; FOLLOW.ms = 5; t.after(() => { FOLLOW.ms = was })
+  const told: string[] = [], owed = new Set<string>(['c1', 'c2', 'c3', 'c4']), one = (id: string, state: string, say: string | null = null) => ({ id, creature: 2, at: 1, state, answeredAt: 1, say, call: { does: 'sends', connection: { id: 'x', name: 'Tube', kind: 'YouTube' }, shown: { wants: `put ${id} on YouTube`, lines: [] } } })
+  let looks = 0, lost = false
+  const p = rolePages({ ask: async (c: any) => (c.do === 'ask-answer' ? { ok: false, status: lost ? 503 : 409, error: 'no' } : ++looks === 1 ? { ok: false } : { ok: true, ask: { asks: [one('c1', 'done', 'link'), one('c2', looks < 4 ? 'running' : 'failed', 'refused'), one('c3', 'waiting'), one('c5', 'done')] } }), json() {}, readBody: async () => ({}), log() {},
+    house: { people: { name: () => 'Ann' }, chat: () => ({ tellAnswer: (_: number, x: string) => { told.push(x) }, owesAnswer: (id: string, yes: boolean) => (yes ? !owed.has(id) && !!owed.add(id) : owed.delete(id)), owedAnswers: () => [...owed] }) } } as any)
+  await p.resume()
+  assert.equal(told.length, 2)
+  assert.match(told[0]!, /put c1 on YouTube\. Your person said yes, and it is done: link$/)
+  assert.match(told[1]!, /put c2 on YouTube\. Your person said yes, but it could not be done: refused$/)
+  assert.equal(owed.size, 0)
+  // pressed a second time: the note of the first stays as it is
+  owed.add('c5'); await p.answer('c5', { yes: true }); assert.deepEqual([...owed], ['c5']); owed.clear()
+  // no answer came to the yes itself, and it was done all the same
+  lost = true
+  assert.equal((await p.answer('c5', { yes: true })).status, 503)
+  for (let i = 0; told.length < 3 && i < 100; i++) await new Promise((r) => setTimeout(r, 10))
+  assert.match(told[2]!, /put c5 on YouTube\. Your person said yes, and it is done\.$/)
+  assert.equal(owed.size, 0)
+})
