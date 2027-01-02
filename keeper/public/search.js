@@ -39,6 +39,7 @@ const who = (w) => (byId(w?.id) ? nameOf(byId(w.id)) : w?.name ?? 'Someone')
 const RUN = { given: 'not begun yet', working: 'works on it', asks: 'asks you something', cannot: 'can’t do it', ready: 'is ready for you', good: 'done', back: 'taken back', gone: 'has nobody to do it', later: 'planned' }
 const PROJECT = { planning: 'the plan is being made', planned: 'the plan waits for your yes', running: 'under way', paused: 'on pause', done: 'done', ended: 'ended' }
 const KINDS = { belief: 'believes this', preference: 'likes this', skill: 'can do this', question: 'wonders about this' }
+const byProject = (id) => (house.projects ?? []).find((p) => String(p.id) === String(id))
 const face = (id) => creature(byId(id) ?? { id }, 36)
 const ROWS = {
   agents: (a) => {
@@ -48,10 +49,10 @@ const ROWS = {
   work(x) {
     if (x.kind === 'job') return { key: `j-${x.id}`, to: href('jobs', { sub: x.id }), pic: 'jobs', title: x.title, line: x.series ? `${who(x.who)} does it again and again${x.series === 'on' ? '' : ', stopped for now'}` : `${who(x.who)}: ${RUN[x.state] ?? x.state}`, right: x.nextAt ? '' : when(x.at) }
     if (x.kind === 'start') return { key: `s-${x.id}`, to: href('starts', { sub: x.id }), pic: 'jobs', title: x.title, line: `Begins by itself${x.on ? '' : ', switched off'}`, right: '' }
-    return { key: `t-${x.id}`, step: x.step ? `${x.id}-${x.step.id}` : null, to: href('projects', { sub: x.step ? [x.id, x.step.id] : x.id }), pic: 'jobs', title: x.title, line: x.step ? `Its step “${x.step.title}”` : `Project of ${names(x.team.map(who)) || 'nobody yet'}, ${PROJECT[x.state] ?? x.state}`, right: when(x.at) }
+    return { key: `t-${x.id}`, step: x.step ? `${x.id}-${x.step.id}` : null, to: href('projects', { sub: x.step ? [x.id, ...x.step.text && !byProject(x.id)?.alone && !byProject(x.id)?.endless ? ['board'] : [], x.step.id] : x.id }), pic: 'jobs', title: x.title, line: x.step ? (x.step.text ? `On “${x.step.title}”: ${flat(x.step.text)}` : `Its step “${x.step.title}”`) : `Project of ${names(x.team.map(who)) || 'nobody yet'}, ${PROJECT[x.state] ?? x.state}`, right: when(x.at) }
   },
   boards: (x) => (x.kind === 'file' ? { key: `f-${x.id}-${x.title}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'file', title: x.title, line: x.who ? `Sent by ${who(x.who)}` : 'Sent by you', right: when(x.at) }
-    : { key: `w-${x.id}`, to: href('whiteboards', { sub: x.id }), pic: WHITE, title: x.title, line: x.text ?? `Whiteboard${x.members.length ? ` of ${names(x.members.map(who))}` : ''}${x.closed ? ', archived' : ''}`, right: when(x.at) }),
+    : { key: `w-${x.id}`, to: href('whiteboards', { sub: x.on?.thread ? [x.id, 'c', x.on.thread] : x.on?.thing ? [x.id, 't', x.on.thing] : x.id }), pic: WHITE, title: x.title, line: x.on?.thread ? `${x.on.by.creature === null ? 'You' : who({ id: x.on.by.creature, name: x.on.by.name })} wrote there: ${x.text}${x.closed ? ', archived' : ''}` : x.text ?? `Whiteboard${x.members.length ? ` of ${names(x.members.map(who))}` : ''}${x.closed ? ', archived' : ''}`, right: when(x.at) }),
   talk: (x) => (x.kind === 'room' ? { key: `r-${x.id}`, to: href('talk', { sub: x.id }), pic: 'talk', title: x.title, line: `Room with ${names(x.members.map(who))}`, right: '' }
     : x.kind === 'post' ? { key: `b-${x.id}`, to: href('boards', { sub: [x.board, x.id] }), pic: 'talk', title: `“${flat(x.text)}”`, line: `${who(x.who)}, on the board ${x.in ?? ''}, in “${x.title}”`, right: when(x.at) }
       : { key: `m-${x.id}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'talk', title: `“${flat(x.text)}”`, line: x.in ? `${x.who ? who(x.who) : 'You'}, in the room ${x.in}` : x.who ? `${who(x.who)}, to you` : `You, to ${x.with ?? 'one of them'}`, right: when(x.at) }),

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { WordView } from './chat.ts'
 import { goodAt, type Candidate, type Tested } from './job-fit.ts'
 import type { JobView } from './jobs.ts'
-import type { ProjectView } from './projects.ts'
+import type { ProjectView, StepView } from './projects.ts'
 import { lookFor, type Fits, type Looked } from './search.ts'
 import type { StartView } from './starts.ts'
 import type { PostFound } from './web-society.ts'
@@ -52,6 +52,8 @@ const EACH = 1000
 type Hit = { fits: Fits; at: number; item: Record<string, unknown> }
 const best = (l: Hit[]) => l.sort((a, b) => a.fits - b.fits || b.at - a.at).map((x) => x.item)
 const short = (t: string) => { const s = t.replace(/\s+/g, ' ').trim(); return s.length > 140 ? `${s.slice(0, 139)}…` : s }
+/** What is written on a step besides its title: what it is about, what came of it, what was asked and said. */
+const wordsOn = (s: StepView) => [s.about, s.result, s.learned, ...s.answers.flatMap((a) => [`${a.question} ${a.answer}`]), ...s.comments.map((x) => x.text)].filter((t): t is string => !!t)
 const breath = () => new Promise<void>((r) => { setImmediate(r) })
 
 export function searchRoutes(c: SearchContext) {
@@ -97,8 +99,10 @@ export function searchRoutes(c: SearchContext) {
       if (f !== null) hits.push({ fits: f, at: j.run?.since ?? j.createdAt, item: { kind: 'job', id: j.id, title: short(j.text), state: j.state, group: j.group, series: j.series, who: j.who, nextAt: j.nextAt, at: j.run?.since ?? j.createdAt } })
     }
     for (const p of all()) {
-      const step = p.steps.find((s) => l.in(s.title)), f = l.fits(p.name, [p.about, p.gives, ...p.steps.flatMap((s) => [s.title, s.about, s.result]), ...p.files.map((x) => x.name)].filter(Boolean).join('\n'))
-      if (f !== null) hits.push({ fits: f, at: p.endedAt ?? p.startedAt ?? p.createdAt, item: { kind: 'project', id: p.id, title: p.name, state: p.state, step: f > 2 && step ? { id: step.id, title: step.title } : null, team: p.team, done: p.done, of: p.of, at: p.endedAt ?? p.startedAt ?? p.createdAt } })
+      // the step that is called so, else the one on which it was written, the newest first
+      const named = p.steps.find((s) => l.in(s.title)), f = l.fits(p.name, [p.about, p.gives, ...p.steps.flatMap((s) => [s.title, ...wordsOn(s)]), ...p.files.map((x) => x.name), ...(p.endless?.reports.map((r) => r.text) ?? [])].filter(Boolean).join('\n'))
+      const at = named || l.in([p.about, p.gives].filter(Boolean).join('\n')) ? undefined : p.steps.findLast((s) => wordsOn(s).some((t) => l.in(t))), step = named ?? at, says = at && wordsOn(at).findLast((t) => l.in(t))
+      if (f !== null) hits.push({ fits: f, at: p.endedAt ?? p.startedAt ?? p.createdAt, item: { kind: 'project', id: p.id, title: p.name, state: p.state, step: f > 2 && step ? { id: step.id, title: step.title, ...(says ? { /** what was written on it */ text: l.part(says) } : {}) } : null, team: p.team, done: p.done, of: p.of, at: p.endedAt ?? p.startedAt ?? p.createdAt } })
     }
     for (const s of c.starts()) {
       const f = l.fits(s.name, s.text)
@@ -109,7 +113,7 @@ export function searchRoutes(c: SearchContext) {
   /** A closed room can't be opened, so nothing from there is shown. */
   const open = () => new Map(c.rooms().filter((r) => !r.closed).map((r) => [r.id, r]))
   function boards(l: Looked): Record<string, unknown>[] {
-    const hits = c.whiteboards(l).map((b): Hit => ({ fits: b.fits, at: b.changedAt, item: { kind: 'whiteboard', id: b.id, title: b.title, closed: b.closed, members: b.members, text: b.text, at: b.changedAt } }))
+    const hits = c.whiteboards(l).map((b): Hit => ({ fits: b.fits, at: b.changedAt, item: { kind: 'whiteboard', id: b.id, title: b.title, closed: b.closed, members: b.members, text: b.text, on: b.on, at: b.changedAt } }))
     const rooms = open()
     for (const f of c.files(l, MANY * 4)) {
       if (!rooms.has(f.room)) continue

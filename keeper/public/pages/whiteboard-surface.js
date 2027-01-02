@@ -741,6 +741,18 @@ ${b.watched || b.closed ? '' : html`<form data-ui class="wbbar wbask" onsubmit=$
 <div data-ui class="wbbar wbzoom"><button type="button" class="wbtool" aria-label="Smaller" onclick=${() => zoom(cx, S.z / 1.25)}>${pic('M6 12h12', 20)}</button><button type="button" class="wbtb" aria-label=${`${Math.round(S.z * 100)} percent. Show at full size`} onclick=${() => zoom(cx, 1)}>${Math.round(S.z * 100)}%</button><button type="button" class="wbtool" aria-label="Larger" onclick=${() => zoom(cx, S.z * 1.25)}>${pic('M6 12h12M12 6v12', 20)}</button><span class="wbsep"></span><button type="button" class="wbtb" onclick=${() => { fit(cx); cx.draw() }}>See all</button></div>
 </div>`
 }
+const namedIn = (cx) => boardSub(cx).slice(1).join('/')
+/** An address that names one thing (t/12) or what was said about one (c/3): that is in the middle, chosen or open. */
+function toNamed(cx) {
+  S.named = namedIn(cx)
+  const [, what, its] = boardSub(cx), el = surf(cx), said = what === 'c' ? board(cx).threads.find((x) => x.id === Number(its)) : null, t = what === 't' ? itemOf(cx, Number(its)) : null
+  if (said) {
+    const s = talkAt(cx, said)
+    if (!s) return
+    S.sel = null; S.draft = null; S.talk = talkOf(said); S.settled = said.done; S.z = Math.min(1, Math.max(MIN_Z, (el.clientWidth - 160) / 460, (el.clientHeight - 220) / 200)); S.x = el.clientWidth / 2 - s.x * S.z; S.y = el.clientHeight / 2 - s.y * S.z
+  }
+  if (t && t.kind !== 'line') { S.sel = t.id; S.talk = null; S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 200) / t.w, (el.clientHeight - 260) / t.h)); S.x = el.clientWidth / 2 - (t.x + t.w / 2) * S.z; S.y = el.clientHeight / 2 - (t.y + t.h / 2) * S.z }
+}
 /** Goes to what waits for the person, one after the other. */
 function nextWaiting(cx, opening = false) {
   const b = board(cx), el = surf(cx)
@@ -814,11 +826,9 @@ export function drawn(cx) {
     const id = Number(box.dataset.run), r = S.run.get(id)
     if (r && !box.firstChild) frameIn(box, r.url, `${itemOf(cx, id)?.data.title ?? 'Its page'}, running`, () => S.run.get(id) === r)
   }
+  if (S.fitted && board(cx) && S.named !== namedIn(cx)) { toNamed(cx); cx.draw() }
   if (!S.fitted && board(cx)) {
-    S.fitted = true; first(cx)
-    // an address that names one thing: that one is chosen and in the middle
-    const [, what, its] = boardSub(cx), t = what === 't' ? itemOf(cx, Number(its)) : null
-    if (t && t.kind !== 'line') { S.sel = t.id; S.z = Math.max(MIN_Z, Math.min(1, (el.clientWidth - 200) / t.w, (el.clientHeight - 260) / t.h)); S.x = el.clientWidth / 2 - (t.x + t.w / 2) * S.z; S.y = el.clientHeight / 2 - (t.y + t.h / 2) * S.z }
+    S.fitted = true; first(cx); toNamed(cx)
     if (!board(cx).closed) void post(`/whiteboards/${S.id}/pointer`, {}).catch(() => {}); cx.draw()
   }
 }
