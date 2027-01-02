@@ -222,8 +222,28 @@ $('again').addEventListener('click', async () => {
   $('said').textContent = 'Still no answer.'
 })
 
+// the house that is shown does not answer: the others this app set up are one press away
+let othersDrawn = ''
+function drawOthers() {
+  const list = gone ? s.others ?? [] : [], key = JSON.stringify(list)
+  if (key === othersDrawn) return
+  othersDrawn = key
+  $('others').hidden = !list.length
+  $('others-list').replaceChildren(...list.map((h) => {
+    const li = document.createElement('li'), words = document.createElement('span'), name = document.createElement('b'), at = document.createElement('span'), b = document.createElement('button')
+    name.textContent = h.name; at.textContent = h.at; at.className = 'small'; words.append(name, at)
+    b.type = 'button'; b.className = 'btn'; b.textContent = 'Open it'; b.setAttribute('aria-label', `Open ${h.name}, ${h.at}`)
+    b.addEventListener('click', async () => {
+      $('said').textContent = ''; b.disabled = true
+      try { await call('connect', h.origin) } catch (err) { $('said').textContent = `${h.name}: ${err.message}`; b.disabled = false; b.focus() }
+    })
+    li.append(words, b)
+    return li
+  }))
+}
 follow((next) => {
   s = next
+  drawOthers()
   if (!touched && s.origin) $('address').value = s.origin
   // it was closed and opened again while something was at work
   if (!pane) show(joining && canPlace() && !s.other.working ? (s.place.working || s.place.there ? 'place' : 'add') : joining || (s.other.working && s.other.mode === 'observatory') ? 'other' : why === 'old' && s.old ? 'old' : why === 'here' || s.home.working ? 'here' : gone ? 'address-pane' : 'first')

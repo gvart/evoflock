@@ -17,7 +17,7 @@ import { makeWorld, PASSWORD, type World } from '../../keeper/test/fixtures/seed
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const data = mkdtempSync(join(tmpdir(), 'desk-cond-'))
-let w: World, app: ElectronApplication, line: Server, base = ''
+let w: World, app: ElectronApplication, line: Server, second: Server, base = '', base2 = ''
 const open = new Set<Socket>()
 /** while this is open, what the app sends waits on the line: a slow line, or a house that is busy */
 let slow: Promise<void> = Promise.resolve()
@@ -44,10 +44,15 @@ before(async () => {
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
   await up(); base = `http://127.0.0.1:${port}`
   writeFileSync(join(data, 'app.json'), JSON.stringify({ lookForUpdates: false, origin: base }))
+  // a second way to the same house that is never cut, and a third house that is nowhere: the app set up both, as far as it knows
+  const to = Number(new URL(w.base).port)
+  second = createServer((c) => { const t = connect(to, '127.0.0.1'); c.pipe(t); t.pipe(c); c.on('error', () => t.destroy()); t.on('error', () => c.destroy()) }).listen(0, '127.0.0.1')
+  await once(second, 'listening'); base2 = `http://127.0.0.1:${(second.address() as { port: number }).port}`
+  writeFileSync(join(data, 'houses.json'), JSON.stringify({ here: null, place: null, keys: { [base2]: 'not-its-key', 'http://pi.local:8080': 'nor-this' }, prints: {} }))
   const packed = process.env.ELECTRON
   app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT])] })
 })
-after(async () => { await app?.close().catch(() => {}); await cut().catch(() => {}); await w?.close() })
+after(async () => { await app?.close().catch(() => {}); await cut().catch(() => {}); second?.close(); await w?.close() })
 
 const OFF = 'Evoflock doesn’t answer. This is how it was.'
 const bar = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[role=status],[role=alert]')].map((e) => (e as HTMLElement).innerText.trim()).filter(Boolean).join(' | '))
@@ -155,4 +160,28 @@ test('quit right after something was sent: the app waits a moment until it has a
   go(); slow = Promise.resolve()
   await Promise.race([closed, new Promise((_, no) => setTimeout(no, 15_000, new Error('the app did not end')))])
   assert.equal(passed.filter((a) => a.includes('sent-before-quit')).length, 1, 'it arrived at the house, once')
+})
+
+test('the house that is shown does not answer: the page offers the other houses the app knows, and one press opens one', async () => {
+  await cut()
+  const packed = process.env.ELECTRON
+  app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT])] })
+  const p = await page('connect.html#gone')
+  await p.waitForFunction(() => document.getElementById('title')!.textContent === 'It does not answer')
+  await p.waitForSelector('#others:not([hidden]) li')
+  assert.equal(await p.textContent('#others-title'), 'Your other homes')
+  assert.deepEqual(await p.$$eval('#others-list li', (l) => l.map((x) => [x.querySelector('b')!.textContent, x.querySelector('.small')!.textContent, x.querySelector('button')!.getAttribute('aria-label')])), [
+    [ '127.0.0.1', base2.slice(7), `Open 127.0.0.1, ${base2.slice(7)}` ], ['pi.local', 'pi.local:8080', 'Open pi.local, pi.local:8080']])
+  await shot(p, 'gone-other-homes')
+  // nothing is wider than the window, and each row can be pressed by keyboard
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  // one that is away too says so in words, and the page stays
+  await p.click('#others-list li:nth-child(2) button')
+  await p.waitForFunction(() => /^pi\.local: /.test(document.getElementById('said')!.textContent!), undefined, { timeout: 30_000 })
+  await shot(p, 'gone-other-home-away-too')
+  // the one that is there opens, by the keyboard
+  await p.focus('#others-list li:nth-child(1) button')
+  await p.keyboard.press('Enter')
+  await page(`${base2}/`)
+  assert.equal(JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')).origin, base2)
 })
