@@ -113,11 +113,11 @@ class NeedsYes extends Error {
 /** What is told of a call that is about to be made: whether it only looks. What it gives back hears how it went: the status,
  *  or null when it never reached the service. It throws when the call may not be made. */
 /** What the home's projects allow at GitHub: see Delivers. */
-export type Delivery = { passes: { repo: string; number: number; commit: string; creature: number; life: number }[]; undo: { repo: string; number: number; creature: number; life: number }[]; operators: { creature: number; life: number }[] }
+export type Delivery = { passes: { repo: string; number: number; commit: string; creature: number; life: number }[]; undo: { repo: string; number: number; creature: number; life: number }[]; operators: { creature: number; life: number }[]; handed: { repo: string; creature: number; life: number }[] }
 function deliveryFrom(v: Record<string, unknown>): Delivery {
   const int = (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= 0, list = (x: unknown) => (Array.isArray(x) ? x.slice(0, 2000) as Record<string, unknown>[] : [])
-  const who = (x: Record<string, unknown>) => x !== null && typeof x === 'object' && int(x.creature) && int(x.life), at = (x: Record<string, unknown>) => who(x) && typeof x.repo === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(x.repo) && int(x.number)
-  return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'] }
+  const who = (x: Record<string, unknown>) => x !== null && typeof x === 'object' && int(x.creature) && int(x.life), place = (x: Record<string, unknown>) => who(x) && typeof x.repo === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(x.repo), at = (x: Record<string, unknown>) => place(x) && int(x.number)
+  return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'], handed: list(v.handed).filter(place) as Delivery['handed'] }
 }
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
@@ -290,7 +290,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
   /** What the teams allow at GitHub, as the home told it last; and the pull requests that take one back, which were made here. It is not kept: the home says it again every half minute. */
-  let delivery: Delivery = { passes: [], undo: [], operators: [] }
+  let delivery: Delivery = { passes: [], undo: [], operators: [], handed: [] }
   const reverts = new Map<string, { commit: string; creature: number; life: number }>()
   const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const deliveryOf = (creature: number, life: number): Delivers => {
@@ -299,6 +299,8 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       passed: (repo, number) => delivery.passes.find((x) => me(x) && x.number === number && sameRepo(x.repo, repo))?.commit ?? (() => { const r = reverts.get(`${repo.toLowerCase()}#${number}`); return r && me(r) ? r.commit : null })(),
       undoes: (repo, number) => delivery.undo.some((x) => me(x) && x.number === number && sameRepo(x.repo, repo)),
       operator: delivery.operators.some(me),
+      handed: (repo) => delivery.handed.some((x) => me(x) && sameRepo(x.repo, repo)),
+      ours: (repo, branch) => uses()?.branches.ownerOf(repo, branch) != null,
       allow: (repo, number, commit) => { if (reverts.size >= 200) reverts.delete(reverts.keys().next().value!); reverts.set(`${repo.toLowerCase()}#${number}`, { commit, creature, life }) },
     }
   }

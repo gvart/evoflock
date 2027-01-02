@@ -989,6 +989,10 @@ export class Chat {
     return (this.one(`SELECT coalesce(max(w.at), 0) AS at FROM words w JOIN rooms r ON r.id = w.room_id WHERE w.kind = 'said' AND w.creature = ? AND w.gone_at IS NULL
       AND ((r.kind = 'one' AND r.creature = ? AND r.life = ?) OR EXISTS (SELECT 1 FROM members m WHERE m.room_id = r.id AND m.creature = ? AND m.life = ? AND m.left_at IS NULL))`, PERSON, me.creature, me.life, me.creature, me.life) as { at: number }).at
   }
+  /** What the owner wrote last to it alone, the newest first. */
+  saidTo(me: Life, many: number): string[] {
+    return (this.all("SELECT w.text FROM words w JOIN rooms r ON r.id = w.room_id WHERE r.kind = 'one' AND r.creature = ? AND r.life = ? AND w.kind = 'said' AND w.creature = ? AND w.gone_at IS NULL ORDER BY w.id DESC LIMIT ?", me.creature, me.life, PERSON, many) as { text: string }[]).map((w) => w.text)
+  }
   /** How much a creature wrote to the owner alone that was neither answered nor put aside, read or not. */
   unansweredFrom(creature: number): number {
     const l = this.people.life(creature)

@@ -182,7 +182,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
           return done({ url, version: page.version })
         }
         case 'GET items/n/state': { const k = w.appState(id, null, n); return done({ state: k.state === null ? null : JSON.parse(k.state), rev: k.rev }) }
-        case 'PUT items/n/state': return done({ rev: w.setAppState(id, null, n, (await body()).state ?? null) })
+        case 'PUT items/n/state': { const b = await body(); return done({ rev: w.setAppState(id, null, n, b.state ?? null, b.saw) }) }
         case 'POST items/n/answer': {
           const b = await body(), i = w.answer(id, n, b)
           c.log({ do: 'whiteboard-answer', whiteboard: id, section: n, ok: b.ok === true })
@@ -208,7 +208,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
       }
     } catch (err) {
       if (!(err instanceof No)) console.error('whiteboards:', err)
-      c.json(res, err instanceof No ? err.status : 500, { ok: false, error: err instanceof No ? err.message : 'that failed' })
+      c.json(res, err instanceof No ? err.status : 500, { ok: false, error: err instanceof No ? err.message : 'that failed', ...(err instanceof No ? err.more : {}) })
       return true
     }
   }

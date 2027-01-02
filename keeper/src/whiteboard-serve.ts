@@ -60,7 +60,8 @@ export function whiteboardForCreature(o: WhiteboardServe) {
       case 'look': {
         if (typeof at !== 'number' || !sees(at)) throw new No('there is no such whiteboard', 404)
         const text = thing === undefined ? w.told(at, me) : w.thingTold(at, me, thing)
-        w.see(at, me)
+        // one thing read is not the whole whiteboard looked at
+        if (thing === undefined) w.see(at, me)
         return thing === undefined && !w.isOwn(at) ? `${text}\nHere you may ${MAY[levelOn(at)]}.` : text
       }
       case 'new': {

@@ -40,7 +40,7 @@ export type StepView = {
   /** what there is of it before it is done */ progress: Progress | null; /** what the owner is asked now */ question: { text: string; options: string[] } | null; answers: { question: string; answer: string; at: number }[]
   /** only in a project without an end: what should get better by it, */ hope: string | null; /** whether it did, once that was looked at, */ helped: Helped | null; /** what was learned from it, */ learned: string | null; /** and when it is looked at */ lookAt: number | null
   /** the owner added it */ yours: boolean
-  handedAt: number | null; /** a finished part that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean; /** it is stuck, and its person was asked to see to it: otherwise whoever is in charge does */ up: boolean
+  handedAt: number | null; /** a finished part that the owner has not seen */ fresh: boolean; /** nothing came of it for a day */ still: boolean; /** it is ready, but whoever does it is at another step now: of which project (null: of this one), and which */ busyWith: { project: string | null; title: string } | null; /** it is stuck, and its person was asked to see to it: otherwise whoever is in charge does */ up: boolean
   /** the mark of the one who worked on it, as it was at its last stretch of work (steady.ts); null: not known */ made: string | null
   /** where it is after it was handed in; null: with whoever does it, or over */ station: Station | null; /** who did the work, */ builtBy: Who | null; /** who looked at it and let it pass, */ checkedBy: Who | null; /** who sent it out; all null in a team without a checker */ sentBy: Who | null; /** how often the check sent it back since somebody in charge last saw to it */ rounds: number
   /** the pull request that carries its work, as owner/project#12, */ pull: string | null; /** and the commit of it that was checked */ commit: string | null
@@ -137,6 +137,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* nobody passes their own work: what each is in the team, where a handed-in step is, and who built, checked and sent it out */ ['team', 'role', 'TEXT'], ['steps', 'station', 'TEXT'], ['steps', 'built_by', 'INTEGER'], ['steps', 'built_life', 'INTEGER'], ['steps', 'checked_by', 'INTEGER'], ['steps', 'checked_life', 'INTEGER'], ['steps', 'out_by', 'INTEGER'], ['steps', 'out_life', 'INTEGER'], ['steps', 'rounds', 'INTEGER NOT NULL DEFAULT 0'],
   /* the owner is not asked in it, but for what these words of theirs name */ ['projects', 'hands_off', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'involve', "TEXT NOT NULL DEFAULT '[]'"],
   /* how the thing it looks after works: see Page */ ['projects', 'page', 'TEXT'],
+  /* what its owner named at GitHub as they handed it over, as owner/project. Nobody changes it later, unlike the one on the page: see delivery() */ ['projects', 'handed_repo', 'TEXT'],
   /* the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ ['steps', 'pull', 'TEXT'], ['steps', 'commit_sha', 'TEXT'],
   /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   /* it was put aside for now, and why; it rests until somebody takes it up again */ ['steps', 'aside', 'TEXT'],
@@ -449,6 +450,13 @@ export class Projects {
     const cost = new Map(this.all<{ step: number; usd: number; week: number }>('SELECT step, sum(usd) AS usd, sum(week) AS week FROM works WHERE project = ? AND step IS NOT NULL GROUP BY step', p.id).map((r) => [r.step, r]))
     const made = new Map(this.all<{ step: number; made: string }>('SELECT step, made FROM works WHERE project = ? AND step IS NOT NULL AND made IS NOT NULL ORDER BY id', p.id).map((r) => [r.step, readStamp(r.made)?.mark ?? null]))
     const cols = this.columns(p), code = p.code ?? codeOf(p.name)
+    // a ticket that is ready and does not move, as the one who does it is at another step, here or in another project
+    const atNow = new Map<string, Step | undefined>(), busyWith = (s: Step): { project: string | null; title: string } | null => {
+      if (s.state !== 'ready' || s.who === PERSON || p.state !== 'running') return null
+      const k = `${s.who} ${s.who_life}`; if (!atNow.has(k)) atNow.set(k, this.workingOn(doer(s)))
+      const at = atNow.get(k)
+      return !at || at.id === s.id ? null : { project: at.project === p.id ? null : this.project(at.project).name, title: at.title }
+    }
     const said = new Map<number, Comment[]>()
     for (const c of this.all<{ id: number; step: number; at: number; by: number; by_life: number; text: string }>('SELECT c.* FROM comments c JOIN steps s ON s.id = c.step WHERE s.project = ? ORDER BY c.id', p.id)) said.set(c.step, [...(said.get(c.step) ?? []), { id: c.id, at: c.at, who: this.whoIn(p, { creature: c.by, life: c.by_life }), text: c.text }])
     // asked once for the project, not once for every step
@@ -464,7 +472,7 @@ export class Projects {
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       endless: this.endlessOf(p), alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: p.endless ? this.counts(p).tried : here.filter((s) => s.state === 'done').length, of: here.length,
       steps: steps.map((s) => ({ key: `${code}-${s.n}`, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, up: s.state === 'stuck' && s.up === 1, comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: after.get(s.id) ?? [], result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
-        minutes: s.minutes, worked: worked.get(s.id) ?? 0, progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: answers.get(s.id) ?? [], hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
+        minutes: s.minutes, worked: worked.get(s.id) ?? 0, progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: answers.get(s.id) ?? [], hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), busyWith: busyWith(s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
     }
   }
   /** Of one without an end: what is open, in the order in which it is tried, and what was tried last, the newest first. */
@@ -717,8 +725,9 @@ export class Projects {
       this.tell(p, out, 'down', { words: said, wakes: true })
     })
   }
-  /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; and who sends things out. */
-  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[] } {
+  /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; who sends things out;
+   *  and who is in a team that was handed a project there by its owner's own words, and so sends out what they said yes to without asking again. */
+  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[]; handed: (Life & { repo: string })[] } {
     const at = (pull: string) => { const [repo, n] = pull.split('#'); return { repo: repo!, number: Number(n) } }
     // a merge can wait for the person's yes; whoever sends it out may ask them about the step or put it aside meanwhile, and the check still holds
     const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state IN ('ready', 'working', 'asks') OR (s.state = 'waits' AND s.aside IS NOT NULL))")
@@ -727,7 +736,8 @@ export class Projects {
     const undo = this.all<Life & { pull: string }>("SELECT t.creature, t.life, x.pull FROM passed x JOIN projects p ON p.id = x.project JOIN team t ON t.project = p.id AND t.left_at IS NULL WHERE p.state IN ('running', 'done') AND x.at >= ?", this.now() - 30 * DAY)
       .map((x) => ({ ...at(x.pull), creature: x.creature, life: x.life }))
     const operators = this.all<Life>("SELECT DISTINCT t.creature, t.life FROM team t JOIN projects p ON p.id = t.project WHERE p.state = 'running' AND t.left_at IS NULL AND t.role = 'operator'").map((l) => ({ creature: l.creature, life: l.life }))
-    return { passes, undo, operators }
+    const handed = this.all<Life & { repo: string }>("SELECT DISTINCT t.creature, t.life, p.handed_repo AS repo FROM team t JOIN projects p ON p.id = t.project WHERE p.state IN ('running', 'done') AND p.hands_off = 1 AND p.handed_repo IS NOT NULL AND t.left_at IS NULL").map((x) => ({ repo: x.repo, creature: x.creature, life: x.life }))
+    return { passes, undo, operators, handed }
   }
   private roleOf(p: Project, l: Life): Role | null { return (this.one<{ role: Role | null }>('SELECT role FROM team WHERE project = ? AND creature = ? AND life = ? AND left_at IS NULL', p.id, l.creature, l.life)?.role ?? null) }
   private roles(p: Project): { who: Who; role: Role }[] {
@@ -935,7 +945,8 @@ export class Projects {
   }
   private drop(p: Project, s: Step, by: Life): void {
     if (over(s)) throw new No('that step is over', 409)
-    if (s.state === 'working' || s.state === 'asks') this.tell(p, doer(s), 'taken', { step: s, by })
+    // whoever was at it, or was told that it is theirs to do or to check, hears that it is not: else it wakes for a ticket that is gone
+    if (s.state === 'working' || s.state === 'asks' || (s.state === 'ready' && p.state === 'running' && !same(doer(s), by))) this.tell(p, doer(s), 'taken', { step: s, by })
     this.stopWork(s)
     this.unask(s)
     // what waited for it waits now for what it waited for
@@ -1034,7 +1045,7 @@ export class Projects {
     this.chat().hold(files, `project ${id}`)
   }
   /** `by`: the agent that hands it over to this team. */
-  create(v: unknown, by: Life | null = null): ProjectView {
+  create(v: unknown, by: Life | null = null, /** the owner said themself which project at GitHub it is */ named = false): ProjectView {
     if (!isObj(v)) throw new No('a project must be an object')
     only(v, ['name', 'about', 'files', 'team', 'lead', 'steps', 'most', 'mostWeek', 'mostHours', 'show', 'start', 'namesOk', 'endless', 'rhythm', 'roles', 'handsOff', 'involve', 'page'])
     // one text is enough: its first line is the name
@@ -1078,6 +1089,7 @@ export class Projects {
       this.rolesFrom(p, v.roles)
       this.involveFrom(p, v)
       if (v.page !== undefined) this.setPage(p, v.page, OWNER)
+      if (by && named) this.run('UPDATE projects SET handed_repo = ? WHERE id = ?', this.pageOf(this.project(made))?.repo ?? null, made)
       if (!steps.length && lead.creature) this.askPlan(p, null)
       return made
     })
@@ -1254,6 +1266,11 @@ export class Projects {
       const was = p
       p = this.project(p.id)
       this.note(p, OWNER, 'changed')
+      // what it is for changed while it runs: whoever is in charge and whoever is at a step hear it now, the others when they next wake
+      if ((name !== was.name || about !== was.about) && (p.state === 'running' || p.state === 'paused')) {
+        const atIt = this.steps(p).filter((s) => s.state === 'working').map(doer)
+        for (const l of team) this.tell(p, l, 'goal', { words: about !== was.about ? about : null, by: OWNER, wakes: p.state === 'running' && (same(l, lead) || atIt.some((x) => same(x, l))) })
+      }
       if (fresh.length) {
         this.chat().meet(team, 'project')
         for (const l of fresh) this.join(p.id, l)

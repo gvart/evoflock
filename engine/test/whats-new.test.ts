@@ -38,7 +38,7 @@ function mind() {
 const NOT_TOLD: Record<string, number[]> = {
   "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472, 483, 484, 485, 486, 487, 490, 492, 493, 502, 504, 505, 507, 520],
   "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444, 462, 475, 511, 541],
-  "told in every wake or by the tool when it matters": [305, 514],
+  "told in every wake or by the tool when it matters": [305, 514, 546],
   "what happens when their person takes a connection away": [325],
   "this telling itself": [437],
 };
@@ -96,7 +96,7 @@ test("a new tool, or a new input or choice of one, is told to agents, or said to
   assert.deepEqual([...now].filter((s) => !covered(s)).sort(), [], `${WHERE}, and name the tool in tools. If it needs no word, such as a small input, add the line to engine/test/fixtures/known-tools.txt.`);
   // these are there only beside the program they need
   const films = ["check_film", "timeline_file", "film_page"];
-  const gone = [...told].filter((t) => !now.has(t) && !(films.includes(t) && !hasFfmpeg()));
+  const gone = [...told].filter((t) => !now.has(t) && !(films.includes(t.split(/[.=]/)[0]!) && !hasFfmpeg()));
   assert.deepEqual(gone, [], "told of, but no agent can have it: change or take out its news");
   const names = new Set([...now, ...films, "connection_guide"].map((s) => s.split(/[.=]/)[0]!));
   for (const n of NEWS) for (const w of n.text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []) assert.ok(names.has(w), `${n.id} speaks of ${w}, and there is no such tool`);

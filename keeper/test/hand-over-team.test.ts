@@ -10,7 +10,7 @@ import { peopleHere } from '../src/chat-serve.ts'
 import { Chat } from '../src/chat.ts'
 import { projectForCreature } from '../src/project-serve.ts'
 import { Projects } from '../src/projects.ts'
-import { rightsForCreature } from '../src/rights-serve.ts'
+import { names, rightsForCreature } from '../src/rights-serve.ts'
 import { demo } from './fixtures/demo.ts'
 
 test('the agent that looks after the home hands a project over to a team right after its person asked, and nobody else can', async (t) => {
@@ -47,6 +47,13 @@ test('the agent that looks after the home hands a project over to a team right a
   const me = (id: number) => ({ creature: id, life: people.life(id)!.id })
   projects.act(me(2), { do: 'plan', steps: [{ title: 'Read the code', who: people.name(3) }] }, null)
   assert.equal(projects.get(made.project).state, 'running')
+  // they named it themself, so its team sends out there what they said yes to; what somebody writes on its page later counts for nothing
+  const handed = () => projects.delivery().handed.map((x) => [x.repo, x.creature])
+  assert.deepEqual(handed(), [['ada/shop', 2], ['ada/shop', 3], ['ada/shop', 4]])
+  projects.change(made.project, { page: { repo: 'ada/other' } })
+  assert.deepEqual(handed().map((x) => x[0]), ['ada/shop', 'ada/shop', 'ada/shop'])
+  projects.change(made.project, { handsOff: false }); assert.deepEqual(handed(), [])
+  projects.change(made.project, { handsOff: true, page: { repo: 'ada/shop' } })
   // a limit of their own, and one without an end
   const blog = await hand(1, { name: 'The blog', about: 'A post each week.', team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }, { who: 4, role: 'checker' }], most: 20, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'Europe/Berlin', report: 'fri' } })
   assert.deepEqual([blog.status, blog.limits], [200, { most: 20 }], JSON.stringify(blog))
@@ -64,4 +71,13 @@ test('the agent that looks after the home hands a project over to a team right a
   const next = { ...shop, name: 'The shop again' }, n = projects.list().length, shown = await hand(1, { ...next, looked: false })
   assert.deepEqual([shown.status, shown.state, shown.projects.map((x: any) => [x.project, x.name, x.lead]), projects.list().length], [200, 'exists', [[blog.project, 'The blog', people.name(2)], [made.project, 'The shop', people.name(2)]], n])
   assert.equal((await hand(1, { ...next, looked: true })).state, 'started')
+  const other_ = await hand(1, { ...shop, name: 'Something else', repo: 'ada/engine' })
+  projects.act(me(2), { do: 'plan', project: other_.project, steps: [{ title: 'Read it', who: people.name(3) }] }, null)
+  assert.equal(projects.get(other_.project).state, 'running'); assert.deepEqual(handed().filter((x) => x[0] === 'ada/engine'), [], 'only the agent named that one, so its team asks')
+})
+
+test('whether the person named a project at GitHub', () => {
+  for (const t of ['Keep github.com/ada/tide-clock running', 'my tide clock', 'Tide_Clock!', 'ada/tide-clock.git']) assert.equal(names([t], 'ada/tide-clock'), true, t)
+  for (const t of ['the tide clocks', 'the clock', '']) assert.equal(names([t], 'https://github.com/ada/tide-clock.git'), false, t)
+  assert.equal(names(['anything'], undefined), false); assert.equal(names(['a.b (c'], 'ada/('), false)
 })

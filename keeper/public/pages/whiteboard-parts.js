@@ -70,6 +70,18 @@ ${open ? html`<button type="button" class="wbop" onclick=${() => { shut(); void 
 <button type="button" class="wbop del" onclick=${() => { shut(); void drop(b, done, gone) }}>${pic(BIN, 20)}<span><b>Delete</b><small>Gone for good, for everyone</small></span></button></div>`
 export const dots = (b, open, press, cls = 'wbmo') => html`<button type="button" data-ui class=${cls} aria-label=${`More: ${b.title}`} aria-expanded=${String(open)} onclick=${press}>${icon('more', 22, 3)}</button>`
 
+/** Writes words into a thing, with how it was when the person began (`saw`), so that nobody's are written over unseen. When somebody took the
+ *  thing away meanwhile, it comes back with them. Gives the thing. */
+export async function writeIn(board, id, now, saw) {
+  const at = `/whiteboards/${board}/items/${id}`, body = saw ? { ...now, saw } : now
+  try { return (await patch(at, body)).item } catch (err) {
+    if (err.status !== 404) throw err
+    await post(`${at}/back`)
+    const i = (await patch(at, body)).item
+    say('Somebody had taken it away meanwhile. It is back, with your words.')
+    return i
+  }
+}
 /** A document, to read, with its drafts and what changed since the one before; and to write. `talk`: how much was said on it, and what shows that. */
 export async function openDoc(cx, board, item, done, write = false, still = false, talk = null) {
   let drafts = [], n = item.data.draft, edit = write, title = item.data.title, text = item.data.text, busy = false, diff = false
@@ -79,7 +91,11 @@ export async function openDoc(cx, board, item, done, write = false, still = fals
     const d = of(n) ?? { n, title: item.data.title, text: item.data.text, by: item.changedBy, at: item.changedAt }, before = of(n - 1)
     const keep = async (asNew) => {
       busy = true; draw()
-      try { await patch(`/whiteboards/${board}/items/${item.id}`, { title: title.trim() || item.data.title, text, ...(asNew ? { draft: true } : {}) }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() }
+      try {
+        const i = await writeIn(board, item.id, { title: title.trim() || item.data.title, text, ...(asNew ? { draft: true } : {}) }, { title: item.data.title, text: item.data.text })
+        if (i.beside) say(`${who(i.beside)} wrote in it meanwhile. Yours is the newest draft, theirs is the one before.`)
+        await done(); close(true)
+      } catch (err) { fail(err); busy = false; draw() }
     }
     if (edit) return html`<h2 class="dlh">Write the document</h2><label class="lab wbdl" for="wbdt">Its title</label><input id="wbdt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbdx">Its words</label><textarea id="wbdx" class="fd wbdx" maxlength="60000" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">A line that begins with # is a heading, one that begins with - is a point of a list, and words between ** and ** are bold.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => { if (write) close(null); else { edit = false; draw() } }}>Not now</button><button type="button" class="btn" ?disabled=${busy} onclick=${() => keep(true)}>Keep as a new draft</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${() => keep(false)}>Keep</button></div>`
@@ -99,15 +115,22 @@ ${versions.length ? html`<ul class="wbvs">${versions.map((v) => html`<li key=${v
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Close</button></div>` })
 }
 
-/** A table, to change: one row a line, cells parted by | . */
+/** A table, to change: one row a line, cells parted by | . What a cell itself has of these is written with \ before it. */
+const cellOut = (c) => c.replaceAll('|', '\\|').replaceAll('\n', '\\n'), cellIn = (c) => c.replaceAll('\\|', '|').replaceAll('\\n', '\n').trim()
 export async function tableOf(cx, board, item, done) {
-  let title = item.data.title, text = [item.data.cols, ...item.data.rows].map((r) => r.join(' | ')).join('\n'), busy = false
+  let title = item.data.title, text = [item.data.cols, ...item.data.rows].map((r) => r.map(cellOut).join(' | ')).join('\n'), busy = false, over = false
   await dialog({ label: 'Change the table', wide: true, view: (close, draw) => html`<h2 class="dlh">Change the table</h2><label class="lab wbdl" for="wbtt">Its title</label><input id="wbtt" class="fd wbdf" maxlength="80" value=${title} oninput=${(_e, t) => { title = t.value }}><label class="lab wbdl" for="wbtx">Its rows</label><textarea id="wbtx" class="fd wbdx tab" value=${text} oninput=${(_e, t) => { text = t.value }}></textarea><p class="sm">One row on each line, with | between the cells. The first line names the columns.</p>
 <div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => {
-    const rows = text.split('\n').filter((l) => l.trim()).map((l) => l.split('|').map((c) => c.trim()))
+    const rows = text.split('\n').filter((l) => l.trim()).map((l) => l.split(/(?<!\\)\|/).map(cellIn))
     if (!rows.length) return say('A table needs at least the line that names its columns.', { bad: true })
+    const wide = rows[0].length, long = rows.findIndex((r) => r.slice(wide).some(Boolean))
+    if (long > 0) return say(`The row that begins with “${rows[long][0]}” has more cells than there are columns.`, { bad: true })
     busy = true; draw()
-    try { await patch(`/whiteboards/${board}/items/${item.id}`, { title, cols: rows[0], rows: rows.slice(1).map((r) => r.slice(0, rows[0].length)) }); await done(); close(true) } catch (err) { fail(err); busy = false; draw() }
+    try { await writeIn(board, item.id, { title, cols: rows[0], rows: rows.slice(1).map((r) => r.slice(0, wide)) }, over ? undefined : { title: item.data.title, cols: item.data.cols, rows: item.data.rows }); await done(); close(true) } catch (err) {
+      // the same cell was changed: what was written stays here, and a second press puts it over theirs
+      if (err.body?.meanwhile) { over = true; say(`${err.message} Keep puts yours over it, Not now leaves it as it is.`, { bad: true }) } else fail(err)
+      busy = false; draw()
+    }
   }}>Keep</button></div>` })
 }
 
