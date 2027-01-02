@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.34.0](https://github.com/gvart/evoflock/compare/v0.33.0...v0.34.0) (2027-01-02)
+
+
+### New
+
+* a chat says what you did not send, can be marked as new again, and saved as text ([#502](https://github.com/gvart/evoflock/issues/502)) ([d945dd9](https://github.com/gvart/evoflock/commit/d945dd9be7ef9e701693138671d7310042ec33fd))
+* a full project stays easy to read: a field that finds a ticket, long columns cut, and few waiting cards ([#504](https://github.com/gvart/evoflock/issues/504)) ([e7318bd](https://github.com/gvart/evoflock/commit/e7318bdd01d9310599a3735325ed8ec11490a03b))
+* a job that repeats can be done once now, and the page of a job is the card that Talk has for it ([#505](https://github.com/gvart/evoflock/issues/505)) ([24d06b3](https://github.com/gvart/evoflock/commit/24d06b379fe840594b611cfbc19d15db7b49c88d))
+* a team goes on with the next thing while a post waits for your yes ([#514](https://github.com/gvart/evoflock/issues/514)) ([df8001e](https://github.com/gvart/evoflock/commit/df8001e0ea898bc86ec1805cd749f770b3e4fdd3))
+* a team that runs a channel looks at the numbers of what it posted, and a late yes still posts ([#506](https://github.com/gvart/evoflock/issues/506)) ([d44f181](https://github.com/gvart/evoflock/commit/d44f18128604bcc30cbe1d2348585c1b71782753))
+* a whole whiteboard can be copied, and several things on it chosen with a finger ([#507](https://github.com/gvart/evoflock/issues/507)) ([680207a](https://github.com/gvart/evoflock/commit/680207a3d77496d4f26ec87dbf5ad5b105691448))
+* an extension with a program to copy, and a try of your program before it is public ([#511](https://github.com/gvart/evoflock/issues/511)) ([6ab0c30](https://github.com/gvart/evoflock/commit/6ab0c30c467d57df308348bc5af9e927a427fe74))
+* how many there are in a part of an extension's panel can stand among the Overview's numbers ([#500](https://github.com/gvart/evoflock/issues/500)) ([e594b14](https://github.com/gvart/evoflock/commit/e594b14c7e0c0edcd3358be3be176fec8a76bc5d))
+
+
+### Fixed
+
+* a project keeps taking tickets once old ones are done: fifty open, not fifty in all ([#501](https://github.com/gvart/evoflock/issues/501)) ([482024e](https://github.com/gvart/evoflock/commit/482024ee8e89fd1130572e50aa12a04436a44180))
+* a project's ticket letters are kept, so no ticket is renamed; a new project skips a leading article ([#516](https://github.com/gvart/evoflock/issues/516)) ([a015ca1](https://github.com/gvart/evoflock/commit/a015ca18aef04b2764a8c1b5484abee6692c3fe6))
+* a ticket's share buttons lose a stray frame, a card keeps its name, and the words say ticket ([#515](https://github.com/gvart/evoflock/issues/515)) ([78912b8](https://github.com/gvart/evoflock/commit/78912b8bf4291cdfec42fa026602063592b57cfc))
+* an upgrade that fails says the true reason, also on a full disk or after a restart ([#510](https://github.com/gvart/evoflock/issues/510)) ([ac9c98e](https://github.com/gvart/evoflock/commit/ac9c98e49e1b7f8913b720edb26647ce1a855914))
+* every error notice is a whole sentence ([#512](https://github.com/gvart/evoflock/issues/512)) ([01f8f4e](https://github.com/gvart/evoflock/commit/01f8f4e45e896eda16b58968ce8d971b7436eb43))
+* in a group chat nobody's turn falls to an agent that is on pause or does not run ([#513](https://github.com/gvart/evoflock/issues/513)) ([f457b53](https://github.com/gvart/evoflock/commit/f457b530fb5bf751f34ddea6826775c16b3d9e9e))
+* on a phone "New agent" can be pressed again, it lay under the Lab's flask ([#518](https://github.com/gvart/evoflock/issues/518)) ([ee96839](https://github.com/gvart/evoflock/commit/ee968392961a8abb260d341504bfbb1801569bd4))
+* pressing twice on a note of a whiteboard opens it again, and what you change while the home is away is saved later ([#517](https://github.com/gvart/evoflock/issues/517)) ([42efaa8](https://github.com/gvart/evoflock/commit/42efaa8eb46430b949e266c46578160eec76e414))
+* the menu shows projects and talks that wait for you, and a stopped agent does not "rest" ([#508](https://github.com/gvart/evoflock/issues/508)) ([820e72c](https://github.com/gvart/evoflock/commit/820e72c38b3b3775d2f5935e65beac3e1dbdacb3))
+* what an agent called for one step wrote reaches the next one whole ([#509](https://github.com/gvart/evoflock/issues/509)) ([fd8d6fd](https://github.com/gvart/evoflock/commit/fd8d6fde8a000d3d6e27607eab702db982b01628))
+
 ## [0.33.0](https://github.com/gvart/evoflock/compare/v0.32.0...v0.33.0) (2027-01-02)
 
 
