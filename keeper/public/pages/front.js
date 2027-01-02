@@ -17,6 +17,7 @@ import { clock, date } from '../lib/time.js'
 import { askedFor } from './home-needs.js'
 import { isTeam, loadTeam } from './home-team.js'
 import { tilesNow } from '../lib/extension-tiles.js'
+import { sinceSays } from '../lib/since.js'
 import { sign } from './connections-brands.js'
 
 /** So many agents and projects get a tile; the others are one press away. */
@@ -67,7 +68,7 @@ function project(cx, x) {
   const plain = AT[p.state] ?? (p.state === 'planned' ? (p.endless ? 'Its list waits for you' : 'The plan waits for your yes') : now?.title ?? farSays(p)), answer = waits && p.state !== 'planned' ? (waiting === 1 ? '1 waits for you' : `${waiting} wait for you`) : plain
   const of = p.endless ? 0 : p.of ?? 0, done = p.done ?? 0, going = now?.state === 'working'
   const drawn = of > 0 && of <= 16 ? segs(Array.from({ length: of }, (_v, i) => (i < done ? 'ok' : i === done && going ? 'go' : '')), `${done} of ${of} ${board ? 'tickets' : 'steps'} done`) : ''
-  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, answer === plain ? farSays(p) : plain)}${drawn}`)
+  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, sinceSays(p) || (answer === plain ? farSays(p) : plain))}${drawn}`)
 }
 function training(cx, l) {
   return tile(`t${l.name}`, cx.href('train'), `${l.name}, in training`, html`${whose({ sign: drafted(l.name, 22), name: l.name, from: 'in the Lab', right: live('Trains') })}${big('In training', doing(l))}`)
