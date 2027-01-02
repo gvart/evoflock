@@ -121,7 +121,8 @@ export async function checkFilm(file: string, want: Want, signal: AbortSignal = 
       `[some]select='isnan(prev_selected_t)+gte(t-prev_selected_t,${every.toFixed(3)})',showinfo=checksum=0,scale=${sw}:${sh}:flags=bilinear,format=rgb24[seen]`);
     maps.push("-map", "[seen]", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1", "-map", "[black]", "-f", "null", "-");
   }
-  if (a) { graph.push("[0:a:0]ebur128=peak=true:framelog=quiet,silencedetect=noise=-50dB:d=2[heard]"); maps.push("-map", "[heard]", "-f", "null", "-"); }
+  // framelog=verbose keeps its ten lines a second away; "quiet" is not known to ffmpeg 5, which the image for agents has
+  if (a) { graph.push("[0:a:0]ebur128=peak=true:framelog=verbose,silencedetect=noise=-50dB:d=2[heard]"); maps.push("-map", "[heard]", "-f", "null", "-"); }
   const frames: Buffer[] = [];
   const keep = (rgb: Buffer) => {
     const g = new Uint8Array(sw * sh);
@@ -170,7 +171,7 @@ export async function checkFilm(file: string, want: Want, signal: AbortSignal = 
     else {
       if (loud !== null && loud > -70) {
         const says = `${s1(loud)} LUFS`;
-        if (loud < QUIET) look.push(`It is quiet: ${says}. About −14 is usual for films and music on the web, −16 for speech. loudnorm in ffmpeg sets it.`);
+        if (loud < QUIET) look.push(`It is quiet: ${says}. About −14 is usual for films and music on the web, −16 for speech. ffmpeg sets it with -af loudnorm=I=-14:TP=-1.5 -ar 48000.`);
         else if (loud > LOUD) look.push(`It is very loud: ${says}. About −14 is usual on the web.`);
         else good.push(`the loudness (${says})`);
       }
