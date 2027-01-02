@@ -53,9 +53,15 @@ async function fileOf(cx, licence) {
   }
   const choice = CHOSEN.get(String(who.id))
   if (choice) { q.set('with', choice.with); if (choice.version) q.set('version', choice.version) }
-  const r = await fetch(of(who.id).url(`/genome?${q}`))
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? 'The file could not be made.')
-  return r.json()
+  return of(who.id).get(`/genome?${q}`)
+}
+/** Sends the file there. When no answer came it may lie there already: pressed again, the very same file goes, which the home knows,
+ *  and no second one is left on the site. */
+async function send(cx, licence, slug) {
+  const s = cx.state, key = `${licence} ${slug ?? ''} ${!!s.noFiles}`, held = s.held?.key === key && Date.now() - s.held.at < 600_000 ? s.held.file : null
+  s.held = null
+  const file = held ?? await fileOf(cx, licence)
+  try { return await leave(file, slug) } catch (err) { if (!err.status) s.held = { key, file, at: Date.now() }; throw err }
 }
 /** The app's key can go while this page is open: the yes was taken back on the site, or the key could not be read after an
  *  update. Then the page asks for the yes again, in place of a line that names no way on. What was typed stays. */
@@ -75,7 +81,7 @@ async function begin(cx, again = false) {
   cx.set({ busy: true, wrong: '' })
   const old = s.up?.id
   try {
-    const t = target(cx), licence = s.form?.licence ?? t?.licence ?? kept() ?? 'cc-by-4.0', { id, review } = await leave(await fileOf(cx, LICENCES.some((l) => l.value === licence) ? licence : 'cc-by-4.0'), t?.slug)
+    const t = target(cx), licence = s.form?.licence ?? t?.licence ?? kept() ?? 'cc-by-4.0', { id, review } = await send(cx, LICENCES.some((l) => l.value === licence) ? licence : 'cc-by-4.0', t?.slug)
     if (!cx.data.desk) return cx.set({ busy: false, review })
     const r = await desk('read', { id }), { odd } = await post('/evoflock/marks', { genome: r.genome })
     if (cx.signal.aborted) return void desk('drop', { id }).catch(() => {})
@@ -107,7 +113,7 @@ async function publish(cx) {
   let id = s.up.id
   try {
     // the licence stands in the file, and the signature covers it: the file is made once more, and must be the same in all else
-    if (f.licence !== s.up.licence) id = (await leave(await fileOf(cx, f.licence), target(cx)?.slug)).id
+    if (f.licence !== s.up.licence) id = (await send(cx, f.licence, target(cx)?.slug)).id
     const whole = isPage(cx), x = f.job.trim() ? s.facts : null, show = s.show ?? {}
     const r = await desk('publish', { id, read: s.up.id, form: { ...f, name: s.up.r.genome.name, ...(whole ? { about: '' } : {}), ...(x && show.time && x.took ? { took: String(x.took) } : {}), ...(x && show.time && x.steps ? { steps: String(x.steps) } : {}), ...(x && show.made && x.made.length ? { made: cut(x.made.join(', '), 300) } : {}) } })
     if (id !== s.up.id) void desk('drop', { id: s.up.id }).catch(() => {})
@@ -226,7 +232,7 @@ ${s.wrong ? html`<p class="dr-bad" role="alert">${s.wrong}</p>` : ''}<div class=
 }
 
 // ---- proof
-async function jobsFor(cx) { const { jobs } = await get('/jobs', cx.signal).catch(() => ({ jobs: [] })), w = cx.data.who; cx.set({ jobs: jobs.filter((j) => w.creature && String(j.who?.id) === String(w.id) && ['good', 'ready'].includes(j.run?.state) && j.run.result && answerOf(j.run.result)).slice(0, 30) }) }
+async function jobsFor(cx) { const r = await get('/jobs', cx.signal).catch(() => null), w = cx.data.who, jobs = r?.jobs ?? []; cx.set({ jobsLost: !r, jobs: jobs.filter((j) => w.creature && String(j.who?.id) === String(w.id) && ['good', 'ready'].includes(j.run?.state) && j.run.result && answerOf(j.run.result)).slice(0, 30) }) }
 async function modelsFor(cx) { const l = await brains(cx.signal).catch(() => []); cx.set({ models: l.map((m) => m.name), model: l.find((m) => m.id === brainOf(l))?.name ?? '' }) }
 const took = (ms) => { const sec = Math.round(ms / 1000); return sec < 60 ? `${sec} s` : sec < 3600 ? `${Math.floor(sec / 60)} min ${sec % 60} s` : `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min` }
 /** What a finished job says of itself besides its words: how long it took, in how many steps, and what it made. */
@@ -243,7 +249,7 @@ async function watch(cx) {
   const ended = was.filter((id) => !going.some((r) => r.id === id)), good = ended.some((id) => mine.find((r) => r.id === id)?.state === 'done'), bad = ended.map((id) => mine.find((r) => r.id === id)).find((r) => r && r.state !== 'done')
   cx.set({ runs: going, going: going.map((r) => r.id), ...(bad ? { wrong: `The benchmark stopped${bad.why ? `: ${bad.why}` : '.'}` } : {}) })
   // its grade stands in the file, so the file is made once more; what was typed and ticked stays
-  if (good) s.ungraded = true
+  if (good) { s.ungraded = true; s.held = null }
   if (s.ungraded) await grade(cx)
   clearTimeout(s.timer)
   if (!cx.signal.aborted && s.up && (going.length || s.ungraded)) s.timer = setTimeout(() => void watch(cx), going.length ? 4000 : 10_000)
@@ -274,7 +280,7 @@ ${s.mediaWrong ? html`<p class="dr-bad" role="alert">${s.mediaWrong}</p>` : ''}
 ${own ? html`${x ? html`<ul class="pb-fx">${[['day', date(x.at)], ...(x.took ? [['pause', `Took ${took(x.took)}`]] : []), ...(x.steps ? [['lines', things(x.steps, 'step')]] : []), ...(x.made.length ? [['file', `Made ${things(x.made.length, 'file')}`]] : [])].map(([pic, words]) => html`<li>${icon(pic, 16)}${words}</li>`)}</ul>` : ''}
 ${field('job', 'The job you gave it', 2)}${field('answer', 'What it answered', 6)}${x?.made.length ? html`<ul class="pb-mk" aria-label="What it made">${x.made.map((n) => html`<li>${icon('file', 15)}${n}</li>`)}</ul>` : ''}
 <div class="pb-f pb-md"><span class="pb-lab" id="pb-ml">The model it thought with</span>${names.length ? pick({ id: 'pb-model', label: 'The model it thought with', value: f.model, options: [{ value: '', label: 'Not said' }, ...names], onchange: set('model') }) : html`<span class="sm">No model is connected here, so none is named.</span>`}</div>
-${shows}${x && (x.took || x.steps || x.made.length) ? html`<div class="pb-tks"><span class="k-lb">Show on its page</span>${x.took || x.steps ? tick('time', 'Time and steps') : ''}${x.made.length ? tick('made', 'Names of the files it made') : ''}</div>` : ''}<p class="sm">Everybody will read this. Take out names and anything private.</p>` : html`<p class="sm">None yet. One job with its answer says more than any description.</p>`}</section>`
+${shows}${x && (x.took || x.steps || x.made.length) ? html`<div class="pb-tks"><span class="k-lb">Show on its page</span>${x.took || x.steps ? tick('time', 'Time and steps') : ''}${x.made.length ? tick('made', 'Names of the files it made') : ''}</div>` : ''}<p class="sm">Everybody will read this. Take out names and anything private.</p>` : s.jobsLost ? html`<p class="sm" role="status">The jobs it did could not be read, so none can be chosen now. <button type="button" class="tx" onclick=${() => void jobsFor(cx)}>Try again</button></p>` : html`<p class="sm">None yet. One job with its answer says more than any description.</p>`}</section>`
   const grade = html`<section class="k-card"><div class="dr-ch"><h2>Its grade</h2>${d.who.genome ? html`<button type="button" class="btn" onclick=${() => void measureHere(cx)}>${bench.length || going.length ? 'Measure with another model' : 'Measure it now'}</button>` : html`<a class="btn" href=${cx.href('benchmarks')}>To the benchmarks</a>`}</div>
 ${bench.length ? html`<ul class="pb-g">${bench.map((b) => html`<li><span><b>${b.name}</b><span class="sm">${addsLine(b)}${b.on ? `, with ${b.on.id}` : ''}</span></span><strong class="k-num">${plus(b.adds)}</strong></li>`)}</ul>` : ''}
 ${going.map((r) => html`<div class="pb-run" role="status"><div><b>${r.title}</b><span class="sm">${r.step.total ? `${r.step.done} of ${r.step.total} answers are in` : r.step.say || 'It begins'}</span></div><div class="pb-bar"><i style=${`width:${r.step.total ? Math.round((r.step.done / r.step.total) * 100) : 3}%`}></i></div></div>`)}

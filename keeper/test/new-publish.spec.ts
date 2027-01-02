@@ -566,6 +566,41 @@ test('a grade that came in while the connection was broken still gets into the f
   } finally { await house.close(); await hub.close() }
 })
 
+test('on a broken connection the page says so in words, leaves one file there, and does not call lost jobs none', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  try {
+    const app = await inApp(page, hub.base)
+    await enter(page, house.base, '#/agents', 1440, 'dark')
+    await signIn(page, hub)
+    hub.answer((await app.start()).code!, 'yes'); await expect.poll(() => app.view().state).toBe('in')
+    await page.route(/\/api\/c\/1\/genome/, (r) => r.abort())
+    await page.evaluate(() => { location.hash = '#/publish/agent/1' })
+    await button(page, 'Go on').click()
+    await expect(page.locator('#page').getByRole('alert')).toHaveText('Evoflock can’t be reached.')
+    await page.unroute(/\/api\/c\/1\/genome/)
+    // it was sent, and only the answer is lost
+    let n = 0
+    await page.route(/\/api\/evoflock\/share/, async (r) => { if (n++) return r.fallback(); await r.fetch(); return r.abort() })
+    await button(page, 'Go on').click()
+    await expect.poll(() => hub.uploads.length).toBe(1)
+    await expect(page.locator('#page').getByRole('alert')).toHaveText('Evoflock can’t be reached.')
+    await button(page, 'Go on').click()
+    await expect(page.getByText('Everything in the file')).toBeVisible()
+    expect(hub.uploads).toHaveLength(1)
+    let lost = true
+    await page.route(/\/api\/jobs(\?|$)/, (r) => (lost ? r.abort() : r.fallback()))
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is it good at?').fill('Looks after the home')
+    await button(page, 'Go on to proof').click()
+    await expect(page.getByText('The jobs it did could not be read')).toBeVisible()
+    await expect(page.getByText('None yet.')).toHaveCount(0)
+    lost = false
+    await button(page, 'Try again').click()
+    await expect(page.getByText('None yet.')).toBeVisible()
+  } finally { await house.close(); await hub.close() }
+})
+
 test('the next version of what is published comes from the one that lives here, and a file that is not published does not stay there', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   try {
