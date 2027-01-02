@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Refusal, type Telegram } from './telegram.ts'
+import { wentWrong } from './full.ts'
 
 /** The owner's Telegram on a page: /api/telegram. The key of the bot goes in, and never comes out. */
 export function telegramRoutes(c: { telegram: Telegram; json(res: ServerResponse, status: number, v: unknown): void; readBody(req: IncomingMessage): Promise<unknown> }) {
@@ -20,7 +21,7 @@ export function telegramRoutes(c: { telegram: Telegram; json(res: ServerResponse
       c.json(res, 200, { ok: true, ...t.view() })
     } catch (err) {
       if (!(err instanceof Refusal)) console.error('web: telegram', err)
-      c.json(res, err instanceof Refusal ? err.status : 500, { ok: false, error: err instanceof Refusal ? err.message : 'it failed; the log has the details' })
+      c.json(res, err instanceof Refusal ? err.status : 500, { ok: false, error: err instanceof Refusal ? err.message : wentWrong(err, 'it failed; the log has the details') })
     }
     return true
   }

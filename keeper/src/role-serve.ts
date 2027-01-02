@@ -8,6 +8,7 @@ import type { Board } from './board.ts'
 import { boardsOf, pickOf, readFor, roomsOf, type Reading } from './role-read.ts'
 import { holdsOf, type Holds } from './reach.ts'
 import { READS, type ActView, type MyRole, type Read, type RoleCommand } from './roles.ts'
+import { wentWrong } from './full.ts'
 
 /** A role as its creature reaches it: under /role on the board's address, with the same token. The helper decides every time
  *  whether it has one and what it may do; here is only what the helper does not do itself: seeing how they are, reading, the
@@ -162,7 +163,7 @@ export function roleForCreature(o: RoleServe) {
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('role:', err)
-      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : wentWrong(err, 'that failed') })
     }
     return true
   }

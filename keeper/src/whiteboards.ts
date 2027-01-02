@@ -150,7 +150,7 @@ export class Whiteboards {
   private run(sql: string, ...a: (string | number | null)[]): number | bigint { return this.prepared(sql).run(...a).lastInsertRowid }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
-    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
+    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
   }
   /** The number of a new one: never that of one that was deleted, which cards in Talk and questions may still name. */
   private next(of: 'boards' | 'items' | 'comments'): number {

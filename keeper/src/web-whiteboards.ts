@@ -7,6 +7,7 @@ import type { AccessCommand } from './access.ts'
 import type { Result } from './helper.ts'
 import { levelOr, withPictures } from './whiteboard-serve.ts'
 import { Whiteboards, type BoardView, type Waits } from './whiteboards.ts'
+import { wentWrong } from './full.ts'
 
 /** The whiteboards for the owner: /api/whiteboards and below. */
 export type WhiteboardContext = {
@@ -208,7 +209,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
       }
     } catch (err) {
       if (!(err instanceof No)) console.error('whiteboards:', err)
-      c.json(res, err instanceof No ? err.status : 500, { ok: false, error: err instanceof No ? err.message : 'that failed', ...(err instanceof No ? err.more : {}) })
+      c.json(res, err instanceof No ? err.status : 500, { ok: false, error: err instanceof No ? err.message : wentWrong(err, 'that failed'), ...(err instanceof No ? err.more : {}) })
       return true
     }
   }

@@ -71,7 +71,7 @@ export async function forgetInJournal(owner: Owner, dataDir: string, eventsDb: s
           }
           await writeLongAs(owner, dataDir, path, fd, timeFor(now.length, 10_000), endSignal(join(dataDir, 'brain.db')))
           log?.db.exec('COMMIT')
-        } catch (err) { log?.db.exec('ROLLBACK'); throw err }
+        } catch (err) { if (log?.db.isTransaction) log?.db.exec('ROLLBACK'); throw err }
       } finally { closeSync(fd); rmSync(spare, { force: true }) }
     }
   } finally { log?.close() }

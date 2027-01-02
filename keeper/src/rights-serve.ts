@@ -13,6 +13,7 @@ import type { MyRole } from './roles.ts'
 import { BROWSER } from './shared-packages.ts'
 import { ANSWERS } from './training-news.ts'
 import type { OwnTrials } from './trials.ts'
+import { wentWrong } from './full.ts'
 
 /** How an agent asks for a permission it does not have: under /rights on the board's address, with the same token. It can only
  *  ask. The helper keeps the question, and a yes comes from the person's pages, which no agent has a token for. */
@@ -232,7 +233,7 @@ export function rightsForCreature(o: RightsServe) {
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('rights:', err)
-      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : wentWrong(err, 'that failed') })
     }
     return true
   }

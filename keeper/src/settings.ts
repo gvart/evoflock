@@ -12,6 +12,7 @@
 // the same account while it is awake is counted as its own, since the usage reading cannot tell them apart. When
 // usage cannot be read and its five-hour quota is under 100%, its wake time in the last five hours stands in
 // (a quota of 40% allows 2 hours in any 5). When the whole subscription runs out, the usual backoff applies.
+import { wentWrong } from './full.ts'
 
 /** the older window form, still read and migrated */
 export type WindowSpec = { start: string; end: string; share: number; maxWakeMinutes?: number; maxRestMinutes?: number } // "HH:MM" local time
@@ -60,7 +61,7 @@ const MODELS: readonly string[] = ['haiku', 'sonnet', 'opus']
 
 export class Invalid extends Error {}
 /** What the page may show of an error: our own words only. What the system or a program said holds paths and commands. */
-export const plainReason = (err: unknown): string => (err instanceof Invalid ? err.message : 'something failed on its machine; the log there has the details')
+export const plainReason = (err: unknown): string => (err instanceof Invalid ? err.message : wentWrong(err, 'something failed on its machine; the log there has the details'))
 
 // --- a copy of engine/src/schedule.ts validSchedule ---
 const DAY_MIN = 24 * 60

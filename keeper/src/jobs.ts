@@ -151,7 +151,7 @@ export class Jobs {
     if (this.db.isTransaction) return fn()
     this.db.exec('BEGIN IMMEDIATE')
     let v: T
-    try { v = fn(); this.db.exec('COMMIT') } catch (err) { this.db.exec('ROLLBACK'); throw err }
+    try { v = fn(); this.db.exec('COMMIT') } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
     this.flush()
     return v
   }
@@ -170,7 +170,7 @@ export class Jobs {
           this.run('DELETE FROM owed WHERE id = ?', id)
         }
         this.db.exec('COMMIT')
-      } catch (err) { this.db.exec('ROLLBACK'); stuck.add(creature); console.error('jobs: somebody could not be told yet:', (err as Error).message) }
+      } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); stuck.add(creature); console.error('jobs: somebody could not be told yet:', (err as Error).message) }
     }
   }
 

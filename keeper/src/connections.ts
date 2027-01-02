@@ -34,6 +34,7 @@ import { builtIn, cardItem, cardOf, Reads, type Why } from './extension-reads.ts
 import { grown, readExtension, type Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
+import { wentWrong } from './full.ts'
 
 /** Connections, as a person sets them up: anything a creature may use without ever holding its password or key. The relay
  *  uses them for it. What is saved here is encrypted, and no answer of this file holds a secret. */
@@ -898,7 +899,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     if (err instanceof Wrong) return { ok: false, status: 400, error: err.message, connect: { wrong: err.fields } }
     if (err instanceof Invalid) return { ok: false, status: err instanceof Refused ? err.status : 400, error: err.message }
     console.error('connections:', (err as Error).message)
-    return { ok: false, status: 500, error: err instanceof Sealed ? `${err.message}; nothing was changed` : 'the connections could not be read or saved; the log has the details' }
+    return { ok: false, status: 500, error: err instanceof Sealed ? `${err.message}; nothing was changed` : wentWrong(err, 'the connections could not be read or saved; the log has the details') }
   }
 }
 

@@ -260,7 +260,7 @@ export class Chat {
   private tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn()
     this.db.exec('BEGIN IMMEDIATE')
-    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
+    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
   }
 
   // ---- who is who
@@ -662,8 +662,12 @@ export class Chat {
   roomWith(id: unknown): number {
     const l = typeof id === 'number' && this.people.ids().includes(id) ? this.people.life(id) : null
     if (!l) throw new No('nobody lives there', 404)
+    const have = () => this.one("SELECT id FROM rooms WHERE kind = 'one' AND creature = ? AND life = ?", id as number, l.id) as { id: number } | undefined
+    // only looked at where it is there already: the chat can be read with a full disk
+    const there = have()
+    if (there) return there.id
     this.run("INSERT OR IGNORE INTO rooms (kind, creature, life, created_at) VALUES ('one', ?, ?, ?)", id as number, l.id, this.now())
-    return (this.one("SELECT id FROM rooms WHERE kind = 'one' AND creature = ? AND life = ?", id as number, l.id) as { id: number }).id
+    return have()!.id
   }
 
   // ---- words

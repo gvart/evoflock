@@ -4,6 +4,7 @@ import { WB_LEVELS, WB_NEEDS } from './access-rules.ts'
 import { No, type Chat, type Life } from './chat.ts'
 import { readSmall } from './role-serve.ts'
 import { MAY, type Whiteboards } from './whiteboards.ts'
+import { wentWrong } from './full.ts'
 
 /** The whiteboards as creatures reach them: under /whiteboard on the board's address, with the same token. What comes back is
  *  told in words, for one that cannot see the surface. What the person allowed (the Access page) is asked first. */
@@ -156,7 +157,7 @@ export function whiteboardForCreature(o: WhiteboardServe) {
     } catch (err) {
       const known = err instanceof No || err instanceof Barred
       if (!known) console.error('whiteboard:', err)
-      send(res, known ? err.status : 500, { error: known ? err.message : 'that failed' })
+      send(res, known ? err.status : 500, { error: known ? err.message : wentWrong(err, 'that failed') })
     }
     return true
   }

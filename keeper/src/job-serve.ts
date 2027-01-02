@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No, type Chat } from './chat.ts'
 import type { Jobs } from './jobs.ts'
 import { readSmall, type How } from './role-serve.ts'
+import { wentWrong } from './full.ts'
 
 /** Its jobs as a creature reaches them: under /job on the board's address, with the same token. One that has none gets the
  *  answer of any address that is not there. */
@@ -39,7 +40,7 @@ export function jobForCreature(o: JobServe) {
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('job:', err)
-      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : wentWrong(err, 'that failed') })
     }
     return true
   }

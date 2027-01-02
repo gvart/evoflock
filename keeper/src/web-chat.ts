@@ -9,6 +9,7 @@ import { Chat, KINDS, No, type BrainWord, type FileAsk, type Kind, type Life, ty
 import { pageOf, sendFile, syncTalk, takeFile } from './chat-serve.ts'
 import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
+import { isFull, wentWrong } from './full.ts'
 
 /** The one chat, for the owner: /api/chat and below. */
 export type ChatContext = {
@@ -74,10 +75,10 @@ export function chatRoutes(c: ChatContext) {
     }
     return made
   }
+  /** What is only brought up to date before the chat is read: with a full disk it is read as it was. */
+  function ifRoom(fn: () => void): void { try { fn() } catch (err) { if (!isFull(err)) throw err; console.error('chat: the disk is full, so it is shown as it was') } }
   /** Its brain back to what is here already; the first time all of it. */
-  function sync(ch: Chat, id: number): void {
-    syncTalk(ch, id, (count, before) => c.talk(id, count, before))
-  }
+  function sync(ch: Chat, id: number): void { ifRoom(() => syncTalk(ch, id, (count, before) => c.talk(id, count, before))) }
   const isAfar = (id: number) => id >= REMOTE_BASE
   /** The same for one on a paired host, asked there. */
   async function syncAfar(ch: Chat, id: number): Promise<void> {
@@ -118,7 +119,7 @@ export function chatRoutes(c: ChatContext) {
     // a house without them makes no chat here
     if (living.length === 0 && !made) return out
     const ch = chat()
-    ch.settle()
+    ifRoom(() => ch.settle())
     for (const { id, n, said } of living) {
       const mark = `${c.people.life(id)?.id} ${said}`
       if (typeof said === 'number' && taken.get(id) !== mark) try { await syncAfar(ch, id); taken.set(id, mark) } catch { /* the next time */ }
@@ -204,12 +205,13 @@ export function chatRoutes(c: ChatContext) {
     const body = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw new No((err as Error).message) } }
     const num = (k: string) => { const v = q.get(k); return v !== null && /^\d{1,15}$/.test(v) ? Number(v) : undefined }
     const at = path.slice('/api/chat'.length)
-    ch.settle()
+    ifRoom(() => ch.settle())
     if (method === 'GET' && at === '') {
       const creatures = c.people.ids().flatMap((id) => {
         const l = c.people.life(id)
         if (!l) return []
-        ch.roomWith(id)
+        // one that has no room yet gets none on a full disk, and the others are shown
+        try { ch.roomWith(id) } catch (err) { if (isFull(err)) return []; throw err }
         const at = c.afar && isAfar(id) ? c.afar.of.at(id) : null
         if (!at) sync(ch, id)
         return [{ id: id_(id), ...(at ? { host: at.host, away: !c.afar!.here(at.host) } : {}), name: c.people.name(id) ?? c.people.role?.(id) ?? null, alone: l.alone, hears: ch.hears(id) }]
@@ -341,7 +343,7 @@ export function chatRoutes(c: ChatContext) {
   return {
     chat,
     /** What was said in private since, from the brains of those who live here. */
-    fresh(): void { const ch = chat(); ch.settle(); for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id) },
+    fresh(): void { const ch = chat(); ifRoom(() => ch.settle()); for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id) },
     key: id_,
     /** For Federation: called with what a paired host has. */
     fromHost,
@@ -404,7 +406,7 @@ export function chatRoutes(c: ChatContext) {
         if (v !== undefined) c.json(res, 200, v)
       } catch (err) {
         if (res.headersSent) { res.destroy(); return true }
-        if (!(err instanceof No)) { console.error('web: chat', err); c.json(res, 500, { ok: false, error: 'the chat failed; the log has the details' }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
+        if (!(err instanceof No)) { console.error('web: chat', err); c.json(res, 500, { ok: false, error: wentWrong(err, 'the chat failed; the log has the details') }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
       }
       return true
     },

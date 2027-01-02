@@ -8,6 +8,7 @@ import type { Result } from './helper.ts'
 import { Refused } from './minds.ts'
 import { Invalid } from './settings.ts'
 import { keyFor, readSealed, Sealed, writePlain, writeSealed, type Place as SealedAt } from './seal.ts'
+import { wentWrong } from './full.ts'
 
 /** The accounts made for creatures, set up once for all of them, encrypted in a folder only root can open, each with whom it
  *  was given to. A creature's own file never decides that: it can write there what it likes. */
@@ -244,6 +245,6 @@ export function handleCentral(dir: string, living: () => Place[], c: Record<stri
   } catch (err) {
     if (err instanceof Invalid) return { ok: false, error: err.message, status: err instanceof Refused ? err.status : 400, wrote }
     console.error('accounts:', (err as Error).message)
-    return { ok: false, error: 'the accounts could not be read or saved; the log has the details', status: 500, wrote }
+    return { ok: false, error: wentWrong(err, 'the accounts could not be read or saved; the log has the details'), status: 500, wrote }
   }
 }

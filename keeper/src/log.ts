@@ -97,7 +97,7 @@ export class EventLog {
       try {
         for (const [table, col, ddl] of missing()) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`)
         this.db.exec('COMMIT')
-      } catch (err) { this.db.exec('ROLLBACK'); throw err }
+      } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
     }
     this.db.exec('CREATE INDEX IF NOT EXISTS events_type_at ON events (type, at)') // Said vs did and alerts load by type and time
     const last = this.db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get() as { hash: string } | undefined
@@ -242,7 +242,7 @@ export class EventLog {
           told = true
           n += done.length
           this.emit([e])
-        } catch (err) { this.lastHash = saved; this.db.exec('ROLLBACK'); throw err }
+        } catch (err) { this.lastHash = saved; if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
       }
       if (!rows.length) break
       from = rows.at(-1)!.seq
