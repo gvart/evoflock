@@ -284,3 +284,52 @@ test('the example to copy with a program (docs/examples/shelf): added as from a 
   assert.equal(existsSync(two), false)
   assert.equal((await x.send({ do: 'connection-card', link: 'https://shelf.example/book/sea' })).connect!.card, null)
 })
+
+test('the example for a signed-in service, as a home uses it: its tile, its first things, the card of a link, and “Done” pressed once', async (t) => {
+  const { readFileSync } = await import('node:fs'), { join } = await import('node:path')
+  const s = await signIns()
+  t.after(() => { useExtensions(null); return s.close() })
+  // the service the example stands for: two errands, and a tool that finishes one
+  const errands = [{ id: '7', title: 'Renew the domain', state: 'open', owner: 'Robin', due: '2027-01-09T12:00:00Z' }, { id: '9', title: 'Send the invoice', state: 'open', owner: 'Mira', due: '2027-01-12T12:00:00Z' }]
+  const used: [string, unknown][] = [], reads = { annotations: { readOnlyHint: true } }, takes = { inputSchema: { type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' } } } }
+  s.own = {
+    tools: [{ name: 'list_errands', description: 'Lists errands.', ...reads, ...takes }, { name: 'get_errand', description: 'One errand.', ...reads, ...takes }, { name: 'finish_errand', description: 'Finishes an errand.', ...takes }],
+    call(name, input) {
+      used.push([name, input])
+      const one = errands.find((e) => e.id === input.id)
+      if (name === 'list_errands') return { answer: { errands: errands.filter((e) => !input.state || e.state === input.state).map((e) => ({ ...e, link: `https://errands.example/e/${e.id}` })) } }
+      if (!one) return { error: 'no such errand' }
+      if (name === 'finish_errand') { if (one.state === 'done') return { error: 'it is done already' }; one.state = 'done' }
+      return { answer: { ...one, open: one.state === 'open' } }
+    },
+  }
+  const x = await world(t, 'mcp', { address: `${s.at}/plain` })
+  const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'mcpapp', address: `${s.at}/mcp`, trust: true } as any); assert.ok(b.ok, b.error)
+  const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
+  const id = made.connect!.about!.id
+  // the example's file as it stands, only with the stand-in's address where its own service would be
+  const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/examples/errands/evoflock-extension.json'), 'utf8'))
+  assert.deepEqual(problems(file, 'repository'), [], 'the example is in order as it stands')
+  useExtensions([{ ...file, connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname] } as Extension])
+  // Home's tile counts by state, and the connection's page shows the person's own errands
+  const tiles = await x.send({ do: 'connection-tiles' }); assert.ok(tiles.ok, tiles.error)
+  assert.deepEqual(tiles.connect!.tiles!.map((v) => [v.extension, v.connection.id, v.widget.show, v.widget.by, v.items.map((i) => i.state), v.old]), [['errands', id, 'count', 'state', ['open', 'open'], false]])
+  const first = await x.send({ do: 'connection-first', id }); assert.ok(first.ok, first.error)
+  assert.deepEqual([first.connect!.first!.items.map((i) => i.title), first.connect!.first!.try], [['Renew the domain', 'Send the invoice'], ['Which errand should I do first?']])
+  // a link in a chat becomes its card, with all three buttons while the errand is open
+  const LINK = 'https://errands.example/e/7'
+  const card = async () => (await x.send({ do: 'connection-card', link: LINK, fresh: true })).connect!.card!
+  let c = await card()
+  assert.deepEqual([c.item.title, c.item.state, c.item.owner, c.item.open, (c.buttons as { name: string }[]).map((v) => v.name)], ['Renew the domain', 'open', 'Robin', true, ['Done', 'Give to an agent', 'Open in Errands']])
+  // "Done": once, in the person's name, with the input the home fills; the card then has no such button
+  const press = () => x.send({ do: 'connection-press', link: LINK, button: 0, seen: { id: '7' } })
+  const done = await press(); assert.ok(done.ok, done.error)
+  assert.deepEqual(used.filter(([n]) => n === 'finish_errand'), [['finish_errand', { id: '7' }]])
+  c = await card()
+  assert.deepEqual([c.item.state, c.item.open], ['done', false])
+  // pressed again from a page that still shows it: refused, since the button's condition no longer holds, and nothing is used
+  assert.equal((await press()).status, 409)
+  assert.equal(used.filter(([n]) => n === 'finish_errand').length, 1)
+  // the tile follows at its next look
+  assert.equal((await card()).old, false)
+})
