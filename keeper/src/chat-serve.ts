@@ -79,8 +79,12 @@ export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null
 export function sendFile(chat: Chat, req: IncomingMessage, res: ServerResponse, f: FileRef): void {
   const path = chat.fileAt(f.id), { size } = statSync(path)
   const shown = f.type !== 'application/octet-stream'
+  // what is in a file that was sent never changes: a browser that has it asks only whether it may still show it, and a chat full
+  // of pictures is not brought anew each time it is opened
+  const etag = `"${f.id}"`, rules = { etag, 'cache-control': 'private, no-cache' }
+  if (!req.headers.range && req.headers['if-none-match']?.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) { res.writeHead(304, rules); res.end(); return }
   const head: Record<string, string> = {
-    'content-type': f.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes',
+    'content-type': f.type, ...rules, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes',
     'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
   }
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')

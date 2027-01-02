@@ -1,6 +1,6 @@
 // The parts of the box where words are written, the same on the page Talk and in the small chat: what comes along, how the
 // words look, and the row of buttons under them.
-import { draftOf, fileUrl, keepDrafts, pasted, pickFiles, typed } from './chat.js'
+import { bringAgain, draftOf, fileUrl, keepDrafts, pasted, pickFiles, takeAllOut, typed } from './chat.js'
 import { isText, openText } from './artifact.js'
 import { lost, seenOf, sort, srcOf, weight } from './media.js'
 import { rich } from './rich.js'
@@ -17,11 +17,12 @@ export const PIC = 'M3 4.500h14v11H3zM3 13l4-4 3.500 3.500L13 10l4 4M12.500 7.50
 /** What comes along with the next message: to look at, and to take out. */
 export function tray(room, draw) {
   const d = draftOf(room)
-  if (!d.files.length && !d.going.length) return ''
+  const all = d.files.length + d.going.length + d.failed.length, few = all < 4
+  if (!all) return ''
   const see = (f) => (sort(f) === 'pic' && !seenOf(f).bad ? html`<span class="tyi"><img src=${srcOf(f)} alt=${f.name} onerror=${() => void lost(f)}></span>` : sort(f) === 'film' ? html`<span class="tyi"><video src=${fileUrl(f.id)} preload="metadata" muted aria-label=${f.name}></video>${icon('play', 20, 2)}</span>`
     : f.head ? html`<button type="button" class="tyh" aria-label=${`Open ${f.name}`} onclick=${() => openText({ name: f.name, url: fileUrl(f.id) })}><span>${f.head}</span><b>Pasted</b></button>`
       : html`<span class="tyf"><b class="el">${f.name}</b><small>${sort(f) === 'snd' ? 'Sound' : sort(f) === 'pic' ? 'Picture' : isText(f.name) ? 'Text' : 'File'}, ${weight(f.size)}</small></span>`)
-  return html`<ul class="tyr" key="tray" aria-label="What comes along">${d.files.map((f, i) => html`<li key=${f.id} data-tip=${f.name}>${see(f)}<button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); keepDrafts(); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}${d.going.map((f, i) => html`<li key=${`g${i}`}><span class="tyf"><b class="el">${f.name}</b><small>${f.part ? `${Math.round(f.part * 100)}%` : 'On its way'}</small><i style=${`width:${Math.round(f.part * 100)}%`}></i></span><button type="button" class="tyx" aria-label=${`Stop ${f.name}`} onclick=${() => f.drop?.()}>${icon('close', 12, 2.6)}</button></li>`)}</ul><p class=${d.soon ? 'tys' : 'vh'} role="status">${d.soon ? 'It goes out when the files are here' : d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files`}</p>`
+  return html`<ul class="tyr" key="tray" aria-label="What comes along">${d.files.map((f, i) => html`<li key=${f.id} data-tip=${f.name}>${see(f)}<button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.files.splice(i, 1); keepDrafts(); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}${d.going.map((f, i) => html`<li key=${`g${i}`}><span class="tyf"><b class="el">${f.name}</b><small>${f.part ? `${Math.round(f.part * 100)}%` : 'On its way'}</small><i style=${`width:${Math.round(f.part * 100)}%`}></i></span><button type="button" class="tyx" aria-label=${`Stop ${f.name}`} onclick=${() => f.drop?.()}>${icon('close', 12, 2.6)}</button></li>`)}${d.failed.map((f, i) => html`<li key=${`b${i}`}><button type="button" class="tyf tyb" aria-label=${`${f.name} failed. Try again`} onclick=${() => void bringAgain(room)}><b class="el">${f.name}</b><small>Failed. <u>Try again</u></small></button><button type="button" class="tyx" aria-label=${`Take out ${f.name}`} onclick=${() => { d.failed.splice(i, 1); draw() }}>${icon('close', 12, 2.6)}</button></li>`)}</ul><div class=${few ? '' : 'tya'}><p class=${d.soon || !few ? 'tys' : 'vh'} role="status">${d.soon ? 'It goes out when the files are here' : d.coming ? `${d.coming} on the way` : d.files.length === 1 ? d.files[0].name : `${d.files.length} files${few ? '' : `, ${weight(d.files.reduce((n, f) => n + (f.size ?? 0), 0))}`}`}</p>${few ? '' : html`<button type="button" class="tx" onclick=${() => takeAllOut(room)}>Take all out</button>`}</div>`
 }
 
 // ---- form. It is typed as marks (**bold**), so agents and the person see the same; the buttons only put the marks there

@@ -7,7 +7,7 @@
 // #/talk/evoflock (what belongs to no agent). On a phone #/talk lists the chats. Over it stands the head of its place
 // (lib/place-head.js), with what `tools` gives.
 import { get } from '../lib/api.js'
-import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, lighten, loadChat, loadCommands, loadWords, newFrom, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { answerTo, changed, chat, bringFiles, filesFrom, draftOf, editIn, endEdit, lighten, loadChat, loadCommands, loadWords, newFrom, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, didCard, firstSeen, freshFrom, fromFirst, goesOn, newLine, others, quote, votes } from '../lib/chat-parts.js'
@@ -357,7 +357,7 @@ function keys(cx) {
 }
 const drops = (cx) => {
   const S = cx.state, has = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files')
-  return { over: (e) => { if (!has(e)) return; e.preventDefault(); if (!S.drag) cx.set({ drag: true }) }, leave: (e, el) => { if (S.drag && !el.contains(e.relatedTarget)) cx.set({ drag: false }) }, drop: (e) => { if (!has(e)) return; e.preventDefault(); S.drag = false; void bringFiles(S.room, e.dataTransfer.files); cx.draw(); if (!isPhone()) box(cx) } }
+  return { over: (e) => { if (!has(e)) return; e.preventDefault(); if (!S.drag) cx.set({ drag: true }) }, leave: (e, el) => { if (S.drag && !el.contains(e.relatedTarget)) cx.set({ drag: false }) }, drop: (e) => { if (!has(e)) return; e.preventDefault(); S.drag = false; void bringFiles(S.room, filesFrom(e.dataTransfer)); cx.draw(); if (!isPhone()) box(cx) } }
 }
 
 /** On a phone all chats are a list of their own too, those with something that waits first. */

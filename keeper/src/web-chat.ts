@@ -224,7 +224,7 @@ export function chatRoutes(c: ChatContext) {
       const kind = q.get('kind') || undefined, limit = Math.min(200, num('limit') || 50)
       if (kind !== undefined && !Object.hasOwn(KINDS, kind)) throw new No(`kind must be one of ${Object.keys(KINDS).join(', ')}`)
       for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id)
-      const l = ch.find((q.get('q') ?? '').slice(0, 200), { kind: kind as Kind | undefined, room: num('room'), before: num('before'), limit: limit + 1 })
+      const l = ch.find((q.get('q') ?? '').slice(0, 200), { kind: kind as Kind | undefined, room: num('room'), before: num('before'), limit: limit + 1, names: true })
       return { messages: l.slice(0, limit).map(wordOut), more: l.length > limit }
     }
     if (at === '/me' && (method === 'GET' || method === 'PUT')) { const me = method === 'PUT' ? ch.setAboutMe(await body()) : ch.aboutMe(); return { ok: true, me, quiet: isQuiet(me, c.now()) } }

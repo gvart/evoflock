@@ -151,6 +151,12 @@ test('from the page to a room, to the creatures in it, and back; the third is to
   const f = await fetch(`${w.base}/api/chat/files/${a.files[0].id}`, { headers: { cookie: w.cookie, range: 'bytes=1-3' } })
   assert.deepEqual([f.status, await f.text(), f.headers.get('content-range'), f.headers.get('content-security-policy')], [206, 'lou', 'bytes 1-3/5', "default-src 'none'; sandbox"])
   assert.match(f.headers.get('content-disposition')!, /^attachment/)
+  // a browser that has it is told that it may show it again, and nobody else
+  const tag = f.headers.get('etag')!, again = (headers: Record<string, string>) => fetch(`${w.base}/api/chat/files/${a.files[0].id}`, { headers: { 'if-none-match': tag, ...headers } })
+  assert.equal(f.headers.get('cache-control'), 'private, no-cache')
+  const had = await again({ cookie: w.cookie })
+  assert.deepEqual([had.status, await had.text()], [304, ''])
+  assert.equal((await again({})).status, 401)
   const view = (await w.call('GET', '')).rooms.find((r: any) => r.id === room)
   assert.equal(view.unread, 1)
   await w.call('POST', `/rooms/${room}/read`, {})
