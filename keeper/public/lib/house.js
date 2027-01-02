@@ -57,6 +57,8 @@ const settled = (c) => c.alive || c.host || (c.lifeId ?? null) !== null || c.bir
  *  While the list could not be read, only a setup that was never finished says so. */
 export const unset = () => (house.setup?.setupDone === false || house.known) && !house.creatures.some(settled)
 export const living = () => house.creatures.filter((c) => c.alive)
+/** Whether it can be given work: it lives on the home's own computer, and not on its own. The server has the last word. */
+export const takesJobs = (c) => !!c?.alive && !c.host && c.mode !== 'alone'
 
 /** Whether a word wakes it now, however long it wanted to rest. */
 export const wakesFor = (c) => !!c?.alive && !c.awake && !c.holds && (c.reach ? c.reach.now : !!c.onCall)

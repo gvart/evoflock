@@ -4,7 +4,7 @@
 import { get, of, patch } from '../lib/api.js'
 import { askLine } from '../lib/caretaker.js'
 import { creature } from '../lib/creature.js'
-import { byId, takeDrafts, house, living, nameOf, stateOf } from '../lib/house.js'
+import { byId, takeDrafts, house, living, nameOf, stateOf, takesJobs } from '../lib/house.js'
 import { isTemp, rule } from '../lib/temporary.js'
 import { bar, empty, head, hereNow, sky, utabs } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
@@ -131,7 +131,7 @@ function together(cx) {
   if (!on.length) return ''
   const act = async (l, step, words) => { if (s.busy) return; cx.set({ busy: true }); const r = await many(l.map((c) => ({ creature: c.id, ...step })), words); if (r?.good.length) { s.ticks.clear(); s.several = false } cx.set({ busy: false }) }
   const b = (l, text, step, words) => (l.length ? html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${() => act(l, step, words)}>${text}${l.length === on.length ? '' : ` ${l.length}`}</button>` : '')
-  return html`<div class="ewa" role="group" aria-label="All that are chosen"><b role="status">${on.length} chosen</b><a class="btn" href=${cx.href('work', { sub: ['new', on.map((c) => c.id).join()] })}>Give a job</a>${days.length ? html`<a class="btn" href=${cx.href('daymany', { sub: days.map((c) => c.id).join() })}>Plan their day</a>` : ''}${on.some((c) => !c.host) ? html`<button type="button" class="btn" onclick=${() => toGroup(cx, on.filter((c) => !c.host))}>Put in a group</button>` : ''}${b(down, 'Pause', { do: 'pause' }, 'Paused')}${b(up, 'End the pause of', { do: 'resume' }, 'Off pause')}${b(rest, 'Wake', { do: 'wake-now' }, 'Waking up')}<button type="button" class="tx" onclick=${() => { s.ticks.clear(); cx.set({ several: false }) }}>Stop</button></div>`
+  return html`<div class="ewa" role="group" aria-label="All that are chosen"><b role="status">${on.length} chosen</b>${on.every(takesJobs) ? html`<a class="btn" href=${cx.href('work', { sub: ['new', on.map((c) => c.id).join()] })}>Give a job</a>` : ''}${days.length ? html`<a class="btn" href=${cx.href('daymany', { sub: days.map((c) => c.id).join() })}>Plan their day</a>` : ''}${on.some((c) => !c.host) ? html`<button type="button" class="btn" onclick=${() => toGroup(cx, on.filter((c) => !c.host))}>Put in a group</button>` : ''}${b(down, 'Pause', { do: 'pause' }, 'Paused')}${b(up, 'End the pause of', { do: 'resume' }, 'Off pause')}${b(rest, 'Wake', { do: 'wake-now' }, 'Waking up')}<button type="button" class="tx" onclick=${() => { s.ticks.clear(); cx.set({ several: false }) }}>Stop</button></div>`
 }
 async function toGroup(cx, on) {
   const l = groupsOf(cx), first = on.map((c) => ({ id: c.id }))

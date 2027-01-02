@@ -3,7 +3,7 @@
 import { get } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { hiddenBy } from '../lib/features.js'
-import { nameOf, stateOf } from '../lib/house.js'
+import { nameOf, stateOf, takesJobs } from '../lib/house.js'
 import { chip, hereNow, live, night, num, segs } from '../lib/parts.js'
 import { purpose } from '../lib/purpose.js'
 import { clock, long } from '../lib/time.js'
@@ -66,7 +66,7 @@ export function agentCard(cx, c, need) {
 <div class="axw"><h3>${title}</h3>${line ? html`<p>${line}</p>` : ''}</div>
 ${drawn ? html`${drawn}<p class="hrw"><span>${plan ? planSays(plan, st.is === 'awake') : 'Its day'}</span><span>now ${clockOf(now)}</span></p>` : day?.onCall ? html`<p class="axd">It has no hours: it wakes when you write to it.</p>` : day ? html`<p class="axd">Its day has no plan${c.lastWakeAt ? `, last awake at ${clock(c.lastWakeAt)}` : ''}. <a href=${cx.href('day', { c: c.id })} aria-label=${`Plan the day of ${nameOf(c)}`}>Plan it</a></p>` : ''}
 ${it ? '' : grade(cx, c)}
-<div class="k-acts">${it ? answerButtons(cx, it) : html`<button type="button" class="btn xs" aria-label=${`Write to ${name}`} onclick=${() => cx.talkTo({ creature: c.id })}>Write</button><a class="btn xs" aria-label=${`Give ${name} a job`} href=${cx.href('jobs', { sub: ['new', c.id] })}>Give a job</a>`}<span></span>${more > 0 ? html`<a class="k-out" href=${cx.href('needs')}>${more} more</a>` : ''}<a class="k-out" href=${cx.href('home', { c: c.id })} aria-label=${`Open ${name}`}>Open ${icon('next', 14)}</a></div></div></article></li>`
+<div class="k-acts">${it ? answerButtons(cx, it) : html`<button type="button" class="btn xs" aria-label=${`Write to ${name}`} onclick=${() => cx.talkTo({ creature: c.id })}>Write</button>${takesJobs(c) ? html`<a class="btn xs" aria-label=${`Give ${name} a job`} href=${cx.href('jobs', { sub: ['new', c.id] })}>Give a job</a>` : ''}`}<span></span>${more > 0 ? html`<a class="k-out" href=${cx.href('needs')}>${more} more</a>` : ''}<a class="k-out" href=${cx.href('home', { c: c.id })} aria-label=${`Open ${name}`}>Open ${icon('next', 14)}</a></div></div></article></li>`
 }
 /** The one that looks after the home is a line under the others. */
 export const keeperLine = (cx, c, need) => { const st = stateOf(c), name = nameOf(c), it = need?.items[0]; return html`<section class="axl"><h2>The home’s own</h2><ul class="agr" aria-label="Looks after the home"><li class="axr" data-cx="creature" data-id=${c.id}>${creature(c, 34, { awake: st.is === 'awake' })}<b>${name}</b><span class=${`el ${it ? it.tone : ''}`}>${it ? it.text : 'Looks after your home'}</span><span class="axs">${upper(hereNow(c, st))}</span><a class="btn xs" href=${cx.href('home', { c: c.id })} aria-label=${`Open ${name}`}>Open</a></li></ul></section>` }
