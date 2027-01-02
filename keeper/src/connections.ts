@@ -366,8 +366,9 @@ function installedOf(s: Store): Extension[] {
     return e ? [e] : []
   })
 }
-/** In words, what an extension adds to the app. */
-export const addsOf = (p: Extension): string[] => [p.cards?.some((c) => c.link) && 'cards for links in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page', p.mentions && '@ in the chat box', p.starts?.length && `${p.starts.length === 1 ? 'a way' : `${p.starts.length} ways`} to start work`].filter((x): x is string => typeof x === 'string')
+/** In words, what an extension adds to the app: only what a home really does with it. `mentions`, `starts` and `news` are
+ *  checked and kept, and used nowhere yet, so they are not promised; one with a key fits no connection yet, so it adds nothing. */
+export const addsOf = (p: Extension): string[] => (p.connect.sign === 'key' ? [] : [p.cards?.some((c) => c.link) && 'cards for links in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page'].filter((x): x is string => typeof x === 'string'))
 /** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
 export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
