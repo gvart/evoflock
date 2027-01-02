@@ -33,7 +33,7 @@ async function server(t: TestContext, answer: (req: IncomingMessage, res: Server
 const fail = (res: ServerResponse, status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
 
 async function google(t: TestContext) {
-  const g = { tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, days: [] as unknown[][], seen: 'private', young: false, old: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
+  const g = { tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, days: [] as unknown[][], seen: 'private', /** further videos: how many days old, how long, and their views */ more: [] as { id: string; days: number; length: string; views: number }[], young: false, old: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
   const at = await server(t, async (req, res, u) => {
     const body = await all(req), bearer = req.headers.authorization
     if (u.pathname === '/token') {
@@ -44,7 +44,7 @@ async function google(t: TestContext) {
     }
     if (bearer !== 'Bearer SENTINEL-access') return fail(res, 401, {})
     if (u.pathname === '/api/channels') return { items: [{ id: 'UC1', snippet: { title: 'Tide and Clock', description: 'd' }, statistics: { subscriberCount: '12', viewCount: '340', videoCount: '1' }, contentDetails: { relatedPlaylists: { uploads: 'UU1' } } }] }
-    if (u.pathname === '/api/playlistItems') { assert.equal(u.searchParams.get('playlistId'), 'UU1'); return { items: ['vid1234', ...(g.old ? ['older12'] : [])].map((videoId) => ({ contentDetails: { videoId } })), nextPageToken: 'n2' } }
+    if (u.pathname === '/api/playlistItems') { assert.equal(u.searchParams.get('playlistId'), 'UU1'); return { items: ['vid1234', ...(g.old ? ['older12'] : []), ...g.more.map((m) => m.id)].map((videoId) => ({ contentDetails: { videoId } })), nextPageToken: 'n2' } }
     if (u.pathname === '/numbers') {
       const q = Object.fromEntries(u.searchParams); g.reports.push(q)
       if (g.noNumbers) return fail(res, 403, g.noNumbers)
@@ -53,12 +53,12 @@ async function google(t: TestContext) {
       // as YouTube gives it: a hundred points; many leave between 7 and 11 seconds, and one part is watched again
       if (q.dimensions === 'elapsedVideoTimeRatio') return table(['elapsedVideoTimeRatio', 'audienceWatchRatio', 'relativeRetentionPerformance'], Array.from({ length: 100 }, (_, i) => [(i + 1) / 100, i < 7 ? 1 - i * 0.005 : i < 11 ? 0.97 - (i - 6) * 0.08 : i === 60 ? 0.75 : 0.6 - i * 0.002, 0.4]))
       if (q.dimensions === 'day') return table(['day', ...q.metrics!.split(',')], g.days)
-      if (q.dimensions === 'video') { const n: Record<string, number> = { views: 1204, engagedViews: 1100, estimatedMinutesWatched: 3230, averageViewDuration: 41, averageViewPercentage: 41.234, likes: 30, comments: 4, shares: 5, subscribersGained: 6, subscribersLost: 1 }, l = q.metrics!.split(','); return table(['video', ...l], [[q.filters === 'video==older12' ? 'older12' : 'vid1234', ...l.map((k) => n[k])]]) }
+      if (q.dimensions === 'video') { const n: Record<string, number> = { views: 1204, engagedViews: 1100, estimatedMinutesWatched: 3230, averageViewDuration: 41, averageViewPercentage: 41.234, likes: 30, comments: 4, shares: 5, subscribersGained: 6, subscribersLost: 1 }, l = q.metrics!.split(','); const more = g.more.find((m) => q.filters === `video==${m.id}`); if (more) n.views = more.views; return table(['video', ...l], [[more?.id ?? (q.filters === 'video==older12' ? 'older12' : 'vid1234'), ...l.map((k) => n[k])]]) }
       if (q.dimensions === 'insightTrafficSourceType') return table(['insightTrafficSourceType', 'views', 'estimatedMinutesWatched'], [['YT_SEARCH', 900, 2000], ['SOMETHING_NEW', 304, 1230]])
       if (q.dimensions === 'insightTrafficSourceDetail') return table(['insightTrafficSourceDetail', 'views'], [['tide clock', 700]])
       return table(['views'], [[1204]])
     }
-    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: 'PT1M40S' }, snippet: { title: id === 'older12' ? 'Before' : 'One', channelTitle: 'Tide and Clock', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mqdefault.jpg' } }, channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - (id === 'older12' ? 40 : 10) * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
+    if (u.pathname === '/api/videos') return { items: u.searchParams.get('id')!.split(',').filter((id) => id !== 'nobody1').map((id) => ({ id, contentDetails: { duration: g.more.find((m) => m.id === id)?.length ?? 'PT1M40S' }, snippet: { title: id === 'older12' ? 'Before' : 'One', channelTitle: 'Tide and Clock', thumbnails: { medium: { url: 'https://i.ytimg.com/vi/x/mqdefault.jpg' } }, channelId: id === 'others1' ? 'UC2' : 'UC1', publishedAt: new Date(Date.now() - (g.more.find((m) => m.id === id)?.days ?? (id === 'older12' ? 40 : 10)) * 86_400_000 - 5000).toISOString() }, status: { privacyStatus: g.seen, uploadStatus: 'processed' }, statistics: { viewCount: '3' }, processingDetails: { processingStatus: 'succeeded' } })) }
     if (u.pathname === '/upload/videos' && req.method === 'POST') { g.meta = { ...JSON.parse(body.toString()), size: Number(req.headers['x-upload-content-length']), type: req.headers['x-upload-content-type'] }; res.writeHead(200, { location: g.elsewhere ? 'http://127.0.0.2:9/x' : `${at}/upload/videos?upload_id=1` }); return void res.end() }
     if (u.pathname === '/upload/videos') {
       if (g.slow) await new Promise((r) => setTimeout(r, g.slow))
@@ -212,6 +212,23 @@ test('YouTube: one video at a glance, the channel beside the weeks before, and v
   x.g.noNumbers = { error: { errors: [{ reason: 'accessNotConfigured' }] } }
   const bare = await x.use('one_video', { id: 'vid1234' })
   assert.deepEqual([bare.title, bare.curve], ['One', []]); assert.match(bare.note, /could not be read/)
+})
+
+test('YouTube: videos are put side by side in their own first days, against what is usual', async (t) => {
+  const x = await tube(t)
+  await (await x.sign()).end()
+  assert.match((await x.use('compare_videos', { days: 3 })).note, /^Each video/, 'a private one is not there')
+  x.g.seen = 'public'; x.g.reports = []
+  x.g.more = [{ id: 'long001', days: 30, length: 'PT8M', views: 400 }, { id: 'long002', days: 60, length: 'PT9M', views: 1000 }, { id: 'long003', days: 90, length: 'PT10M', views: 500 }, { id: 'new0001', days: 9, length: 'PT8M', views: 9 }]
+  const r = await x.use('compare_videos'), day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10)
+  assert.deepEqual(r.videos.map((v: any) => [v.id, v.kind, v.views, v.views_against_usual]), [['vid1234', 'short', 1204, undefined], ['long002', 'long', 1000, 2], ['long003', 'long', 500, 1], ['long001', 'long', 400, 0.8]])
+  assert.deepEqual(r.usual, { long: { videos: 3, views: 500, percent_watched_on_average: 41.2, percent_still_there_after_30_seconds: 97.5, subscribers_won: 6 } })
+  assert.match(r.note, /^One video is left out: not 10 days old yet/)
+  assert.deepEqual(x.g.reports.filter((q) => q.filters === 'video==long002').map((q) => [q.startDate, q.endDate]), [[day(61), day(53)], [day(61), day(53)]])
+  const n = x.g.reports.length
+  await x.use('compare_videos')
+  assert.equal(x.g.reports.length, n, 'asked once')
+  await assert.rejects(x.use('compare_videos', { ids: ['vid1;a==b'] }), /must be ids/)
 })
 
 test('YouTube: without the numbers the channel still works, and it is said what is missing', async (t) => {

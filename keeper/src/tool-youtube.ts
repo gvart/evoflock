@@ -173,8 +173,9 @@ const SOURCES: Record<string, string> = {
 /** The picture of a video, from YouTube's own place for them. */
 const coverOf = (x: Obj): string | null => { const u = String(x.snippet?.thumbnails?.medium?.url ?? x.snippet?.thumbnails?.default?.url ?? ''); return u.startsWith('https://i.ytimg.com/') ? u : null }
 /** How many are still watching at each hundredth of a video. */
-const points = async (at: At, x: { id: string; at: number }, days?: unknown): Promise<Point[]> =>
-  (await report(at, { ...span(at, x.at, days), dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance', filters: `video==${x.id}` }))
+const points = (at: At, x: { id: string; at: number }, days?: unknown): Promise<Point[]> => pointsIn(at, { ...span(at, x.at, days), filters: `video==${x.id}` })
+const pointsIn = async (at: At, when: Record<string, string>): Promise<Point[]> =>
+  (await report(at, { ...when, dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance' }))
     .map((r): Point => ({ to: Number(r.elapsedVideoTimeRatio), share: Number(r.audienceWatchRatio), others: typeof r.relativeRetentionPerformance === 'number' ? r.relativeRetentionPerformance : null })).filter((r) => Number.isFinite(r.to) && Number.isFinite(r.share)).sort((q, r) => q.to - r.to)
 /** The numbers of the last two or three days are not there yet, so what is compared ends before them. */
 const SETTLED = 3 * DAY
@@ -187,6 +188,29 @@ async function earlier(at: At, it: { id: string; at: number }): Promise<Obj | nu
   if (!x || !length) return null
   const then = { id: String(x.id), at: born(x) }, [n, p] = await Promise.all([report(at, { startDate: dayOf(then.at - DAY), endDate: dayOf(Math.min(at.now, then.at + at.now - it.at)), dimensions: 'video', metrics: 'views,averageViewPercentage', filters: `video==${then.id}` }).then((l) => l[0]), points(at, then)])
   return { title: x.snippet?.title, link: `${GOOGLE.video}${then.id}`, views_at_the_same_age: round(n?.views), percent_watched_on_average: round(n?.averageViewPercentage, 1), curve: p.filter(shownPoint).map((q) => ({ at: clock(q.to * length), value: round(q.share * 100, 1) })) }
+}
+/** YouTube calls up to three minutes a Short where the picture is upright. Its shape is not told, so only the length is gone by. */
+const SHORT_S = 180, COMPARED = 10
+/** The middle one of several; null for fewer than three, which say nothing about what is usual. */
+const middle = (v: (number | null)[]): number | null => { const l = v.filter((n) => n !== null).sort((a, b) => a - b), m = l.length >> 1; return l.length < 3 ? null : l.length % 2 ? l[m]! : (l[m - 1]! + l[m]!) / 2 }
+/** Videos beside each other, each in its own first days: an older one had more time for views, and that says nothing about it. */
+async function sideBySide(at: At, ids: string[] | undefined, days: number): Promise<Obj> {
+  const born = (x: Obj) => Date.parse(x.snippet?.publishedAt) || at.now, c = await channel(at)
+  const of = ids ?? ((await get(at, '/playlistItems', { part: 'contentDetails', playlistId: String(c.contentDetails?.relatedPlaylists?.uploads ?? ''), maxResults: '50' })).items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId))
+  const found = of.length ? ((await get(at, '/videos', { part: 'snippet,contentDetails,status', id: of.join(',') })).items as Obj[] ?? []).filter((x) => (!x.snippet?.channelId || x.snippet.channelId === c.id) && x.status?.privacyStatus === 'public') : []
+  const old = found.filter((x) => at.now - born(x) >= days * DAY + SETTLED), l = old.sort((a, b) => born(b) - born(a)).slice(0, COMPARED), out: Obj[] = []
+  const young = found.length - old.length, wait = young ? `${young === 1 ? 'One video is' : `${young} videos are`} left out: not ${days + 3} days old yet, so ${young === 1 ? 'its' : 'their'} first ${days} days are not all counted.` : ''
+  // a few at a time: all homes share what YouTube answers in a minute
+  for (let i = 0; i < l.length; i += 3) out.push(...await Promise.all(l.slice(i, i + 3).map(async (x) => {
+    const from = born(x), length = seconds(x.contentDetails?.duration), when = { startDate: dayOf(from - DAY), endDate: dayOf(from + days * DAY), filters: `video==${x.id}` }
+    const [n, p] = await Promise.all([report(at, { ...when, dimensions: 'video', metrics: 'views,estimatedMinutesWatched,averageViewPercentage,subscribersGained' }).then((r) => r[0]), pointsIn(at, when)])
+    const mark = length > 30 ? p.find((q) => q.to * length >= 30) : undefined, steep = length ? stretches(lowest(p), length, -1)[0] : undefined
+    return { id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, published: shownTime(from, at.zone), length: clock(length), kind: length <= SHORT_S ? 'short' : 'long', views: round(n?.views) ?? 0, minutes_watched: round(n?.estimatedMinutesWatched) ?? 0, percent_watched_on_average: round(n?.averageViewPercentage, 1), percent_still_there_after_30_seconds: mark ? round(mark.share * 100, 1) : null, most_leave: steep ? `${steep.from}-${steep.to}` : null, subscribers_won: round(n?.subscribersGained) ?? 0 }
+  })))
+  const NUMBERS = ['views', 'percent_watched_on_average', 'percent_still_there_after_30_seconds', 'subscribers_won']
+  const usual = Object.fromEntries(['long', 'short'].flatMap((kind) => { const same = out.filter((x) => x.kind === kind); return same.length < 3 ? [] : [[kind, { videos: same.length, ...Object.fromEntries(NUMBERS.map((k) => [k, round(middle(same.map((x) => x[k] as number | null)), 1)])) }]] }))
+  return { days, videos: out.map((x) => { const u = (usual[x.kind as string] as Obj | undefined)?.views as number | undefined; return { ...x, ...(u ? { views_against_usual: round(Number(x.views) / u, 2) } : {}) } as Obj }).sort((a, b) => Number(b.views) - Number(a.views)), usual,
+    note: [wait, `Each video is counted in its own first ${days} days, so they can be compared whatever their age; the most seen is first. usual is the middle one of those of the same kind, short being up to three minutes, and views_against_usual 2 means twice that. Without usual there are fewer than three of a kind, which is too few to say. Something that only one video had is a guess until another one shows it too. where_viewers_leave and how_viewers_came say more of one.`].filter(Boolean).join(' ') }
 }
 const total = (l: Obj[], k: string) => l.reduce((n, r) => n + (Number(r[k]) || 0), 0)
 
@@ -220,6 +244,13 @@ export const YOUTUBE: Tool[] = [
         const n = rows.find((r) => r.video === x.id), length = seconds(x.contentDetails?.duration)
         return { id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), published: x.snippet?.publishedAt, days_old: Math.max(0, Math.floor((at.now - born(x)) / DAY)), visibility: x.status?.privacyStatus, length: clock(length), ...(n ? { views: round(n.views), engaged_views: round(n.engagedViews), minutes_watched: round(n.estimatedMinutesWatched), watched_on_average: clock(Number(n.averageViewDuration ?? 0)), percent_watched_on_average: round(n.averageViewPercentage, 1), likes: round(n.likes), comments: round(n.comments), shares: round(n.shares), subscribers_won: round(n.subscribersGained), subscribers_lost: round(n.subscribersLost) } : { note: 'no numbers yet' }) }
       }), note: `${LATE} Compare videos of about the same length, and look at how old each is: an older one had more time for views. YouTube does not say here how often a cover was seen or clicked.` })
+    } },
+  { name: 'compare_videos', about: 'Puts videos side by side, each in its own first days, so that old and new ones can be compared: views, how much of it people watched, how many were still there after 30 seconds, subscribers won, and what is usual for this channel. Use it to see what worked before you choose the next video.', looks: true, needs: [],
+    input: { ids: { type: 'array', description: 'only these, by their ids; the newest ten that everyone can see and that are old enough when left out', items: { type: 'string', maxLength: 20 }, maxItems: COMPARED }, days: { type: 'integer', description: 'how many days of each are counted, from when it was published; 7 when left out. 28 says more about videos that people find by search', minimum: 1, maximum: 90 } }, async run(a, at) {
+      const ids = a.ids as string[] | undefined, days = Number(a.days ?? 7)
+      if (ids?.some((x) => !ID.test(x))) throw new Refused(400, 'ids must be ids of videos, from find_videos')
+      // what is counted is over, so it stays as it is
+      return answerOf(await remembered(at, `side by side ${days} ${ids?.join() ?? ''}`, () => sideBySide(at, ids, days), 6 * 3_600_000))
     } },
   { name: 'where_viewers_leave', about: 'Shows for one video how many are still watching at each point, where most leave, and which parts are watched again. YouTube gives it only for videos that enough people watched.', looks: true, needs: ['id'],
     input: { id: { type: 'string', description: 'the id of the video, from find_videos', maxLength: 20 }, days: { type: 'integer', description: 'only the last so many days; since it was published when left out', minimum: 1, maximum: 3650 } }, async run(a, at) {
