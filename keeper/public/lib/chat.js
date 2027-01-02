@@ -54,6 +54,8 @@ export async function loadWords(id, { older = false } = {}) {
   if (!older) { if (turn < (heard.get(id) ?? 0)) return messages.length === SOME; heard.set(id, turn) }
   // the newest come again whole, as one may have been edited, taken back or given a face
   let have = chat.words.get(id) ?? []
+  // it was left and made shorter meanwhile: these would stand there with a gap after them
+  if (older && have[0]?.id !== first) return true
   const from = messages[0]?.id ?? Infinity
   // so many came since that some between are missing: begin again from the newest, and the others are asked for as older ones
   if (!older && messages.length === SOME && have.length && have.at(-1).id < from) have = []
@@ -61,6 +63,13 @@ export async function loadWords(id, { older = false } = {}) {
   chat.words.set(id, older ? [...messages.filter((m) => m.id < (have[0]?.id ?? Infinity)), ...have] : [...have.filter((m) => m.id < from), ...messages])
   changed()
   return messages.length === SOME
+}
+/** Of a chat that was scrolled far back and is left now only the newest stay: a thousand messages would be drawn at once when it is
+ *  opened the next time. What is new stays whole, and so does a chat with an answer begun to something far back. */
+export function lighten(id) {
+  const l = chat.words.get(id), most = Math.max(SOME * 2, (roomOf(id)?.unread ?? 0) + SOME), d = drafts.get(String(id)), to = d?.answers ?? d?.edit
+  if (!l || l.length <= most + SOME || (to && !l.slice(-most).some((m) => m.id === to))) return
+  chat.words.set(id, l.slice(-most)); chat.more.set(id, true)
 }
 export async function sawRoom(id) {
   const r = roomOf(id), last = (chat.words.get(id) ?? []).at(-1)

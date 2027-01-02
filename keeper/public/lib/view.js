@@ -11,14 +11,15 @@
 // - style="..." works, though the server's rules forbid it in a page: it is set by code
 class Html { constructor(strings, values) { this.strings = strings; this.values = values } }
 class Raw { constructor(text) { this.text = text } }
-class Still { constructor(what) { this.what = what } }
+class Still { constructor(what) { this.what = what; this.was = null } }
 export const html = (strings, ...values) => new Html(strings, values)
 /** One element with a key, of a long list that is drawn often: while its markup is the same it isn't looked at again, which is much
- *  faster, and only what it does when it is pressed is the newest. */
+ *  faster, and only what it does when it is pressed is the newest. Given again itself, it isn't even written anew. */
 export const still = (what) => new Still(what)
 /** Markup made by our own code, such as a drawing. Never for words from anywhere else. */
 export const raw = (text) => new Raw(text)
-export const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const SIGNS = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+export const esc = (v) => { const s = String(v); return /[&<>"']/.test(s) ? s.replace(/[&<>"']/g, (c) => SIGNS[c]) : s }
 
 const styled = (s) => s.replace(/(\s)style=/g, '$1data-css=')
 const cooked = new WeakMap() // the fixed parts of a template, made ready once
@@ -29,7 +30,8 @@ function flat(v, fns) {
   if (Array.isArray(v)) return v.map((x) => flat(x, fns)).join('')
   if (v instanceof Raw) return styled(v.text)
   if (v instanceof Still) {
-    const own = [], s = flat(v.what, own), key = /^\s*<[\w-]+[^>]*?\skey="([^"]*)"/.exec(s)?.[1]
+    if (!v.was) { const own = [], s = flat(v.what, own); v.was = { s, own, key: /^\s*<[\w-]+[^>]*?\skey="([^"]*)"/.exec(s)?.[1] } }
+    const { s, own, key } = v.was
     return key === undefined ? flat(v.what, fns) : `<x-still key="${key}" data-at="${fns.push({ s, own }) - 1}"></x-still>`
   }
   if (!(v instanceof Html)) return esc(v)

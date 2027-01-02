@@ -7,7 +7,7 @@
 // #/talk/evoflock (what belongs to no agent). On a phone #/talk lists the chats. Over it stands the head of its place
 // (lib/place-head.js), with what `tools` gives.
 import { get } from '../lib/api.js'
-import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, loadChat, loadCommands, loadWords, newFrom, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, lighten, loadChat, loadCommands, loadWords, newFrom, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, didCard, firstSeen, freshFrom, fromFirst, goesOn, newLine, others, quote, votes } from '../lib/chat-parts.js'
@@ -51,6 +51,7 @@ function seat(cx) {
   S.gone = name !== undefined && !S.app && (!want || want.closed)
   const r = S.gone || S.app || S.list ? null : want ?? (S.room && l.find((x) => x.id === S.room)) ?? l.find((x) => String(x.id) === kept.get()) ?? homeRoom() ?? l.find((x) => x.unread) ?? l[0] ?? null
   if (r?.id !== S.room) {
+    if (S.room) lighten(S.room)
     dropVoice(S)
     Object.assign(S, { room: r?.id ?? null, at: null, cat: null, menu: '', asideOf: null, side: '', seen: false, poll: null, missed: r?.unread ?? 0, readTo: r?.readTo ?? 0, fresh: null, been: false, lost: '', go: null, card: null, seek: null, stay: stays() })
     leaveWait(S)
@@ -235,8 +236,13 @@ function list(cx, S, M) {
   if (S.lost && !M) return html`<div class="tno" role="alert"><p>${S.lost}</p><button type="button" class="btn" onclick=${() => { S.lost = ''; cx.draw(); void first(cx, S.room) }}>Try again</button></div>`
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
   if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it || x.job).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
-  const f = M.said.indexOf(front(S, M)), n = M.said.length
-  return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return still(moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m)) })}</ol>`
+  // a letter in the box changes nothing that was said: with a thousand messages on the page it would be felt
+  const words_ = chat.words.get(S.room), d = S.drawnList
+  if (S.letter && d?.words === words_ && d.many === M.list.length) return d.what
+  const f = M.said.indexOf(front(S, M)), n = M.said.length, at = new Map(M.said.map((x, i) => [x, i]))
+  const what = html`<ol class="tl">${M.list.map((x, k) => { const i = at.get(x) ?? -1; return still(moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m)) })}</ol>`
+  S.drawnList = { words: words_, many: M.list.length, what }
+  return what
 }
 
 /** A command that was done just now, for those who hear the page. */
@@ -262,7 +268,7 @@ ${S.menu === 'only' ? html`<div class="flo up tmm" key="only" role="group" aria-
 ${answersLine(r)}${d.answers && !B.ours ? answering(re, (id) => void jump(cx, id), () => { d.answers = null; again() }) : ''}
 ${d.edit || d.about || d.only !== null ? html`<div class="tgs">${d.edit ? tag('Saying it better', () => endEdit(r.id)) : ''}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.only !== null ? tag(`Only to ${onlyTo}`, () => { d.only = null }) : ''}</div>` : ''}
 ${tray(r.id, cx.draw)}
-${S.voice ? html`${voiceRow(S, (ok) => { if (ok) after(); box(cx) })}${strands(S, r)}` : html`<div class="cml" key="line">${whom(r)}<div class="cmw">${field({ S, id: 'tw', room: r.id, label: to, holds: to, draw: cx.draw, key, send: () => void go_() })}</div>${strands(S, r)}${tools({ S, room: r.id, draw: cx.draw, before: plus, few: true })}</div>`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
+${S.voice ? html`${voiceRow(S, (ok) => { if (ok) after(); box(cx) })}${strands(S, r)}` : html`<div class="cml" key="line">${whom(r)}<div class="cmw">${field({ S, id: 'tw', room: r.id, label: to, holds: to, draw: cx.draw, light: () => { S.letter = true; try { cx.draw() } finally { S.letter = false } }, key, send: () => void go_() })}</div>${strands(S, r)}${tools({ S, room: r.id, draw: cx.draw, before: plus, few: true })}</div>`}</form>${S.poll ? poll(cx, S, r) : ''}</div>`
 }
 /** A question to all, with the answers to pick from. */
 function poll(cx, S, r) {
@@ -401,7 +407,7 @@ export default {
     menuFor('said', (e) => { const m = chat.words.get(S.room)?.find((x) => x.id === Number(e.dataset.id)); return m && !m.gone && { title: `${named(m)}, ${when(m.at)}`, items: [{ icon: 'undo', text: 'Answer', key: 'a', do: () => { go(cx, m.id); answer(cx, m) } }, { icon: 'star', text: m.pinned ? 'Don’t keep it' : 'Keep it', key: 'k', do: () => keep(m) }, { icon: 'copy', text: 'Copy the words', key: 'c', do: () => void copyText(m.text) }, '-', ...more(cx, m)] } })
     menuFor('room', (e) => { const r = roomOf(e.dataset.id); return r?.kind === 'room' && { title: roomName(r), items: [{ icon: 'people', text: 'Who is in it, its name', key: 'w', do: () => void change(cx, r) }] } })
   },
-  leave(cx) { const S = cx.state; leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); clearInterval(S.jobs); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
+  leave(cx) { const S = cx.state; if (S.room) lighten(S.room); leaveWait(S); showBeside(null); removeEventListener('resize', S.beside); S.off?.(); dropVoice(S); clearInterval(S.listen); clearInterval(S.jobs); document.removeEventListener('keydown', S.keys); cx.el.removeEventListener('scroll', S.roll); watch(null) },
   turn(cx) { seat(cx); write(cx); },
   drawn(cx) { place(cx) },
   tools: tools_,

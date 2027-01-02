@@ -186,6 +186,34 @@ test('what you say aloud is recorded, can be thrown away, and is sent as a sound
   expect(wrong).toEqual([])
 })
 
+test('a chat that was read far back opens light the next time, has no gap, and shows what comes while one writes', async ({ page }) => {
+  await enter(page)
+  const r = await room(page, ['The very first words']), l = page.locator('.tl > li[data-id]'), view = page.locator('.tks'), numbers = async () => (await l.allInnerTexts()).flatMap((t) => /Word number (\d+)/.exec(t)?.[1] ?? []).map(Number)
+  // nobody may say more than sixty things within an hour
+  let at = Date.now() - 301 * 60_000
+  const then = voices(house, () => at)
+  for (let i = 1; i <= 300; i++) { at += 60_000; then.say(1 + (i % 3), r.id, `Word number ${i}`) }
+  await page.reload()
+  await page.locator('#page h1').waitFor()
+  await expect(page.getByText('Word number 300', { exact: true })).toBeVisible()
+  const back = (n: number) => expect(async () => { await view.evaluate((e) => { e.scrollTop = 0 }); expect(await l.count()).toBeGreaterThan(n) }).toPass()
+  await back(290)
+  await page.evaluate(() => { location.hash = '#/work' })
+  await page.locator('#page > .body:not([inert]) h1').filter({ hasText: 'Work' }).waitFor({ state: 'attached' })
+  await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
+  await expect(page.getByText('Word number 300', { exact: true })).toBeVisible()
+  await expect(page.locator('#page > .body')).toHaveCount(1)
+  expect(await l.count()).toBeLessThan(200)
+  await words(page).pressSequentially('Half a thought')
+  v.say(1, r.id, 'Came while you wrote')
+  await expect(page.getByText('Came while you wrote')).toBeVisible()
+  await words(page).pressSequentially(', and more')
+  await expect(words(page)).toHaveValue('Half a thought, and more')
+  await back(290)
+  const all = await numbers()
+  expect(all).toEqual(Array.from({ length: all.length }, (_, i) => 300 - all.length + 1 + i))
+})
+
 test('files come along: chosen, taken out, sent, and shown', async ({ page }) => {
   const wrong = await enter(page)
   await room(page)
