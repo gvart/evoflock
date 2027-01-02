@@ -7,7 +7,7 @@ import { pathsOf } from '../src/creatures.ts'
 import { lastBirth } from '../src/helper.ts'
 import { readLives } from '../src/lives.ts'
 import { lockOf } from '../src/lock.ts'
-import { readOnTask, waitsForYou } from '../src/on-task.ts'
+import { readOnTask, waitsForYou, waitsIn } from '../src/on-task.ts'
 import { readPause } from '../src/pause.ts'
 import { LARGE_FROM_MB, readRoom } from '../src/room.ts'
 import { totalmem } from 'node:os'
@@ -181,4 +181,9 @@ test('who waits for an answer is asked now and then, and stays as it was while n
   for (const x of [undefined, { asks: [], away: true as const }]) { now = x; t += 11_000; assert.deepEqual([...await who()], [2, 4]) }
   now = { asks: [] }; t += 11_000
   assert.deepEqual([...await who()], [])
+})
+
+test('who named the project in every question waits for an answer only there', async () => {
+  const ask = (creature: number, project?: number) => ({ creature, state: 'waiting', call: project === undefined ? {} : { project } }), w = await waitsForYou(async () => ({ asks: [ask(2, 7), ask(3, 7), ask(3), { creature: 4, state: 'waiting' }] }), () => 0)()
+  assert.deepEqual([w.has(2), waitsIn(w, 2, 7), waitsIn(w, 2, 8), waitsIn(w, 3, 8), waitsIn(w, 4, 8), waitsIn(w, 5, 7)], [true, true, false, true, true, false])
 })

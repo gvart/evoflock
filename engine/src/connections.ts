@@ -26,7 +26,7 @@ export type Connections = {
   /** null when they cannot be asked for: a wake never waits on them */
   list(): Promise<Connection[] | null>;
   about(id: string): Promise<Record<string, unknown>>;
-  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string; /** where the answer is kept */ file?: string }): Promise<Reply>;
+  use(id: string, call: { method: string; path: string; headers?: Record<string, string>; body?: string; why?: string; /** its own number of the project it is for */ project?: number; /** where the answer is kept */ file?: string }): Promise<Reply>;
   /** Hands over a large file before the call that names it; the id it has there. */
   hand(file: string): Promise<{ name: string; held: string }>;
   /** null when it cannot be asked for */
@@ -216,6 +216,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       files: z.array(z.string()).max(20).optional().describe("files of yours to send with it, where the tool takes files; together up to 3 MB, or up to 1 GB each where the tool takes large files"),
       save_as: z.string().optional().describe("where to keep the answer or the file it gives, a path in your home"),
       why: z.string().max(500).optional().describe("why, in a few words, where your person has to say yes: they read it"),
+      project: z.number().int().positive().optional().describe("the number of your project this is for, where it is for one and your person has to say yes: they read its name on the card, and nothing of a project waits for them any more once it has ended"),
     },
     async (a) => {
       const given = ((a.files ?? []) as string[]).map((f) => {
@@ -235,7 +236,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         for (const f of given) files.push(f.size ? await connections.hand(f.at) : { name: path.basename(f.at), data: "" });
       }
       const body = Buffer.from(JSON.stringify({ ...a.inputs, ...(files.length ? { $files: files } : {}) })).toString("base64");
-      const r = await connections.use(a.connection, { method: "POST", path: `/tools/${encodeURIComponent(a.tool)}`, body, ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
+      const r = await connections.use(a.connection, { method: "POST", path: `/tools/${encodeURIComponent(a.tool)}`, body, ...(a.why ? { why: a.why } : {}), ...(a.project ? { project: a.project } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
       if (r.waits) asked();
       return r.waits ? Buffer.from(r.body, "base64").toString("utf8") : shown(r, a.save_as, a.tool);
     });

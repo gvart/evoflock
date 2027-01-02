@@ -10,6 +10,7 @@ import { DAYS, isZone, nextTime, type Day, type Repeat } from './job-times.ts'
 import { readStamp, type Stamp } from './steady.ts'
 import type { Fault } from './site-visit.ts'
 import type { Seen } from './temporary.ts'
+import { waitsIn, type Waiting as WaitsForYes } from './on-task.ts'
 import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFor, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, fitted, forAll, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
 
 /** Projects that several creatures work on together (KEEPER_DATA/board/projects.db): steps that rest on each other, who does
@@ -791,7 +792,13 @@ export class Projects {
     }
   }
   /** The next on the list of one without an end that can begin. */
-  private upNext(p: Project): Step | undefined { return this.steps(p).filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n)[0] }
+  private upNext(p: Project): Step | undefined {
+    const all = this.steps(p), can = all.filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n), lead = leadOf(p)
+    if (p.hands_off !== 1 || !can[0] || !same(doer(can[0]), lead)) return can[0]
+    // what whoever is in charge left lying for a day, such as something that came in, does not hold up what others can do
+    const last = Math.max(can[0].since ?? 0, ...all.filter((s) => s.state !== 'waits').map((s) => Math.max(s.since ?? 0, s.handed_at ?? 0)))
+    return (this.now() - last > DAY ? can.find((s) => !same(doer(s), lead)) : undefined) ?? can[0]
+  }
   /** Until when its pace lets nothing new begin; 0 when it has none, or may. What was dropped does not count. */
   private heldUntil(p: Project): number {
     const most = p.endless && p.hands_off === 1 ? (JSON.parse(p.rhythm!) as Rhythm).out : undefined
@@ -801,7 +808,7 @@ export class Projects {
   private begun(s: Step): void { this.run('UPDATE steps SET begun_at = ? WHERE id = ?', this.now(), s.id) }
   /** Said every minute: where a pace held the next one up, it begins once that is over. */
   private paced(): void {
-    for (const { id } of this.all<{ id: number }>("SELECT id FROM projects WHERE state = 'running' AND endless = 1 AND hands_off = 1 AND json_extract(rhythm, '$.out') IS NOT NULL")) this.tx(() => this.unheld(id))
+    for (const { id } of this.all<{ id: number }>("SELECT id FROM projects WHERE state = 'running' AND endless = 1 AND hands_off = 1")) this.tx(() => this.unheld(id))
   }
   private unheld(id: number): void {
     const p = this.project(id), next = p.state === 'running' && p.hands_off === 1 ? this.upNext(p) : undefined
@@ -814,11 +821,11 @@ export class Projects {
       && !this.steps(p).some((s) => s.state === 'stuck' || (s.state === 'done' && s.look_at !== null && s.look_at <= this.now()))
   }
   /** Who waits for a yes of the owner now, such as for a post. */
-  private asking: ReadonlySet<number> = new Set()
+  private asking: WaitsForYes = new Set()
   /** It is made and checked, and whoever sends it out waits for that yes: nobody in the team has anything to do for it. */
-  private onlyYes(s: Step): boolean { return s.station === 'out' && (s.state === 'ready' || s.state === 'working') && this.asking.has(s.who) }
+  private onlyYes(s: Step): boolean { return s.station === 'out' && (s.state === 'ready' || s.state === 'working') && waitsIn(this.asking, s.who, s.project) }
   /** Said every minute. A team that runs something without an end goes on with the next thing meanwhile, so that it does not stand still until the owner is back. */
-  waitFor(asking: ReadonlySet<number>): void {
+  waitFor(asking: WaitsForYes): void {
     this.asking = asking
     if (asking.size) for (const { id } of this.all<{ id: number }>("SELECT DISTINCT p.id FROM projects p JOIN steps s ON s.project = p.id WHERE p.state = 'running' AND p.endless = 1 AND p.hands_off = 1 AND s.station = 'out'")) this.tx(() => this.advance(id, null))
   }
@@ -999,7 +1006,7 @@ export class Projects {
   private runner(p: Project): Life { return this.all<Life>("SELECT creature, life FROM team WHERE project = ? AND left_at IS NULL AND role = 'operator' ORDER BY creature", p.id)[0] ?? leadOf(p) }
   /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; who sends things out;
    *  and who is in a team that was handed a project there by its owner's own words, and so sends out what they said yes to without asking again. */
-  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[]; handed: (Life & { repo: string })[]; paces: (Life & { out: number })[] } {
+  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[]; handed: (Life & { repo: string })[]; paces: (Life & { out: number })[]; open: number[]; teams: (Life & { n: number; id: number; name: string; rests: boolean; out: number | null })[] } {
     const at = (pull: string) => { const [repo, n] = pull.split('#'); return { repo: repo!, number: Number(n) } }
     // a merge can wait for the person's yes; whoever sends it out may ask them about the step or put it aside meanwhile, and the check still holds
     const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state IN ('ready', 'working', 'asks') OR (s.state = 'waits' AND s.aside IS NOT NULL))")
@@ -1010,7 +1017,10 @@ export class Projects {
     const operators = this.all<Life>("SELECT DISTINCT t.creature, t.life FROM team t JOIN projects p ON p.id = t.project WHERE p.state = 'running' AND t.left_at IS NULL AND t.role = 'operator'").map((l) => ({ creature: l.creature, life: l.life }))
     const handed = this.all<Life & { repo: string }>("SELECT DISTINCT t.creature, t.life, p.handed_repo AS repo FROM team t JOIN projects p ON p.id = t.project WHERE p.state IN ('running', 'done') AND p.hands_off = 1 AND p.handed_repo IS NOT NULL AND t.left_at IS NULL").map((x) => ({ repo: x.repo, creature: x.creature, life: x.life }))
     const paces = this.all<Life & { out: number }>("SELECT t.creature, t.life, max(json_extract(p.rhythm, '$.out')) AS out FROM team t JOIN projects p ON p.id = t.project WHERE p.state IN ('running', 'paused') AND p.endless = 1 AND p.hands_off = 1 AND json_extract(p.rhythm, '$.out') IS NOT NULL AND t.left_at IS NULL GROUP BY t.creature, t.life").map((x) => ({ out: x.out, creature: x.creature, life: x.life }))
-    return { passes, undo, operators, handed, paces }
+    // what somebody asks for by the number a project has for them: the card names it, and nothing of it waits any more once it has ended
+    const open = this.all<{ id: number }>("SELECT id FROM projects WHERE state NOT IN ('done', 'ended') ORDER BY id").map((p) => p.id)
+    const teams = this.all<Life & { n: number; id: number; name: string; state: ProjectState; out: number | null }>("SELECT t.creature, t.life, t.n, p.id, p.name, p.state, json_extract(p.rhythm, '$.out') AS out FROM team t JOIN projects p ON p.id = t.project WHERE p.state NOT IN ('done', 'ended') AND t.left_at IS NULL ORDER BY p.id, t.n").map((x) => ({ creature: x.creature, life: x.life, n: x.n, id: x.id, name: x.name, rests: x.state === 'paused', out: x.out }))
+    return { passes, undo, operators, handed, paces, open, teams }
   }
   private roleOf(p: Project, l: Life): Role | null { return (this.one<{ role: Role | null }>('SELECT role FROM team WHERE project = ? AND creature = ? AND life = ? AND left_at IS NULL', p.id, l.creature, l.life)?.role ?? null) }
   private roles(p: Project): { who: Who; role: Role }[] {
@@ -1926,7 +1936,14 @@ export class Projects {
   seenBy(me: Life): { projects: Row[]; working: boolean } | null {
     const all = this.mine(me)
     if (!all.length) return null
-    return { working: this.goesOn(me), projects: all.map((p) => this.told(p, me, p.mine)) }
+    // what it is at comes first, then where something has waited for it longest: by their numbers, the newest project would wait for all others
+    const waits = (p: Project): number => {
+      if (p.state !== 'running') return p.state === 'paused' ? Infinity : 0
+      const l = this.steps(p).filter((s) => same(doer(s), me) && (s.state === 'working' || s.state === 'ready'))
+      return l.some((s) => s.state === 'working') ? -1 : Math.min(Number.MAX_SAFE_INTEGER, ...l.map((s) => s.since))
+    }
+    const sorted = all.length < 2 ? all : all.map((p) => ({ p, at: waits(p) })).sort((a, b) => a.at - b.at || a.p.mine - b.p.mine).map((x) => x.p)
+    return { working: this.goesOn(me), projects: sorted.map((p) => this.told(p, me, p.mine)) }
   }
   /** What one handed over to a team it is not in, by the number the project has here: to read, and nothing more. `home`: it looks
    *  after the home, and sees all that go on without asking the person, also those that the one before it handed over. */
@@ -2077,6 +2094,11 @@ export class Projects {
         if (!result) throw new No('say in a few words what came of it')
         const pull = pullOf(v.pull_request)
         if (pull && this.one("SELECT 1 AS y FROM log WHERE project = ? AND step = ? AND what = 'taken back'", p.id, s.n) && this.one('SELECT 1 AS y FROM passed WHERE project = ? AND step = ? AND pull = ?', p.id, s.id, pull)) throw new No('that pull request went out before and was taken back, so nothing more comes of it. Open a new one with the work as it should be, and hand the step in with that', 409)
+        // one that works on several can take the number of one for that of another
+        const at = this.workingOn(me)
+        if (at && at.id !== s.id && at.project !== p.id) throw new No(`you are at step ${at.n} of ${JSON.stringify(this.project(at.project).name)}, and this is step ${s.n} of ${JSON.stringify(p.name)}. Hand in what you are at under its own project, or put it down with leave first`, 409)
+        const repo = pull?.split('#')[0]?.toLowerCase(), elsewhere = repo && this.pageOf(p)?.repo?.toLowerCase() !== repo ? this.mine(me).find((y) => y.id !== p.id && this.pageOf(y)?.repo?.toLowerCase() === repo) : undefined
+        if (elsewhere) throw new No(`that pull request is in ${this.pageOf(elsewhere)!.repo}, the code of your project ${JSON.stringify(elsewhere.name)}, and this is step ${s.n} of ${JSON.stringify(p.name)}. Hand each in under its own project`, 409)
         // everyone in the team hears of it, and can have the files; one alone has nobody to tell but its person, who sees it in the project
         const single = this.alone(p), files = single ? this.chat().filesBy(v.files ?? [], me) : this.chat().sayIn(me, p.room, `**${s.title.replace(/[*_`]/g, '')}** is ${this.holder(p, { ...s, built_by: me.creature, built_life: me.life }, 'check') ? 'built and goes to its check' : 'done'} (step ${s.n}):${/\n|^\s*(#|[-*+] |\d+[.)] |>|\||`{3})/.test(result) ? '\n\n' : ' '}${result}`, v.files ?? [])
         return this.tx(() => {

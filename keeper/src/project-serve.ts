@@ -4,6 +4,7 @@ import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import type { Jobs } from './jobs.ts'
 import { MAX_CALL, type Cost, type Projects, type Stretch, type ToCall } from './projects.ts'
+import type { Waiting } from './on-task.ts'
 import { stretchUse, type StretchUse } from './plan-use.ts'
 import { openBrain } from './brain-read.ts'
 import { readSmall, type How } from './role-serve.ts'
@@ -116,8 +117,8 @@ export async function lookAtLab(projects: Projects, ask: Ask): Promise<void> {
   }
 }
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
-export async function lookAfter(projects: Projects, ask: Ask, use?: Use, asking?: () => Promise<ReadonlySet<number>>): Promise<void> {
-  if (asking) projects.waitFor(await asking().catch(() => new Set<number>()))
+export async function lookAfter(projects: Projects, ask: Ask, use?: Use, asking?: () => Promise<Waiting>): Promise<void> {
+  if (asking) projects.waitFor(await asking().catch(() => new Set<number | string>()))
   projects.settle()
   projects.turns()
   projects.again()

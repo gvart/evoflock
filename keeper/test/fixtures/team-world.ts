@@ -39,7 +39,7 @@ export const MINUTE = 60_000, DAY = 24 * 60 * MINUTE
 type X = Pick<Awaited<ReturnType<typeof world>>, 'w' | 'again'>
 
 /** A home with its own people in it: each has a name and a number from 2, and comes only for a task when it is named in `onTask`. `home`: who looks after it. */
-export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t: number }, names: Record<N, number>, o: { onTask?: number[]; home?: number; outside?: NonNullable<Parameters<typeof startWeb>[0]>['outside']; /** what a home does besides in each minute */ also?(h: { projects: Projects }): Promise<void>; /** what each stretch of work costs, in dollars */ price?(): number } = {}) {
+export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t: number }, names: Record<N, number>, o: { onTask?: number[]; home?: number; outside?: NonNullable<Parameters<typeof startWeb>[0]>['outside']; /** what a home does besides in each minute */ also?(h: { projects: Projects }): Promise<void>; /** what a stretch of work costs, in dollars */ /** how long each rests after a wake; a day without it */ rests?(name: string): number; price?(of: { creature: number; from: number; to: number | null }): number } = {}) {
   const { m } = x.w, { roots } = m, { keeperData } = roots, { e } = m
   m.l.now.t = now.t
   const ids = (Object.values(names) as number[]).sort((a, b) => a - b), tasks = o.onTask ?? [], home = (id: number) => id === o.home
@@ -95,7 +95,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
       prompts.push(req.prompt)
       if (act) await act().catch((err) => { broke = err })
       act = null
-      brain.rest(req.wakeId, { note: 'rested', nextWakeAt: clock.now() + DAY, deepNext: false })
+      brain.rest(req.wakeId, { note: 'rested', nextWakeAt: clock.now() + (o.rests?.(name) ?? DAY), deepNext: false })
       return [{ type: 'text' as const, text: 'ok' }]
     }
     const life = new Life({ brain, chat: client, projects: projectsFrom(url, token), jobs: jobsFrom(url, token), calls: callsFrom(url, token), adapter: fakeAdapter(Array(60).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
@@ -148,8 +148,9 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
     const woke: Record<string, string> = {}
     for (const c of all) if (here(c)) { const was = times, said = await c.minute(does[c.name]); if (times !== was) return woke; if (said) woke[c.name] = said }
     jobs.settle()
+    await up.changed()
     await o.also?.({ projects })
-    await lookAfter(projects, async (c, creature) => c.do === 'project-spent' ? { ok: true, workCosts: c.of.map((w) => ({ id: w.id, usd: o.price?.() ?? 0.1, counted: true })) } : ask(c, creature), undefined, whoWaits)
+    await lookAfter(projects, async (c, creature) => c.do === 'project-spent' ? { ok: true, workCosts: c.of.map((w) => ({ id: w.id, usd: o.price?.(w as never) ?? 0.1, counted: true })) } : ask(c, creature), undefined, whoWaits)
     return woke
   }
   /** The power goes, also in the middle of what an agent does: that is never finished. Some time later all begins again from what is kept. */

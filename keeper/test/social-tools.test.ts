@@ -468,3 +468,19 @@ test('what went out is looked at again: a post that failed later and a film that
   now.t += 9 * DAYS
   assert.deepEqual(Object.keys(await look()), [])
 })
+
+test('a post names the project it is for, and waits no more once that has ended', async (t) => {
+  const b = await buffer(t), x = await world(t, 'buffer', { secret: 'SENTINEL-buffer-key' }, 'alone')
+  await x.free()
+  const teams = (rests: boolean) => [{ creature: 2, life: 1, n: 1, id: 7, name: 'Tides', rests, out: 3 }], tell = async (open: number[], rests = false) => { const r = await x.send({ do: 'project-delivery', set: { passes: [], undo: [], operators: [], handed: [], paces: [], open, teams: open.includes(7) ? teams(rests) : [] } }); assert.equal(r.ok, true, r.error) }
+  const post = (text: string, project?: number) => x.its.use(x.id, { method: 'POST', path: '/tools/post', body: Buffer.from(JSON.stringify({ account: 'ch1', text, made_with_ai: false, $files: [{ name: '1.jpg', data: Buffer.from(text).toString('base64') }] })).toString('base64'), ...(project ? { project } : {}) })
+  const list = async () => (await x.person('')).asks.map((a) => [a.state, a.project ?? null, a.shown!.lines[0]!.name, a.shown!.lines[0]!.value, a.say])
+  await tell([7, 8])
+  await assert.rejects(post('Wrong', 2), /you are in no project with that number/)
+  await post('Of none'); await post('Low tide', 1)
+  assert.deepEqual(await list(), [['waiting', 7, 'Project', 'Tides', null], ['waiting', null, 'Account', 'Tide on Instagram', null]])
+  await tell([7, 8], true); assert.equal((await list())[0]![3], 'Tides, on pause now')
+  await tell([8])
+  assert.deepEqual((await list()).map((l) => [l[0], l[4]]), [['gone', 'the project it was for has ended'], ['waiting', null]])
+  assert.equal(b.posts.length, 0)
+})

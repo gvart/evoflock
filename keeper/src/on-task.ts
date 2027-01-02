@@ -31,15 +31,25 @@ export function keepOnTask(keeperData: string, t: OnTask): void {
 }
 export const forgetOnTask = (keeperData: string): void => rmSync(file(keeperData), { force: true })
 
+/** Who waits for an answer, by number. One that named the project in each of its questions stands there as `4:7` for every such project besides, and as `4:`: for its other projects it waits for nothing. */
+export type Waiting = ReadonlySet<number | string>
+function waitingOf(l: { creature: number; call?: { project?: number } }[]): Waiting {
+  const out = new Set<number | string>()
+  for (const a of l) { out.add(a.creature); if (a.call?.project !== undefined) out.add(`${a.creature}:${a.call.project}`) }
+  for (const c of new Set(l.map((a) => a.creature))) if (l.every((a) => a.creature !== c || a.call?.project !== undefined)) out.add(`${c}:`)
+  return out
+}
+export const waitsIn = (w: Waiting, creature: number, project: number): boolean => (w.has(`${creature}:`) ? w.has(`${creature}:${project}`) : w.has(creature))
+
 /** Who waits for an answer of the person, looked up at most every ten seconds. While that cannot be read, or the calls that
  *  wait cannot, it is as it was: a time that stood still does not run on for that. */
-export function waitsForYou<A extends { creature: number; state: string }>(list: () => Promise<{ asks?: A[]; away?: true } | undefined>, now: () => number, /** gets each list as it was read */ seen?: (l: A[]) => void): () => Promise<Set<number>> {
-  let at = -Infinity, who = Promise.resolve(new Set<number>())
+export function waitsForYou<A extends { creature: number; state: string; call?: { project?: number } }>(list: () => Promise<{ asks?: A[]; away?: true } | undefined>, now: () => number, /** gets each list as it was read */ seen?: (l: A[]) => void): () => Promise<Waiting> {
+  let at = -Infinity, who: Promise<Waiting> = Promise.resolve(new Set<number | string>())
   return () => {
     const was = who
     if (now() - at > 10_000) {
       at = now()
-      who = list().then((r) => { if (r?.asks) try { seen?.(r.asks) } catch (err) { console.error('what came of questions:', (err as Error).message) } return r }).then((r) => (r?.asks && !r.away ? new Set(r.asks.filter((a) => a.state === 'waiting' || a.state === 'running').map((a) => a.creature)) : was), () => was)
+      who = list().then((r) => { if (r?.asks) try { seen?.(r.asks) } catch (err) { console.error('what came of questions:', (err as Error).message) } return r }).then((r) => (r?.asks && !r.away ? waitingOf(r.asks.filter((a) => a.state === 'waiting' || a.state === 'running')) : was), () => was)
     }
     return who
   }
