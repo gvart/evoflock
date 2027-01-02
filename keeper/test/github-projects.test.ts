@@ -316,7 +316,15 @@ test('only what somebody else checked is merged, at the commit that was checked,
   x.hub.g.pulls[20] = { sha: 'b'.repeat(40) }
   await assert.rejects(x.use('merge_pull_request', pr), /changed since it was checked: it was checked at aaaaaaaaaaaa and is at bbbbbbbbbbbb now.*checked again/)
   x.hub.g.pulls[20] = { sha: SHA, checks: [['tests', 'failure'], ['lint', 'success']] }
-  await assert.rejects(x.use('merge_pull_request', pr), /its checks failed: tests\./)
+  await assert.rejects(x.use('merge_pull_request', pr), /its checks failed: tests\. Send the step back/)
+  // what fails in the main branch too is no reason to hold it up, once somebody compared; one check more that fails is
+  x.hub.g.main = [['tests', 'success']]
+  await assert.rejects(x.use('merge_pull_request', { ...pr, failed_before: true }), /its checks failed: tests\. Send the step back/, 'a word of its own is not enough')
+  x.hub.g.main = [['tests', 'failure']]
+  await assert.rejects(x.use('merge_pull_request', pr), /The same fail in main already.*Compare the two logs.*failed_before/)
+  x.hub.g.pulls[20] = { sha: SHA, checks: [['tests', 'failure'], ['lint', 'failure']] }
+  await assert.rejects(x.use('merge_pull_request', { ...pr, failed_before: true }), /its checks failed: tests, lint\. Send the step back/)
+  x.hub.g.main = null
   x.hub.g.pulls[20] = { sha: SHA, checks: [['tests', 'in_progress']] }
   await assert.rejects(x.use('merge_pull_request', pr), /its checks still run: tests\. Rest/)
   x.hub.g.pulls[20] = { sha: SHA, base: 'release' }

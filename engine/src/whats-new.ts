@@ -125,6 +125,8 @@ export const NEWS: readonly New[] = [
     text: "A service that your team writes itself can tell its errors to the home, and each kind of error becomes a ticket, with nothing to set up for anyone. project_look says under readErrors what the service has to answer; once that is online, write its address with project_page, as errors of the place." },
   { id: "ask-for-a-repo", from: [620], when: (h) => h.role, tools: ["hand_over_project.without_repo"],
     text: "When you hand over something that is sent out again and again and has no place at GitHub for its code yet, hand_over_project gives you a link where your person makes one, filled in. Ask them once; it can also go without one." },
+  { id: "old-projects", from: [624], when: (h) => h.role || (h.inProject && h.connections.includes("GitHub")),
+    text: "An old project is easier to take over. A pull request whose checks fail can be merged when the same checks fail in the main branch already and somebody compared the logs: the refusal says how. New issues and failed builds at GitHub come to a team by themselves. And when your person wants something kept as it is, an empty list is right: nobody has to think of something new." },
 ];
 
 /** state: the ids of what it was told, as a list */

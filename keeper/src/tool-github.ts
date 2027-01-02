@@ -136,9 +136,9 @@ export const GITHUB_TOOLS: Tool[] = [
     } },
   // ---- what a team sends out: only what somebody else has checked, and only by whoever does that in the team (see projects.ts)
   { name: 'merge_pull_request', about: 'Merges a pull request into the main branch of a project. Only in a team where you send things out, and only once somebody who did not build it has checked it: the step comes to you then, and this merges the very commit that was checked. If something was pushed since, it is refused and has to be checked again.', looks: false, does: 'changes', wants: 'merge a pull request', needs: ['project', 'number'],
-    input: { project: PROJECT, number: NUMBER, method: { type: 'string', description: 'squash, merge or rebase; what the project allows unless you say otherwise' } },
+    input: { project: PROJECT, number: NUMBER, method: { type: 'string', description: 'squash, merge or rebase; what the project allows unless you say otherwise' }, failed_before: { type: 'boolean', description: 'only after a refusal that says so: the checks that fail here fail in the main branch too, and somebody compared both logs: nothing fails that did not fail before' } },
     may: goingOut(fromHere),
-    async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), number: await titled(a, at), method: a.method ? String(a.method) : null, 'Checked at': (at.delivery?.passed(p.name, Number(a.number)) ?? '').slice(0, 12) || 'not checked' } },
+    async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), number: await titled(a, at), method: a.method ? String(a.method) : null, ...(a.failed_before === true ? { 'Checks that fail': 'the same as in the main branch already' } : {}), 'Checked at': (at.delivery?.passed(p.name, Number(a.number)) ?? '').slice(0, 12) || 'not checked' } },
     async run(a, at) {
       const p = await projectFor(a, at), n = Number(a.number), commit = at.delivery?.passed(p.name, n)
       if (!commit) throw new Refused(403, 'this pull request was not checked for you to send out. In a team, whoever built it hands in its step with the pull request, somebody else checks it and says which commit they looked at (project_check), and then it comes to whoever sends things out. Nobody merges their own work, and nothing unchecked')
@@ -149,9 +149,21 @@ export const GITHUB_TOOLS: Tool[] = [
       if (x.state !== 'open') throw new Refused(409, 'this pull request is closed')
       if (x.base?.ref !== p.main) throw new Refused(409, `only what goes into ${p.main} is merged here; this one goes into ${String(x.base?.ref).slice(0, 100)}`)
       if (x.head?.sha !== commit) throw new Refused(409, `this pull request changed since it was checked: it was checked at ${commit.slice(0, 12)} and is at ${String(x.head?.sha).slice(0, 12)} now. Send the step back with project_check, so that it is checked again`)
-      const [checks, status] = await Promise.all([get(`/commits/${commit}/check-runs?per_page=100`).catch(() => null), get(`/commits/${commit}/status`).catch(() => null)])
-      const states = [...(checks?.check_runs ?? []).map((c: Obj) => [c.name, c.conclusion ?? c.status]), ...(status?.statuses ?? []).map((c: Obj) => [c.context, c.state])] as [string, string][]
-      const failed = states.filter(([, s]) => ['failure', 'timed_out', 'cancelled', 'action_required', 'error', 'startup_failure'].includes(s)), running = states.filter(([, s]) => ['queued', 'in_progress', 'pending', 'waiting', 'requested'].includes(s))
+      const statesAt = async (sha: string) => {
+        const [checks, status] = await Promise.all([get(`/commits/${sha}/check-runs?per_page=100`).catch(() => null), get(`/commits/${sha}/status`).catch(() => null)])
+        return [...(checks?.check_runs ?? []).map((c: Obj) => [c.name, c.conclusion ?? c.status]), ...(status?.statuses ?? []).map((c: Obj) => [c.context, c.state])] as [string, string][]
+      }
+      const bad = (l: [string, string][]) => l.filter(([, s]) => ['failure', 'timed_out', 'cancelled', 'action_required', 'error', 'startup_failure'].includes(s)), states = await statesAt(commit)
+      // an old project may have checks that failed long before this change: they must not hold up every change, also the one that mends the first of them
+      let failed = bad(states)
+      if (failed.length) {
+        const before = new Set(bad(await statesAt(encodeURIComponent(p.main))).map(([c]) => c))
+        if (failed.every(([c]) => before.has(c))) {
+          if (a.failed_before !== true) throw new Refused(409, `its checks failed: ${failed.map(([c]) => String(c).slice(0, 60)).slice(0, 5).join(', ')}. The same fail in ${p.main} already, so this change need not be the cause. Compare the two logs: when nothing fails here that does not fail there, merge it with failed_before. Otherwise send the step back with project_check and say what it broke`)
+          failed = []
+        }
+      }
+      const running = states.filter(([, s]) => ['queued', 'in_progress', 'pending', 'waiting', 'requested'].includes(s))
       if (failed.length) throw new Refused(409, `its checks failed: ${failed.map(([c]) => String(c).slice(0, 60)).slice(0, 5).join(', ')}. Send the step back with project_check and say which`)
       if (running.length) throw new Refused(409, `its checks still run: ${running.map(([c]) => String(c).slice(0, 60)).slice(0, 5).join(', ')}. Rest and look again in a few minutes`)
       const repo = await get(''), method = a.method ?? (repo.allow_squash_merge !== false ? 'squash' : repo.allow_merge_commit !== false ? 'merge' : 'rebase')
