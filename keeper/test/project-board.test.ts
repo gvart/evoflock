@@ -406,7 +406,7 @@ test('a ticket that is taken out is told to whoever it was given to, also before
 })
 
 test('tickets of a file come into a project put aside: nobody is woken, a name is a note, and the same file adds nothing twice', () => {
-  const { all, news, now } = world()
+  const { all, act, news, now } = world()
   const p = all.create(GUIDE); all.start(p.id)
   const told = news.length
   const file = ['Issue key,Summary,Status,Assignee,Due date,Labels,Comment,Comment', 'SHOP-1,Fix the cart,In Progress,Dana Smith,2027-03-06,web,First look,"Second, with a comma"', 'SHOP-2,Write the welcome letter,To Do,,,,,', 'SHOP-3,Old prices,Done,Jon,,,,', 'SHOP-4,Spring stock,Shipped to customers,,,,,', ',,To Do,,,,,'].join('\n')
@@ -428,6 +428,8 @@ test('tickets of a file come into a project put aside: nobody is woken, a name i
   assert.equal(news.length, told)
   assert.ok(all.get(p.id).steps.filter((s) => s.title === 'Fix the cart' || s.title === 'Write the welcome letter').every((s) => s.state === 'waits'))
   assert.ok(all.log(p.id).some((l) => l.what === 'brought in' && l.words === '4 from work.csv'))
+  // nor does whoever leads take one up by itself
+  assert.throws(() => act(1, 'take', { step: by('Write the welcome letter').n }), /rests until your person takes it up/)
   // the same file again adds nothing; one more line adds only that
   assert.throws(() => all.bringIn(p.id, { name: 'work.csv', text: file, add: true }), /all of them from this file already/)
   const more = all.bringIn(p.id, { name: 'work.csv', text: `${file}\nSHOP-5,Count the boxes,To Do,,,,,`, add: true }).came

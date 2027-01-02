@@ -53,3 +53,13 @@
 .pbov_ a { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; min-height: 44px; color: inherit; text-decoration: none } .pbov_ a:hover .t { text-decoration: underline } .pbov_ .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .pbov_ .d { color: var(--t3); font-size: var(--fs-1); white-space: nowrap }
 .pbaw { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--line); border-radius: var(--r-3); color: var(--t2) } .pbaw p { margin: 0; flex: 1; min-width: 200px }
 .pbsv { margin: var(--sp-3) 0 0; color: var(--t3) } .pbsv .tx { min-height: 44px }
+/* moving in with a file: three columns of cards, one on a phone */
+.pbsv a.tx { display: inline-flex; align-items: center; min-height: 44px }
+.pff { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; min-width: 0 } .pff.one { grid-template-columns: minmax(0, 560px) minmax(0, 380px) } .pff > div { display: grid; gap: var(--sp-4); min-width: 0 }
+@media (max-width: 1100px) { .pff, .pff.one { grid-template-columns: minmax(0, 1fr) } }
+.pfk { display: grid; gap: 14px; min-width: 0 } .pfk h1, .pfk h2 { margin: 0; font: var(--fw-3) var(--fs-4)/1.25 var(--f-text) } .pfk p { margin: 0 } .pfk .k-who svg { flex: none; color: var(--t3) }
+.pfw { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0 } .pfw li { display: grid; grid-template-columns: minmax(0, 2fr) 14px minmax(0, 3fr); gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) 0; border-top: 1px solid var(--line); min-width: 0 }
+.pfw .k-mono { color: var(--t3); overflow-wrap: anywhere } .pfw b { font-weight: var(--fw-2) } .pfw small { color: var(--t3); font-size: inherit } .pfw svg { color: var(--t3); align-self: center }
+.pfl { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-2); background: var(--raised) } .pfl h3 { margin: 0; font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t3) } .pfl p { overflow-wrap: anywhere }
+.pfe { color: var(--danger-t) } .pfc { cursor: pointer } .pfc:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }
+.pbnb { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; border: 1px dashed var(--edge); color: var(--t3) }
