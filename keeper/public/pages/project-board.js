@@ -14,18 +14,25 @@ import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
 import { at, here, idOr, people, something, wants, who } from './projects.js'
 
-const YOU = 'you', OVER = ['done', 'ended']
+const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 export const boardTo = (cx, p, ...more) => cx.href('projects', { sub: [p.id, 'board', ...more] })
 const HOW_SOON = [{ value: 'high', label: 'Soon' }, { value: 'normal', label: 'As it comes' }, { value: 'low', label: 'Later' }]
 /** How soon it is wanted, in a word and a sign: nothing for as it comes. */
 export const soonMark = (s) => (s.priority === 'high' ? html`<span class="pbp hi">${icon('up', 13, 2.2)}Soon</span>` : s.priority === 'low' ? html`<span class="pbp">Later</span>` : '')
 const kindIn = (p, s) => p.columns.find((c) => c.id === s.column)?.kind ?? 'todo'
-const needs = (s) => ['asks', 'shown', 'stuck'].includes(s.state) || (s.state === 'ready' && !s.who && !s.station)
+/** Whether it waits for the person. One that is stuck goes to whoever is in charge, and to the person only where nobody is. */
+const needs = (p, s) => ['asks', 'shown'].includes(s.state) || (s.state === 'stuck' && !p.lead) || (s.state === 'ready' && !s.who && !s.station)
 /** What is true of a ticket now, at the right of its first line. */
 function nowOf(p, s) {
   if (s.state === 'done') return html`<span class="pbtm">${when(s.handedAt ?? s.since)}</span>`
-  if (needs(s)) return chip(s.state === 'asks' ? 'Asks you' : s.state === 'shown' ? 'Shows you' : s.state === 'stuck' ? 'Is stuck' : 'Your turn', 'need')
+  if (needs(p, s)) return chip(s.state === 'asks' ? 'Asks you' : s.state === 'shown' ? 'Shows you' : s.state === 'stuck' ? 'Is stuck' : 'Your turn', 'need')
+  if (s.state === 'stuck') return chip('Is stuck', '', 'warn')
+  if (s.aside) return chip('Put aside')
+  if (s.lab) return chip('Waits for the Lab')
   if (s.state === 'working' && p.state === 'running') return live(s.station === 'check' ? 'Checks it' : s.station === 'out' ? 'Sends it' : 'Works')
+  if (s.rounds > 0 && !s.station && s.state !== 'waits') return chip(s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`)
+  if (s.state === 'ready' && !s.station && s.said && s.result) return chip('Came back')
+  if (s.state === 'waits') { const l = here(p).filter((x) => s.after.includes(x.n) && x.state !== 'done'); if (l.length) return html`<span class="pbtm">After ${l[0].key}${l.length > 1 ? ` and ${l.length - 1} more` : ''}</span>` }
   return ''
 }
 /** How it stands, drawn: its parts when it counts them, else its newest picture. */
@@ -37,7 +44,7 @@ function drawn(s) {
 /** One ticket on the board: whose it is, what it is, how it stands, and its key. The whole card opens it. */
 export function ticketCard(cx, p, s, { drag = null } = {}) {
   const n = s.comments.length
-  return html`<li key=${s.id} class=${`pbc${needs(s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
+  return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
 <a href=${boardTo(cx, p, s.id)} draggable="false" aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
 <span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
@@ -72,7 +79,7 @@ function filtered(cx, p, l) {
 function boardView(cx, p) {
   const open = !OVER.includes(p.state), d = open && !isPhone() ? dragging(cx, p) : null, phone = isPhone(), all = here(p)
   const shown = phone ? p.columns.filter((c) => c.id === (cx.state.col ?? firstFull(p))) : p.columns, whoOf = [{ value: 'all', label: 'Everybody' }, ...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }]
-  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${open ? '' : ', the project is over'}` : 'No tickets yet'}</p><span class="gap"></span>${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn end" href=${boardTo(cx, p, 'columns')}>Columns</a><a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
+  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${!open ? ', the project is over' : p.state === 'paused' ? (p.why === 'money' ? ', on pause: what it may use is used up' : ', on pause: nothing begins until it goes on') : BEFORE.includes(p.state) ? ', not begun yet' : ''}` : 'No tickets yet'}</p><span class="gap"></span>${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn end" href=${boardTo(cx, p, 'columns')}>Columns</a><a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
   if (!all.length) return html`${head}<div class="none"><h2>Every piece of work stands here as a ticket</h2><p>Write the first one, give it to one of the team or to yourself, and move it as it goes on.</p>${open ? html`<a class="btn pri" href=${boardTo(cx, p, 'new')}>Write the first ticket</a>` : ''}</div>`
   return html`${head}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), more = c.kind === 'done' && !cx.state.allDone && l.length > DONE_SHOWN, list = more ? l.slice(0, DONE_SHOWN) : l
@@ -104,6 +111,17 @@ function comments(cx, p, s) {
 ${s.comments.length ? html`<ol>${s.comments.map((c) => html`<li key=${c.id}>${who(c.who, 28)}<div><p class="pbw"><b>${c.who ? nameIn(c.who) : 'You'}</b><span>${ago(c.at)}</span></p><div class=${c.who ? 'pbv k-vo' : 'pbv'}>${rich(c.text)}</div></div></li>`)}</ol>` : html`<p class="sm">Nothing is written on it yet. ${doer ? `${doer} reads what you write here, and takes it into the work.` : 'What you and the team write here stays with the ticket.'}</p>`}
 <form class="pbf" onsubmit=${send}><label class="vh" for="pbn">Write on this ticket</label><textarea id="pbn" class="fd" rows="2" maxlength="2000" placeholder=${doer ? `Write to ${doer} about it` : 'Write on this ticket'} value=${text} oninput=${(_e, t) => { st.note = t.value; cx.draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send(e) }}></textarea><button type="submit" class="btn pri" ?disabled=${!text.trim()}>Write it</button></form></section>`
 }
+/** Why a ticket does not move: put aside, sent back from a check, or stuck, in the words that were given, and the way on. */
+function why(cx, p, s, put) {
+  if (s.state === 'done' || OVER.includes(p.state)) return ''
+  const box = (head, words, more = '') => html`<div class="pby"><p><b>${head}</b>${words ? html` <span class="cpy">“${words}”</span>` : ''}</p>${more}</div>`
+  if (s.aside) return box(`${s.who ? nameIn(s.who) : 'Somebody'} put it aside for now.`, s.aside, html`<button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” goes on.`)}>Go on with it</button>`)
+  if (s.lab) return box('It waits for a result from the Lab, and goes on by itself then.', '')
+  if (s.state === 'stuck' && p.lead) return box(`It is stuck. ${nameIn(p.lead)} is in charge, and sees to it.`, s.said)
+  if (s.rounds > 0 && !s.station && s.said) return box(s.rounds === 1 ? 'A check sent it back.' : `A check sent it back ${s.rounds} times.`, s.said)
+  if (s.state === 'ready' && !s.station && s.said && s.result) return box('It came back, to be done differently.', s.said)
+  return ''
+}
 function ticketView(cx, p, s, w) {
   const open = !OVER.includes(p.state) && s.state !== 'done', col = p.columns.find((c) => c.id === s.column), mine = w.filter((x) => x.step?.id === s.id && x.kind !== 'plan')
   const f = cx.state.edit, put = (body, words) => putStep(cx, p, s, body, words)
@@ -114,7 +132,7 @@ function ticketView(cx, p, s, w) {
   const there = something(s) ? html`<section class="pbr"><h2>${s.state === 'done' ? 'What came of it' : 'What is there so far'}</h2>${s.result ? html`<div class="pbd">${rich(s.result)}</div>` : g?.text ? html`<div class="pbd">${rich(g.text)}</div>` : ''}${files(s.files.length ? s.files : g?.files ?? [])}</section>` : ''
   const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
   return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a>${mine.map((x) => wants(cx, p, x))}
-<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${there}${comments(cx, p, s)}</div></article>
+<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${comments(cx, p, s)}</div></article>
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
 ${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}

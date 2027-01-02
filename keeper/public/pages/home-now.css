@@ -1,8 +1,8 @@
 /* An agent's Now: its night with it in, its pages, and three columns of cards */
-.nxh { flex: none; min-height: 200px; display: flex; align-items: flex-end } .nxf { position: relative; display: flex; align-items: flex-end; gap: var(--sp-5); width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--sp-5) var(--side) var(--sp-5) } .nxf > .cr { flex: none }
-.nxn { flex: 1; min-width: 0; padding-bottom: 6px } .nxn h1 { color: var(--t1); font: var(--fw-4) 40px/1.1 var(--f-title); letter-spacing: -.02em; overflow-wrap: anywhere } .nxn p { margin-top: var(--sp-1); color: var(--sky-t); font-size: var(--fs-2); line-height: 1.6 } .nxn p a { color: var(--t1); text-decoration: underline; text-underline-offset: 3px } .nxn p a .ppz { color: var(--sky-t) }
+.nxh { flex: none; min-height: 200px; display: flex; align-items: flex-end } .nxf { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-5); width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--sp-5) var(--side) var(--sp-5) } .nxf > .cr { flex: none }
+.nxn { flex: 1 1 260px; min-width: 0; padding-bottom: 6px } .nxn h1 { color: var(--t1); font: var(--fw-4) 40px/1.1 var(--f-title); letter-spacing: -.02em; overflow-wrap: anywhere } .nxn p { margin-top: var(--sp-1); color: var(--sky-t); font-size: var(--fs-2); line-height: 1.6 } .nxn p a { color: var(--t1); text-decoration: underline; text-underline-offset: 3px } .nxn p a .ppz { color: var(--sky-t) }
 .nxs { display: inline-flex; align-items: center; gap: var(--sp-2) } .nxs > i { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--sky-t) } .nxs.awake > i { border: 0; background: var(--acc) }
-.nxb > .btn:not(.pri) { background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--t1) } .nxb { display: flex; flex: none; align-items: center; gap: var(--sp-2) }
+.nxb > .btn:not(.pri) { background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--t1) } .nxb { display: flex; flex: none; align-items: center; gap: var(--sp-2); margin-left: auto }
 .nxt { width: 100%; max-width: 1440px; margin: 0 auto; padding: 0 var(--side) } .nxt .k-tabs { margin-top: var(--sp-2) }
 .nxc { width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--sp-5) var(--side) 110px } .nxc:has(+ .hct) { padding-bottom: var(--sp-5) } .nxc + .hct { width: 100%; max-width: 1440px; margin: 0 auto }
 .nx3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start } .nx3 > div { display: grid; gap: 20px; min-width: 0 } .nx3 > div:empty { display: none }
@@ -20,5 +20,5 @@
 .nxl + .tr { margin-top: var(--sp-2) }
 .nx .k-acts > .nxp:first-child { background: var(--tone); color: var(--t1) }
 @media (max-width: 1240px) { :root:not(.m) .nx3 { grid-template-columns: repeat(2, minmax(0, 1fr)) } :root:not(.m) .nx3 > div:nth-child(3) { grid-column: 1 / -1; display: block; columns: 2; column-gap: 20px } :root:not(.m) .nx3 > div:nth-child(3) > .nx { break-inside: avoid; margin-bottom: 20px } :root:not(.m) .nxb > .qt { display: none } }
-.m .nxh { min-height: 0 } .m .nxf { flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-5) var(--side) var(--sp-4) } .m .nxn h1 { font-size: var(--fs-6) } .m .nxn p { font-size: var(--fs-1) } .m .nxb { width: 100% } .m .nxb > .btn { flex: 1; min-width: 0; white-space: normal }
+.m .nxh { min-height: 0 } .m .nxf { flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-5) var(--side) var(--sp-4) } .m .nxn { flex-basis: 180px } .m .nxn h1 { font-size: var(--fs-6) } .m .nxn p { font-size: var(--fs-1) } .m .nxb { width: 100% } .m .nxb > .btn { flex: 1; min-width: 0; white-space: normal }
 .m .nxc { padding: var(--sp-4) var(--side) var(--sp-5) } .m .nx3 { grid-template-columns: minmax(0, 1fr) }

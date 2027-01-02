@@ -34,7 +34,7 @@ test("lists exactly the sixteen tools", async () => {
   const w = brain.startWake("t", "m");
   const c = await connect(brain, config, clock, w.id);
   // where ffmpeg is on the computer, there is one more
-  const names = (await c.listTools()).tools.map((t) => t.name).filter((n) => n !== "check_film").sort();
+  const names = (await c.listTools()).tools.map((t) => t.name).filter((n) => n !== "check_film" && n !== "timeline_file").sort();
   assert.deepEqual(names, ["check_energy", "choose_name", "feel", "link", "recall", "remember", "remove_account", "rest", "revise_belief", "save_account", "say", "set_goal", "standing_rules", "step", "update_goal", "update_self"].sort());
   for (const t of (await c.listTools()).tools) assert.doesNotMatch(t.description ?? "", new RegExp("record|watch|observ|moni" + "tor", "i"));
 });

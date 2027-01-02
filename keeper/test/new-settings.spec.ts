@@ -326,6 +326,14 @@ test('in a browser nothing of the desktop app is shown', async ({ page }) => {
   for (const name of ['On this computer', 'Tell me when', 'New versions']) await expect(page.getByRole('heading', { name })).toHaveCount(0)
 })
 
+test('a command in what is wrong with the computer stands apart and can be copied', async ({ page }) => {
+  await enter(page, '#/computers')
+  const note = page.locator('.cpw2').first()
+  await expect(note).toContainText('To record it, run this on the computer:')
+  await expect(note.locator('code')).toHaveText('sudo systemctl enable --now keeper-sensors')
+  await expect(note.getByRole('button', { name: 'Copy the command' })).toBeVisible()
+})
+
 test('in the desktop app a computer is connected by the app; by hand it goes too', async ({ page }) => {
   await page.addInitScript(desktopApp)
   await page.route('**/api/hosts', (r) => r.fulfill({ json: { hosts: [] } }))

@@ -2,7 +2,7 @@
 // the server, so its address can be opened again: #/mix/<id>/<a>/<b>. A new one: #/mix, #/mix/2 or #/mix/new/2/3.
 import { del, get, of, post, put } from '../lib/api.js'
 import { creature, GONE } from '../lib/creature.js'
-import { house, living } from '../lib/house.js'
+import { byId, house, living, nameOf } from '../lib/house.js'
 import { askable, spend } from '../lib/jar.js'
 import { band, empty } from '../lib/parts.js'
 import { clock, date } from '../lib/time.js'
@@ -35,8 +35,10 @@ async function open(cx) {
     }
   }
   const named = (sub[0] === 'new' ? sub.slice(1) : sub).slice(0, 2).map((x) => (x.includes('@') ? x : sideFor(x)))
-  if (named.length) return begin(cx, named)
-  const l = living().filter((c) => !c.host && !c.birth), first = l.find((c) => String(c.id) === String(house.chosen)) ?? l[0], second = l.find((c) => c !== first)
+  const unborn = named.map((x) => byId(x.split('@')[0])).find((c) => c?.alive && c.state === 'waking')
+  if (unborn) say(`${nameOf(unborn)} has not been awake yet. It can be mixed after it wakes for the first time.`)
+  else if (named.length) return begin(cx, named)
+  const l = living().filter((c) => !c.host && !c.birth && c.state !== 'waking'), first = l.find((c) => String(c.id) === String(house.chosen)) ?? l[0], second = l.find((c) => c !== first)
   return first ? begin(cx, [first, second].filter(Boolean).map((c) => String(c.id))) : null
 }
 /** What can be asked now. A gene that neither of them has is no question; two sentences that clash come after their gene. */
@@ -245,7 +247,7 @@ export default {
     const Q = questions(m), s = cx.state, title = m.b ? 'Mix two into one' : `Someone new, from ${m.a.name}`, verb = m.into.includes(s.into) ? `Join into ${m[s.into].name}` : m.b ? 'Join them' : 'Start it'
     // answering one question can take another one away
     s.at = Math.min(s.at, Q.length)
-    const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a><a class="btn" href=${cx.href('lab')}>Close</a>`
+    const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a>`
     return html`${isPhone() ? band({ title, line, right: more }) : ''}<div class="mx-pg">${isPhone() ? '' : html`<header><div><h1>${title}</h1><p class="lead">${line}</p></div>${more}</header>`}
 ${stage(cx, Q)}<div class="mx-cl"><section>${s.at < Q.length ? question(cx, Q) : result(cx, Q)}</section>${outcome(cx)}</div></div>`
   },

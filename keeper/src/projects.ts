@@ -297,6 +297,8 @@ export class Projects {
     return this.all<{ id: number; name: string; usd: number }>('SELECT p.id, p.name, sum(w.usd) AS usd FROM works w JOIN projects p ON p.id = w.project WHERE w.from_at >= ? GROUP BY p.id HAVING sum(w.usd) > 0 ORDER BY usd DESC, p.id DESC LIMIT 50', from)
       .map((x) => ({ ...x, usd: Math.round(x.usd * 10_000) / 10_000 }))
   }
+  /** What a ticket is for its board: also whether somebody began with it before. */
+  private standing(s: Step): { state: string; station: string | null; begun: boolean } { return { state: s.state, station: s.station, begun: s.state === 'ready' && (s.rounds > 0 || this.one('SELECT 1 AS n FROM works WHERE step = ? LIMIT 1', s.id) !== undefined) } }
   private worked(s: Step): number { return (this.one('SELECT coalesce(sum(coalesce(to_at, ?) - from_at), 0) AS n FROM works WHERE step = ?', this.now(), s.id) as { n: number }).n }
   private question(s: Step): Asked | undefined { return this.one<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NULL ORDER BY id DESC LIMIT 1', s.id) }
   private answers(s: Step): Asked[] { return this.all<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NOT NULL ORDER BY id', s.id) }
@@ -368,7 +370,7 @@ export class Projects {
   private move(p: Project, s: Step, column: unknown): void {
     const cols = this.columns(p), to = cols.find((c) => c.id === column)
     if (!to) throw new No('that column is not on the board', 404)
-    const kind = kindOf(s), name = (l: Life) => (l.creature === PERSON ? 'you' : this.nameIn(p, l) ?? 'somebody')
+    const kind = kindOf(this.standing(s)), name = (l: Life) => (l.creature === PERSON ? 'you' : this.nameIn(p, l) ?? 'somebody')
     if (to.kind === kind) { this.run('UPDATE steps SET col = ? WHERE id = ?', to.id, s.id); return }
     if (kind === 'todo' && to.kind === 'doing') {
       this.run('UPDATE steps SET col = ?, aside = NULL WHERE id = ?', to.id, s.id)
@@ -401,7 +403,7 @@ export class Projects {
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       endless: this.endlessOf(p), alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: p.endless ? this.counts(p).tried : here.filter((s) => s.state === 'done').length, of: here.length,
-      steps: steps.map((s) => ({ key: `${code}-${s.n}`, priority: s.priority, column: columnOf(cols, s, s.col).id, comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
+      steps: steps.map((s) => ({ key: `${code}-${s.n}`, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
         minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
     }
   }
@@ -1601,7 +1603,7 @@ export class Projects {
           const cols = this.columns(p), to = cols.find((c) => c.name.toLowerCase() === String(v.column).trim().toLowerCase())
           if (!to) throw new No(`the columns of this board are: ${cols.map((c) => c.name).join(', ')}`, 404)
           // a team moves a ticket on by working on it: here it only says in which of several columns of the same kind it stands
-          if (to.kind !== kindOf(s)) throw new No('a ticket moves on by the work: take it, hand it in, pass it. Here you only choose among columns for what it is now', 409)
+          if (to.kind !== kindOf(this.standing(s))) throw new No('a ticket moves on by the work: take it, hand it in, pass it. Here you only choose among columns for what it is now', 409)
           this.run('UPDATE steps SET col = ? WHERE id = ?', to.id, s.id)
         }
         return say('Kept.')

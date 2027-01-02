@@ -1129,7 +1129,8 @@ function makeSite(o: SiteOptions) {
       if (cached && l.diedAt !== null && cached.archivePath === l.archivePath) return [{ ...cached, ...(l.temp ? { temp: l.temp } : { temp: undefined }) }]
       if (l.lost) return [withoutBrain(l)]
       const b = brainOf(l)
-      if (!b || !existsSync(b)) return []
+      // one that has not woken yet has no mind, but it lives and its days are known
+      if (!b || !existsSync(b)) return l.diedAt === null ? [withoutBrain(l)] : []
       try {
         const v = summary(b, l, now())
         if (l.diedAt !== null && v.lifespanMentions !== null) lifeCache.set(l.lifeId, v)
