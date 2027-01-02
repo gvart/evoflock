@@ -38,6 +38,8 @@ export function workIn(house: Demo) {
     cost(job: number, usd: number, counted: boolean, week = 0) { const db = new DatabaseSync(board('jobs.db')); try { db.prepare('UPDATE works SET usd = ?, counted = ?, week = ?, settled = 1 WHERE run = (SELECT max(id) FROM runs WHERE job = ?)').run(usd, counted ? 1 : 0, week, job) } finally { db.close() } },
     /** As after one of its team ended: who it lost, by the names they had. */
     lost(id: number, lead: string | null, checker: string | null) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET lost = ? WHERE id = ?').run(JSON.stringify({ lead, checker, at: Date.now() }), id) } finally { db.close() } },
+    /** Its person last looked so long ago. */
+    lookedAgo(id: number, ms: number) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET looked_at = ? WHERE id = ?').run(Date.now() - ms, id) } finally { db.close() } },
     /** The week of a project without an end is over: its report is due. */
     weekOver(id: number) { const db = new DatabaseSync(board('projects.db')); try { db.prepare('UPDATE projects SET report_at = ?, week_from = ? WHERE id = ?').run(Date.now() - 1000, Date.now() - 7 * 86_400_000, id) } finally { db.close() } projects.turns() },
     file(by: number | null, name: string, text = 'x') { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), text); return chat.keep(id, by === null ? null : me(by), name, text.length).id },

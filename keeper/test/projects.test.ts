@@ -1404,3 +1404,23 @@ test('a pause and going on are told to the whole team: whoever is at no step hea
   all.go(p.id)
   assert.deepEqual([news(2), news(3)], [[['step', 1, true]], [['on', null, false]]])
 })
+
+test('since its person last looked: after some hours away one telling of what was done, what nobody checked, what is stuck and who is gone', () => {
+  const { all, act, who, now } = world()
+  const p = all.start(all.create({ ...SHOP, roles: { 2: 'builder', 3: 'checker' }, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Page', who: 3, after: [] }, { title: 'Pay', who: 2, after: [] }, { title: 'Open', who: 1, after: [0, 1, 2] }] }).id)
+  const id = (n: number) => step(all, p.id, n).id
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Cart.' })
+  assert.equal(all.get(p.id).since, null, 'while its person is there, nothing is told in one place')
+  now.t += 9 * 60 * MIN
+  act(3, 'take', { step: 1 }); act(3, 'pass', { step: 1, text: 'Tried.' })
+  act(3, 'take', { step: 2 }); act(3, 'hand_in', { step: 2, text: 'Page.' })
+  act(2, 'take', { step: 3 }); act(2, 'stuck', { step: 3, text: 'No key.' })
+  let v = all.get(p.id).since!
+  assert.deepEqual([v.done, v.unchecked, v.stuck, v.sentBack, v.doneThen], [[id(1), id(2)], [id(2)], [id(3)], [], 0])
+  who.get(3)!.dead = true; all.settle()
+  assert.equal(all.get(p.id).lost?.checker, 'Pip')
+  v = all.sawAll(p.id).since!
+  assert.deepEqual([v, all.get(p.id).lost], [null, null], 'seen: told no more, also who is gone')
+  now.t += 9 * 60 * MIN
+  assert.equal(all.get(p.id).since, null, 'hours later with nothing new: no card')
+})
