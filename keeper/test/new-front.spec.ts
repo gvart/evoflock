@@ -78,6 +78,11 @@ test('Home counts what waits as the menu does, says what is asked, and keeps lon
   await expect(moss).toContainText('Pencil or colour?')
   const n = Number(/(\d+) things? waits? for you/.exec(await page.locator('#page').innerText())![1])
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText(`Everything, ${n} waiting`)
+  // a project's tile answers first how much of it waits, then what it is at, and counts tickets
+  const birds = list.getByRole('link', { name: `Project ${name}` })
+  await expect(birds).toContainText('1 waits for you')
+  await expect(birds).toContainText('Draw')
+  await expect(birds.getByRole('img', { name: '0 of 2 tickets done' })).toBeVisible()
   // one that an agent does alone has its tile too
   await expect(list.getByRole('link', { name: 'Project Website for the garden club' })).toBeVisible()
   const wide = await list.locator('.k-who').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
