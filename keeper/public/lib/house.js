@@ -145,7 +145,8 @@ const showNeeds = () => { house.needs = told && left.size ? without(told) : told
 /** Takes a list of the server; `asked`: when it was asked for (clock()). One from before the last is not taken. */
 export function takeNeeds(needs, asked) {
   if (!needs || asked < toldAt) return
-  told = needs; toldAt = asked
+  // what is said only where somebody looks at the computer itself stands apart, so that no other page shows or counts it
+  told = needs.machine?.some((m) => m.quiet) ? { ...needs, machine: needs.machine.filter((m) => !m.quiet), asked: needs.machine.filter((m) => m.quiet) } : needs; toldAt = asked
   // whoever asked after it was done was told the truth about it: if it is in there, it needs you again
   for (const [key, done] of left) if (done && done <= asked) left.delete(key)
   showNeeds()

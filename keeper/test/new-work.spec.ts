@@ -121,7 +121,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   await expect(project('Docs in German')).toContainText('The plan needs your yes')
   await expect(project('Docs in German').getByRole('link', { name: 'See the plan: Docs in German' })).toBeVisible()
   await expect(line('flaky tests')).toContainText('80% done')
-  await expect(project('Checkout rewrite').locator('.k-segs')).toHaveAttribute('aria-label', '0 of 2 steps done')
+  await expect(project('Checkout rewrite').locator('.k-segs')).toHaveAttribute('aria-label', '0 of 2 tickets done')
   await expect(project('Checkout rewrite')).toContainText('Read how it works')
   expect(await page.locator('.wyc, .wjl, .pjc h3 a').evaluateAll((l) => l.map((e) => e.getAttribute('href')))).toEqual(expect.arrayContaining([`#/jobs/${asks}`, `#/jobs/${ready}`, `#/projects/${plan}`, `#/projects/${run}`]))
   // the folds: one is open at a time

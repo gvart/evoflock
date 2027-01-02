@@ -221,7 +221,7 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
 }
 export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
-export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'unmentioned'; at: number | null; text: string }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'unmentioned'; at: number | null; text: string; /** said only where somebody looks at the computer itself: nothing they had is missing */ quiet?: true }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
 const ALERT_LEVEL: Record<Alert['kind'], 'danger' | 'warn'> = {
   chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn', nightly: 'warn',
@@ -751,7 +751,8 @@ function makeSite(o: SiteOptions) {
 
   function sensorsAlert(): Alert | null {
     if (!o.sensorsDb || o.bareHost === false) return null
-    if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: NO_SENSORS }
+    // never set up: it is no trouble, and most people run no commands. So it is said on the page of the computers only
+    if (!existsSync(o.sensorsDb)) return { kind: 'sensors', at: null, text: NO_SENSORS, quiet: true }
     let last: number | null = null
     let db: DatabaseSync | undefined
     try {

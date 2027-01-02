@@ -9,7 +9,7 @@ import { sort } from '../lib/media.js'
 import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { handedTicket } from '../lib/ticket-cards.js'
-import { ago, when } from '../lib/time.js'
+import { ago, date, weekday, when } from '../lib/time.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
@@ -21,6 +21,28 @@ const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 export const boardTo = (cx, p, ...more) => cx.href('projects', { sub: [p.id, 'board', ...more] })
 const HOW_SOON = [{ value: 'high', label: 'Soon' }, { value: 'normal', label: 'As it comes' }, { value: 'low', label: 'Later' }]
 /** How soon it is wanted, in a word and a sign: nothing for as it comes. */
+/** A day as people say it: "Friday, 6 Mar". */
+const dayOf = (on) => { const ms = Date.parse(`${on}T12:00:00`); return `${weekday(ms)}, ${date(ms)}` }
+/** How close the day is that a ticket has to be done by: [words, tone]; null where it has none or is done. The tone is told in words too. */
+export const dueSays = (s) => {
+  if (!s.due || ['done', 'dropped'].includes(s.state)) return null
+  const n = s.due.left
+  return n < 0 ? [`${-n} ${n === -1 ? 'day' : 'days'} late`, 'bad'] : n === 0 ? ['Today', 'need'] : n <= 3 ? [`${n} ${n === 1 ? 'day' : 'days'} left`, 'need'] : [`By ${date(Date.parse(`${s.due.on}T12:00:00`))}`, '']
+}
+// a ticket that comes back: how often, in words, and the choices a person has
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const nth = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
+export const againSays = (a) => (a.every === 'week' ? `Every ${DAYS[a.on]}` : a.every === 'month' ? `Every month, on the ${nth(a.on)}` : a.on === 1 ? 'The day after it was done' : `${a.on} days after it was done`)
+const againOptions = (a) => {
+  const o = [{ value: '', label: 'No, it is done once' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: `week:${d}`, label: `Every ${DAYS[d]}` })), { value: 'month:1', label: 'Every month, on the 1st' }, { value: 'month:15', label: 'Every month, on the 15th' }]
+  if (a && !o.some((x) => x.value === `${a.every}:${a.on}`)) o.push({ value: `${a.every}:${a.on}`, label: againSays(a) })
+  return o
+}
+/** The person's own money, with the project's sign: $1,200 or CHF 80.50. */
+export const coins = (p, n) => { const c = p.money?.coin ?? '$', t = Number(n).toLocaleString('en', { maximumFractionDigits: 2 }); return c.length > 1 ? `${c} ${t}` : `${c}${t}` }
+const costMark = (p, s) => (s.cost && !s.cost.paid ? html`<span class="pbp el">${coins(p, s.cost.amount)} to pay</span>` : '')
+const againMark = (s) => (!s.again ? '' : s.again.late ? html`<span class="pbp du need">Due again</span>` : s.state === 'done' && s.again.next ? html`<span class="pbp el">Comes back ${dayOf(s.again.next)}</span>` : html`<span class="pbp el">Round ${s.again.round}</span>`)
+const dueMark = (s) => { const d = dueSays(s); return d ? html`<span class=${`pbp du ${d[1]}`}>${d[0]}</span>` : '' }
 export const soonMark = (s) => (s.priority === 'high' ? html`<span class="pbp hi">${icon('up', 13, 2.2)}Soon</span>` : s.priority === 'low' ? html`<span class="pbp">Later</span>` : '')
 const kindIn = (p, s) => p.columns.find((c) => c.id === s.column)?.kind ?? 'todo'
 /** Whether it waits for the person. One that is stuck goes to whoever is in charge, and to the person only where nobody is. */
@@ -37,7 +59,7 @@ function restsAs(p, s) {
   if (s.unchecked && s.state === 'done') return 'Nobody else checked it'
   if (s.state === 'done' || needs(p, s)) return ''
   if (s.state === 'stuck') return `Stuck, ${p.lead ? nameIn(p.lead) : 'whoever is in charge'} sees to it`
-  if (s.aside) return 'Put aside'
+  if (s.aside) return s.outside ? 'Waits outside' : 'Put aside'
   if (s.lab) return 'Waits for the Lab'
   if (s.rounds > 0 && !s.station && s.state !== 'waits') return s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`
   if (s.state === 'ready' && !s.station && s.said && s.result) return 'Came back'
@@ -57,7 +79,7 @@ export function ticketCard(cx, p, s, { drag = null } = {}) {
   const n = s.comments.length, rests = restsAs(p, s)
   return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
 <a href=${boardTo(cx, p, s.id)} draggable="false" onkeydown=${drag ? (e, el) => drag.key(e, s, el) : null} aria-keyshortcuts=${drag ? 'Shift+ArrowLeft Shift+ArrowRight' : null} aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
-<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
+<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${dueMark(s)}${againMark(s)}${costMark(p, s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
 
 // ---- moving
@@ -168,7 +190,7 @@ ${s.comments.length ? html`<ol>${s.comments.map((c) => html`<li key=${c.id}>${wh
 function why(cx, p, s, put) {
   const box = (head, words, more = '') => html`<div class="pby"><p><b>${head}</b>${words ? html` <span class="cpy">“${words}”</span>` : ''}</p>${more}</div>`
   // said also when it is done: a ticket must not look checked when only its builder could have
-  if (s.unchecked) return box(`Nobody else checked it. ${s.builtBy ? nameIn(s.builtBy) : 'Its builder'} built it, and nobody else in the team checks.`, '')
+  if (s.unchecked) return box(`Nobody else checked it. ${s.builtBy ? nameIn(s.builtBy) : 'Whoever did it'} did it, and nobody else in the team checks.`, '')
   if (s.state === 'done' || OVER.includes(p.state)) return ''
   if (s.aside) return box(`${s.who ? nameIn(s.who) : 'Somebody'} put it aside for now.`, s.aside, html`<button type="button" class="btn xs" onclick=${() => put({ on: true }, `“${short(s.title, 40)}” goes on.`)}>Go on with it</button>`)
   if (s.lab) return box('It waits for a result from the Lab, and goes on by itself then.', '')
@@ -181,18 +203,33 @@ function ticketView(cx, p, s, w) {
   const open = !OVER.includes(p.state) && s.state !== 'done', col = p.columns.find((c) => c.id === s.column), mine = w.filter((x) => x.step?.id === s.id && x.kind !== 'plan')
   const f = cx.state.edit, put = (body, words) => putStep(cx, p, s, body, words)
   const save = async (e) => { e.preventDefault(); if (f.title.trim() && await put({ title: f.title.trim(), about: f.about.trim() })) cx.set({ edit: null }) }
+  // the day it has to be done by: shown where it has one, and one quiet line offers it where it has none
+  const day = cx.state.day, ds = dueSays(s)
+  const saveDay = async (e) => { e.preventDefault(); if (day.on && await put({ due: day.on, dueWhy: day.why.trim() || null })) cx.set({ day: null }) }
+  const dayForm = () => html`<form class="pbdy" onsubmit=${saveDay}><label for="pbdo">The day</label><input id="pbdo" type="date" value=${day.on} oninput=${(e) => { day.on = e.target.value }} required><label for="pbdw">Why it cannot move</label><input id="pbdw" maxlength="120" value=${day.why} placeholder="The hall is free only until then" oninput=${(e) => { day.why = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button>${s.due ? html`<button type="button" class="btn xs" onclick=${async () => { if (await put({ due: null })) cx.set({ day: null }) }}>No day</button>` : ''}<button type="button" class="btn xs qt" onclick=${() => cx.set({ day: null })}>Never mind</button></div></form>`
+  const setDay = () => cx.set({ day: { on: s.due?.on ?? '', why: s.due?.why ?? '' } })
   const can = open && ['waits', 'ready', 'working'].includes(s.state), g = s.progress
   const what = f ? html`<form class="pbu" onsubmit=${save}><label for="pbti">What is to do</label><input id="pbti" class="fd" maxlength="120" value=${f.title} oninput=${(_e, t) => { f.title = t.value; cx.draw() }}><label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="6" maxlength="2000" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Keep it</button><button type="button" class="btn qt" onclick=${() => cx.set({ edit: null })}>Never mind</button></div></form>`
     : html`<h1>${s.title}</h1>${s.about ? html`<div class="pbd">${rich(s.about)}</div>` : html`<p class="sm">Nothing is written about it yet.</p>`}${can ? html`<div><button type="button" class="tx" onclick=${() => cx.set({ edit: { title: s.title, about: s.about } })}>${s.about ? 'Change the words' : 'Say what matters in it'}</button></div>` : ''}`
+  // what it costs its person: shown where it costs something, one quiet line offers it where it does not; it can be said of a done one too
+  const cost = cx.state.cost, live_ = !OVER.includes(p.state) && !p.endless
+  const saveCost = async (e) => { e.preventDefault(); const n = Number(String(cost.n).replace(',', '.')); if (n > 0 && await put({ cost: n })) cx.set({ cost: null }) }
+  const costForm = () => html`<form class="pbdy" onsubmit=${saveCost}><label for="pbco">What it costs you</label><input id="pbco" inputmode="decimal" maxlength="12" value=${cost.n} placeholder="1200" oninput=${(e) => { cost.n = e.target.value }} required><div class="tg"><button class="btn xs pri">Keep it</button>${s.cost ? html`<button type="button" class="btn xs" onclick=${async () => { if (await put({ cost: null })) cx.set({ cost: null }) }}>It costs nothing</button>` : ''}<button type="button" class="btn xs qt" onclick=${() => cx.set({ cost: null })}>Never mind</button></div></form>`
+  const a = s.again, setAgain = (v) => { const [every, on] = v.split(':'); return put({ again: v ? { every, on: Number(on) } : null }) }
+  const rounds = a?.past.length ? html`<section class="pbr"><h2>Rounds before this one</h2><ol class="pbro">${a.past.map((r) => html`<li><b>Round ${r.round}</b><span class="sm">${when(r.at)}${r.by ? `, ${r.by}` : ''}</span>${r.result ? html`<div class="pbd">${rich(r.result)}</div>` : ''}</li>`)}</ol></section>` : ''
   const there = something(s) ? html`<section class="pbr"><h2>${s.state === 'done' ? 'What came of it' : 'What is there so far'}</h2>${s.result ? html`<div class="pbd">${rich(s.result)}</div>` : g?.text ? html`<div class="pbd">${rich(g.text)}</div>` : ''}${files(s.files.length ? s.files : g?.files ?? [])}</section>` : ''
   const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
   return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a>${mine.map((x) => wants(cx, p, x))}
-<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${comments(cx, p, s)}</div></article>
+<div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${rounds}${comments(cx, p, s)}</div></article>
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
 ${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}
-${fact('Now', s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a href=${boardTo(cx, p, x.id)}>${x.key}</a> `)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
-${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
+${day ? fact('Has to be by', dayForm()) : s.due ? fact('Has to be by', html`<b>${dayOf(s.due.on)}</b>${ds ? html` ${chip(ds[0], ds[1])}` : ''}${s.due.why ? html`<span class="pbdw">It cannot move: ${s.due.why}</span>` : ''}${can ? html`<button type="button" class="tx" onclick=${setDay}>Change the day</button>` : ''}`) : ''}
+${!OVER.includes(p.state) && !p.endless && (a || cx.state.again) ? fact('Comes back', html`${pick({ value: a ? `${a.every}:${a.on}` : '', label: 'Comes back', options: againOptions(a), onchange: setAgain })}${a ? html`<span class="pbdw">${a.late ? html`Round ${a.round} is still open, and its next day is here. ${chip('Due again', 'need')} Done now counts once.` : s.state === 'done' ? `Round ${a.round} is done. Round ${a.round + 1} begins ${a.next ? dayOf(a.next) : 'then'}.` : `This is round ${a.round}.${a.next ? ` The next begins ${dayOf(a.next)}.` : ''}`}</span>` : ''}`) : a ? fact('Comes back', againSays(a)) : ''}
+${cost ? fact('Costs you', costForm()) : s.cost ? fact('Costs you', html`<b>${coins(p, s.cost.amount)}</b> ${chip(s.cost.paid ? 'Paid' : 'Promised', s.cost.paid ? 'ok' : '')}<span class="pbdw">Your own money. Evoflock only keeps count.</span>${live_ ? html`<span class="tg"><button type="button" class="btn xs" onclick=${() => put({ paid: !s.cost.paid })}>${s.cost.paid ? 'Not paid yet' : 'It is paid'}</button><button type="button" class="tx" onclick=${() => cx.set({ cost: { n: String(s.cost.amount) } })}>Change it</button></span>` : ''}`) : ''}
+${s.outside ? html`${fact('Waits for', html`<b>${s.outside.who}</b>`)}${fact('Asked', when(s.outside.asked))}${s.outside.look ? fact('Looks again', html`${when(s.outside.look)}<span class="pbdw">${s.who ? nameIn(s.who) : 'You'} ${s.who ? 'is woken then' : 'look then'}</span>`) : ''}` : ''}
+${fact('Now', s.outside ? 'Waits for somebody outside' : s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a class="pbaf" href=${boardTo(cx, p, x.id)}>${x.key}<span>${x.title}</span></a>`)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
+${can && !s.due && !day ? html`<button type="button" class="tx pbda" onclick=${setDay}>Give it a day it has to be by</button>` : ''}${live_ && !s.cost && !cost ? html`<button type="button" class="tx pbda" onclick=${() => cx.set({ cost: { n: '' } })}>Say what it costs you</button>` : ''}${can && !a && !cx.state.again && !p.endless ? html`<button type="button" class="tx pbda" onclick=${() => cx.set({ again: true })}>Let it come back</button>` : ''}${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
 }
 
 // ---- a new ticket
