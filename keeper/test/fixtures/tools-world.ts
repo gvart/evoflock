@@ -19,7 +19,7 @@ export const plain = (r: unknown) => assert.doesNotMatch(typeof r === 'string' ?
 export const WORD = 'e'.repeat(64)
 
 /** A connection of this kind, given to creature 2, over a real relay. */
-export async function world(t: TestContext, kind: string, values: Record<string, unknown>, may = 'alone', more: object = {}, relayMore: { patient?: number } = {}) {
+export async function world(t: TestContext, kind: string, values: Record<string, unknown>, may = 'alone', more: object = {}, relayMore: { patient?: number; clock?: { now(): number; mono(): number } } = {}) {
   for (const k of ['log', 'error'] as const) t.mock.method(console, k, (...a: unknown[]) => plain(a.map(String).join(' ')))
   const s = createServer()
   await once(s.listen(0, '127.0.0.1'), 'listening')

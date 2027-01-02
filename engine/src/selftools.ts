@@ -14,7 +14,7 @@ import type { Config } from "./config.ts";
 import { loadConfig } from "./config.ts";
 import { openBrainDb } from "./db.ts";
 import { FIVE_HOURS, energyLevel, opensAt, restInterval } from "./energy.ts";
-import { goesOnIn, markWork } from "./day.ts";
+import { ASKED_YES_KEY, goesOnIn, markWork } from "./day.ts";
 import { KEPT, SELF_KINDS } from "./lock.ts";
 import { activeWindow, kindAt, restCap } from "./schedule.ts";
 import { energyBand, localZone, span } from "./context.ts";
@@ -318,7 +318,7 @@ export function selfTools(brain: Brain, config: Config, clock: Clock, wakeId: nu
     });
 
   const connections = brain.state(CONNECTIONS_KEY) ? connectionsFrom(config.dataDir) : null;
-  if (connections) connectionTools(server, connections, config.homeDir);
+  if (connections) connectionTools(server, connections, config.homeDir, () => brain.setState(ASKED_YES_KEY, String(wakeId)));
   if (rights) rightsTools(server, rights, (files) => sendThem(files));
   if (rights && process.env.RIGHTS_PACKAGES === "1") { packagesTool(server, config.homeDir, rights.packages, WAITS); pageFilmTool(server, config.homeDir, rights.packages, WAITS); }
   // its person can allow it something in the middle of a wake, and its tools are only read when one begins: so they are all

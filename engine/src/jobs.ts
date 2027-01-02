@@ -10,6 +10,7 @@ const TOLD_MS = 3_000;
 const ACT_MS = 30_000;
 const MAX_SHOWN = 10; // jobs told whole in a wake; of the others only the first words
 const MAX_TEXT = 2_000;
+const MAX_ASKED = 4_000; // what a job is about: a text to speak or to put into a film stands there
 const MAX_EARLIER = 500;
 const MAX_TOLD = 5_000; // of all jobs together, or they push the rest out of a wake
 
@@ -84,7 +85,7 @@ const SAID: Record<string, (t: Turn) => string> = {
 };
 
 function jobText(j: Job): string {
-  const out = [`- Job ${j.job}: ${quoted(j.text)}${filesText(j.files)}`];
+  const out = [`- Job ${j.job}: ${JSON.stringify(cut(j.text, MAX_ASKED))}${j.text.length > MAX_ASKED ? MORE : ""}${filesText(j.files)}`];
   if (j.repeats) {
     out.push("  Your person has this done again and again; this is one more time, and your last one is over.");
     if (j.wanted?.length) out.push(`  What they wanted to be different before, and it still holds: ${j.wanted.map((w) => quoted(w, MAX_EARLIER)).join("; ")}`);

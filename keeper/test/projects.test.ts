@@ -613,7 +613,7 @@ test('a step can be the work of one that comes for a task: it is called when the
   act(2, 'hand_in', { step: 1, text: 'Ninety seconds, three parts.', files: [script] })
   const [c] = all.toCall()
   assert.deepEqual([c!.by, c!.who, c!.files.map((f) => f.name)], [me(1), me(4), ['brief.md', 'script.md']], 'the file named for it and what it rests on, and not the voice')
-  assert.match(c!.text, /project "A film", which is about: Two minutes about swifts[\s\S]*Your step: Voice\nRead the script calmly[\s\S]*rests on the step "Script", of which came: Ninety seconds/)
+  assert.match(c!.text, /^Voice: one step of the project "A film", which is about: Two minutes about swifts\n\nRead the script calmly[\s\S]*rests on the step "Script", of which came: Ninety seconds/)
   assert.equal(((all.seenBy(me(1))!.projects[0] as { steps: { calls?: string }[] }).steps[1]!).calls, 'Fern')
   assert.deepEqual(((all.seenBy(me(1))!.projects[0] as { steps: { takes?: string[] }[] }).steps[1]!).takes, ['brief.md'])
   assert.match(c!.text, /not your own work[^.]*, say where it is from and under which licence/)
@@ -649,8 +649,8 @@ test('one that cannot be called any more: whoever does the step is told, and ano
   all.start(p.id)
   const long = all.stepChange(p.id, p.steps[0]!.id, { words: 'y'.repeat(900) })
   const [c] = all.toCall()
-  assert.ok(c!.text.length <= 4000 && long)
-  assert.match(c!.text, /under which licence it may be used; if you do not know, say so\.$/, 'what it hands in is always said to the end')
+  assert.ok(c!.text.includes('x'.repeat(2000)) && long, 'nothing of it is cut off')
+  assert.match(c!.text, /under which licence it may be used; if you do not know, say so\./, 'what it hands in is always said to the end')
   const jobs = new Jobs(':memory:', () => Date.now(), people, () => chat), steps = () => (all.seenBy(me(1))!.projects[0] as { steps: { calls: string; notThere?: true }[] }).steps
   // full for now: nothing is given up
   jobs.full = () => true
@@ -663,7 +663,7 @@ test('one that cannot be called any more: whoever does the step is told, and ano
   jobs.callFor = () => { throw new Error('database is locked') }
   callForSteps(all, jobs)
   assert.equal(all.toCall().length, 2)
-  jobs.callFor = (by, who, text, files) => { if (text.includes('Your step: Voice')) comes.delete(4); else comes.set(4, true); return real(by, who, text, files) }
+  jobs.callFor = (by, who, text, files) => { if (text.startsWith('Voice: ')) comes.delete(4); else comes.set(4, true); return real(by, who, text, files) }
   callForSteps(all, jobs)
   errors.mock.restore()
   assert.deepEqual([all.toCall(), steps().map((s) => s.notThere), all.get(p.id).steps.map((s) => s.tries)], [[], [true, undefined], [0, 1]])
@@ -782,6 +782,29 @@ test('a step that is put aside with a reason is nobody’s to do now, until its 
   all.stepChange(p.id, step().id, { on: true })
   assert.deepEqual([step().state, step().aside, news(1)], ['ready', null, [['step', 2, true]]])
   no(() => all.stepChange(p.id, step().id, { on: true }), /was not put aside/, 409)
+})
+
+test('what only later shows how it did is looked at on a day, and a step can rest until one', () => {
+  const day = 86_400_000, { all, act, news, now } = world()
+  const p = all.create({ ...GUIDE, start: true }), step = (n: number) => all.get(p.id).steps[n - 1]!
+  news(1); news(2)
+  act(1, 'take', { step: 2 })
+  no(() => act(1, 'leave', { step: 2, look_in: 3 }), /say in text why/)
+  no(() => act(1, 'leave', { step: 2, text: 'Later.', look_in: 91 }), /from 1 to 90/)
+  assert.match((act(1, 'leave', { step: 2, text: 'There are no numbers yet.', look_in: 3 }) as any).say, /You are woken for it in 3 days/)
+  act(2, 'hand_in', { step: 1, text: 'It is out.', look_in: 2 })
+  now.t += 2.5 * day; all.again()
+  assert.deepEqual([news(1), news(2)], [[], []], 'not before its person said yes to it, and not before its day')
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  news(1); news(2); all.again(); all.again()
+  assert.deepEqual([news(1), news(2)], [[], [['look', 1, true]]], 'whoever made it, once')
+  now.t += day; all.again()
+  assert.deepEqual([step(2).state, step(2).aside, news(1)], ['ready', null, [['step', 2, true]]])
+  // taken up before that, the day is forgotten
+  act(1, 'leave', { step: 2, text: 'Later.', look_in: 3 }); act(1, 'take', { step: 2 }); act(1, 'hand_in', { step: 2, text: 'Done.' })
+  all.answer(all.waiting()[0]!.id, true, undefined)
+  now.t += 9 * day; news(1); all.again()
+  assert.deepEqual(news(1), [])
 })
 
 test('a question about a step may be as long as its tool says', () => {

@@ -27,6 +27,13 @@ export function projectForCreature(o: ProjectServe) {
     if (!left.length) throw new No(`there is nothing to wait for: ${l.map((x) => `${JSON.stringify(x.draft)}: ${x.says}`).join('; ')}. my_training shows the results`, 409)
     return [...new Set(left.map((x) => x.draft))]
   }
+  /** When the person was asked about a call that this one made with a connection, which they said yes to and which is done. */
+  async function saidYes(id: number, call: unknown): Promise<number> {
+    const r = await o.ask?.({ do: 'ask-list' }), a = r?.ok ? r.ask?.asks?.find((x) => 'call' in x && x.id === call && x.creature === id) : undefined
+    if (!r?.ok) throw new No('whether your person said yes to that cannot be looked up right now: leave yes_to out, or try again', 503)
+    if (a?.state !== 'done') throw new No('yes_to is the id of a call of yours that your person said yes to, and that was done: connection_answers shows them', 409)
+    return a.at
+  }
   o.chat.lent = (id, by) => o.projects.lends(id, by)
   return async function route(id: number, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const path = new URL(req.url ?? '/', 'http://board').pathname
@@ -51,6 +58,8 @@ export function projectForCreature(o: ProjectServe) {
       else if (what === 'POST /project/do') {
         const b = await readSmall(req, MAX_BODY), h = o.how(id)
         if (b.do === 'wait') b.drafts = await inLab(id, b.drafts)
+        delete b.agreedAt
+        if (b.do === 'hand_in' && b.yes_to !== undefined) b.agreedAt = await saidYes(id, b.yes_to)
         const r = o.projects.act(me, b, h.state === 'awake' && h.since ? Date.parse(h.since) : null)
         // before it hears that it worked: whoever is told next may act on it at once
         await o.changed?.()
@@ -106,6 +115,7 @@ export async function lookAtLab(projects: Projects, ask: Ask): Promise<void> {
 export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
   projects.settle()
   projects.turns()
+  projects.again()
   await lookAtLab(projects, ask)
   const stopped = await projects.count(costsFrom(ask, use))
   for (const { project, who } of stopped) for (const l of who) {

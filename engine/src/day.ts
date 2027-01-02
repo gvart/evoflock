@@ -27,6 +27,8 @@ export const markWork = (brain: Brain, goal: number): void => brain.setState(WOR
 const GO_ON_MS = [5, 15, 45].map((m) => m * 60_000);
 /** state: how many wakes in a row brought nothing to what it is at */
 export const IDLE_KEY = "workIdle";
+/** state: the last wake in which it asked its person for a yes to a call. Their answer wakes it, so nothing else has to until then */
+export const ASKED_YES_KEY = "askedYes";
 /** The longest rest now, as it is at work for its person; null when nothing presses. In its free time only a job does. */
 export function goesOnIn(brain: Brain, kind: Kind | undefined): number | null {
   if (brain.state("atJob") !== "1" && (kind === "rest" || brain.state("atWork") !== "1")) return null;

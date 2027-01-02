@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
-import { isObj, line, only, SETTLE_MS, text, type CallCost, type Cost, type Stretch as Paid } from './projects.ts'
+import { isObj, line, MAX_CALL, only, SETTLE_MS, text, type CallCost, type Cost, type Stretch as Paid } from './projects.ts'
 import { changed, readStamp, type PartKey, type Stamp } from './steady.ts'
 import type { Seen } from './temporary.ts'
 
@@ -595,7 +595,7 @@ export class Jobs {
     const agents = this.callable(me).map((l) => ({ id: l.creature, name: this.people.name(l.creature) }))
     const tasks = this.all<Job>('SELECT * FROM jobs WHERE by_who = ? AND by_life = ? ORDER BY id DESC LIMIT ?', me.creature, me.life, MAX_CALLED_SHOWN).map((j) => {
       const r = this.last(j)!
-      return { task: j.id, who: this.who(doer(r), r.name).name, asked: j.text, state: r.state === 'given' ? 'waits' : r.state === 'working' ? 'at it' : r.state === 'back' ? 'not done' : 'done', ...(this.holds(r) ? { waitsFor: 'a yes from your person, which the one at it asked for' } : {}), ...this.cameOut(r, me) }
+      return { task: j.id, who: this.who(doer(r), r.name).name, asked: short(j.text, 1000), state: r.state === 'given' ? 'waits' : r.state === 'working' ? 'at it' : r.state === 'back' ? 'not done' : 'done', ...(this.holds(r) ? { waitsFor: 'a yes from your person, which the one at it asked for' } : {}), ...this.cameOut(r, me) }
     })
     return agents.length || tasks.length ? { agents, tasks } : null
   }
@@ -625,7 +625,7 @@ export class Jobs {
     if (l.life !== who.life || !this.people.comes?.(l.creature)?.agents) throw new No(`${this.people.name(who.creature) ?? 'it'} cannot be called for a task any more`, 409)
     return this.tx(() => {
       this.room(l)
-      const id = Number(this.run("INSERT INTO jobs (text, files, who, life, name, series, created_at, by_who, by_life, by_name) VALUES (?, ?, ?, ?, ?, 'on', ?, ?, ?, ?)", need(text, 'what should be done', MAX_TEXT), JSON.stringify(files.slice(0, MAX_FILES)), l.creature, l.life, this.people.name(l.creature), this.now(), by.creature, by.life, this.people.name(by.creature)).lastInsertRowid)
+      const id = Number(this.run("INSERT INTO jobs (text, files, who, life, name, series, created_at, by_who, by_life, by_name) VALUES (?, ?, ?, ?, ?, 'on', ?, ?, ?, ?)", need(text, 'what should be done', MAX_CALL), JSON.stringify(files.slice(0, MAX_FILES)), l.creature, l.life, this.people.name(l.creature), this.now(), by.creature, by.life, this.people.name(by.creature)).lastInsertRowid)
       this.chat().hold(files.slice(0, MAX_FILES), `job ${id}`)
       this.begin(this.job(id))
       return id

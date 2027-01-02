@@ -147,7 +147,7 @@ const became = (a: Asked) => {
 export function askedLines(list: Asked[] | null | undefined, since: number): string | undefined {
   const news = (list ?? []).filter((a) => a.answeredAt !== null && a.answeredAt > since).slice(0, MAX_TOLD);
   if (!news.length) return undefined;
-  return `What became of the calls you asked your person about:\n${news.map((a) => `- ${became(a)}`).join("\n")}\nconnection_answers shows what a service answered.`;
+  return `What became of the calls you asked your person about:\n${news.map((a) => `- ${became(a)}`).join("\n")}\nconnection_answers shows what a service answered.${news.some((a) => a.state === "done") ? " If such a call was all that a step of a project had to do, hand the step in with its id in yes_to: then your person is not asked about it again." : ""}`;
 }
 /** What a wake is told; names are quoted as data. undefined when there is nothing to say. */
 export function connectionLines(list: Connection[] | null | undefined): string | undefined {
@@ -185,7 +185,7 @@ const named = (home: string, file: string) => {
   return below.startsWith("..") ? at : below;
 };
 
-export function connectionTools(server: McpServer, connections: Connections, home: string): void {
+export function connectionTools(server: McpServer, connections: Connections, home: string, /** something waits for a yes of its person now */ asked = () => {}): void {
   const reg = (name: string, description: string, shape: z.ZodRawShape, fn: (a: any) => Promise<string>) =>
     server.registerTool(name, { description, inputSchema: shape }, async (a: any): Promise<CallToolResult> => {
       try {
@@ -236,6 +236,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
       }
       const body = Buffer.from(JSON.stringify({ ...a.inputs, ...(files.length ? { $files: files } : {}) })).toString("base64");
       const r = await connections.use(a.connection, { method: "POST", path: `/tools/${encodeURIComponent(a.tool)}`, body, ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
+      if (r.waits) asked();
       return r.waits ? Buffer.from(r.body, "base64").toString("utf8") : shown(r, a.save_as, a.tool);
     });
   reg("connection_use", "Make a call to a service over a connection you were given. The password or key is added for you, and the call always goes to that service. Give the method, and the path with anything after a ?. For something to send, give body, or file to send a file of yours. Give save_as to keep the answer in a file, for a picture, a sound or anything long. Where your person has to say yes first, the call waits for them and is made just as you gave it when they do.",
@@ -274,6 +275,7 @@ export function connectionTools(server: McpServer, connections: Connections, hom
         sent = fs.readFileSync(inHome(home, a.file));
       }
       const r = await connections.use(a.connection, { method: a.method, path: a.path, ...(headers ? { headers } : {}), ...(sent ? { body: sent.toString("base64") } : {}), ...(a.why ? { why: a.why } : {}), ...(a.save_as ? { file: named(home, a.save_as) } : {}) });
+      if (r.waits) asked();
       if (r.waits) return Buffer.from(r.body, "base64").toString("utf8");
       return shown(r, a.save_as);
     });
