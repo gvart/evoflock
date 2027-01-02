@@ -25,7 +25,7 @@ test('the list: nothing yet, a new whiteboard with agents on it, and each agentâ
   // the faces beside the names have their own shape
   expect(await page.locator('.wbwho .cr').evaluateAll((l) => l.every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.width < 1.5 * r.height }))).toBe(true)
   const box = page.getByRole('dialog', { name: 'A new whiteboard' })
-  await expect(box.getByRole('button', { name: 'Make it' })).toBeDisabled()
+  await expect(box.getByLabel('What it is called')).toHaveAttribute('placeholder', /^Whiteboard, \d/)
   await box.getByLabel('What it is called').fill('The Lighthouse Keeper')
   await box.getByLabel(/What it is for/).fill('A short film')
   await box.getByText('Alba').click(); await box.getByText('Moss').click()
@@ -130,6 +130,86 @@ test('what is typed right after a press lands in the new thing; what was done ca
   await expect(el).toHaveClass(/c-pink/)
   await sound(page)
   expect(wrong).toEqual([])
+  w.close()
+})
+
+test('several things at once: chosen with Shift or a frame, moved, coloured, copied and taken away, and taken back in one step', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const { w, me } = agents(), id = w.create({ title: 'Seed plan', team: [1] }, null).id, other = w.create({ title: 'Next year', team: [1] }, null).id
+  const s = w.put(id, me(1), { kind: 'section', title: 'Spring', x: 0, y: 0, w: 500, h: 260 }), a = w.put(id, me(1), { kind: 'note', text: 'Beans', x: 40, y: 50 }), b = w.put(id, me(1), { kind: 'note', text: 'Peas', x: 280, y: 50 }), c = w.put(id, me(1), { kind: 'note', text: 'Kale', x: 600, y: 50 })
+  w.put(id, me(1), { kind: 'line', from: a.id, to: b.id })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`), surface = page.locator('.wbs')
+  const all = (n = id) => w.get(n, null)!.items, at = (i: number) => { const t = all().find((x) => x.id === i)!; return [t.x, t.y] }, kinds = (n = id) => all(n).map((i) => i.kind).sort()
+  const note = (name: string) => surface.getByRole('group', { name: `Note: ${name}, by Alba` })
+  await expect(note('Kale')).toBeVisible()
+  // the letters work before anything was pressed
+  await page.keyboard.press('t')
+  await expect(page.getByRole('button', { name: 'Text', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  // one and one more: both move, and nothing else
+  await note('Beans').click(); await note('Kale').click({ modifiers: ['Shift'] })
+  const bar = page.getByRole('toolbar', { name: 'For these 2 things' })
+  await expect(bar).toContainText('2 things')
+  await bar.getByRole('button', { name: 'green' }).click()
+  await expect.poll(() => all().filter((i) => i.data.color === 'green').map((i) => i.data.text)).toEqual(['Beans', 'Kale'])
+  await page.locator('.wbs').focus(); await page.keyboard.press('ArrowDown')
+  await expect.poll(() => [at(a.id), at(b.id), at(c.id)]).toEqual([[40, 60], [280, 50], [600, 60]])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => [at(a.id), at(b.id), at(c.id)]).toEqual([[40, 50], [280, 50], [600, 50]])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => all().filter((i) => i.data.color === 'green').length).toBe(0)
+  // a section and what lies in it: moved by hand with another one, each thing goes once
+  await page.keyboard.press('Control+a')
+  await expect(page.getByRole('toolbar', { name: 'For these 4 things' })).toBeVisible()
+  const box = (await note('Kale').boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 20, y + 30); await page.mouse.move(x + 40, y + 60); await page.mouse.up()
+  await expect.poll(() => at(c.id)[0]).toBeGreaterThan(600)
+  await expect.poll(() => { const [dx, dy] = [at(c.id)[0]! - 600, at(c.id)[1]! - 50]; return [at(s.id), at(a.id), at(b.id)].map(([x, y]) => [x! - dx, y! - dy]) }).toEqual([[0, 0], [40, 50], [280, 50]])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => [at(s.id), at(a.id), at(b.id), at(c.id)]).toEqual([[0, 0], [40, 50], [280, 50], [600, 50]])
+  // a frame around the two notes, pulled with Shift: the section is larger than it, and stays out
+  await page.keyboard.press('Escape')
+  const from = (await note('Beans').boundingBox())!, to = (await note('Peas').boundingBox())!
+  await page.keyboard.down('Shift')
+  await page.mouse.move(from.x - 10, from.y + from.height + 200); await page.mouse.down(); await page.mouse.move(to.x + 20, to.y + 60); await page.mouse.move(to.x + 30, to.y + 50); await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await expect(page.getByRole('toolbar', { name: 'For these 2 things' })).toBeVisible()
+  // copied with the arrow between them, here and to another whiteboard
+  await page.keyboard.press('Control+d')
+  await expect.poll(() => kinds()).toEqual(['line', 'line', 'note', 'note', 'note', 'note', 'note', 'section'])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => kinds()).toEqual(['line', 'note', 'note', 'note', 'section'])
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Control+c')
+  await page.keyboard.press('Delete')
+  await expect.poll(() => all().length).toBe(0)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => kinds()).toEqual(['line', 'note', 'note', 'note', 'section'])
+  await open(page, `#/whiteboards/${other}`)
+  await expect(page.getByRole('heading', { name: 'Next year', level: 1 })).toBeVisible()
+  await page.keyboard.press('Control+v')
+  await expect.poll(() => kinds(other)).toEqual(['line', 'note', 'note', 'note', 'section'])
+  // words from elsewhere: a few are a note, many a document
+  await page.evaluate(() => navigator.clipboard.writeText('Rake the beds')); await page.keyboard.press('Control+v')
+  await expect.poll(() => all(other).filter((i) => i.kind === 'note').map((i) => i.data.text)).toContain('Rake the beds')
+  await page.evaluate(() => navigator.clipboard.writeText(`# The year\n${'Much to do. '.repeat(50)}`)); await page.keyboard.press('Control+v')
+  await expect.poll(() => all(other).filter((i) => i.kind === 'doc').map((i) => i.data.title)).toEqual(['The year'])
+  expect(wrong).toEqual([])
+  w.close()
+})
+
+test('press twice where a note should be', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Quick', team: [] }, null).id
+  await enter(house, page, `#/whiteboards/${id}`)
+  await expect(page.getByText('Press twice where you want a note')).toBeVisible()
+  await page.mouse.dblclick(600, 300)
+  await page.keyboard.type('Sow'); await page.keyboard.press('Escape')
+  await expect(page.getByRole('group', { name: 'Note: Sow, by You' })).toBeVisible()
+  expect(w.get(id, null)!.items).toHaveLength(1)
+  // pictures pulled onto it from a folder; what is no picture stays out, and is said
+  const files = await page.evaluateHandle((b) => { const d = new DataTransfer(); for (const n of ['one.png', 'two.png']) d.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], n, { type: 'image/png' })); d.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' })); return d }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+  await page.locator('.wbs').dispatchEvent('drop', { dataTransfer: files, clientX: 600, clientY: 600 })
+  await expect(page.getByText('Only the pictures were put here.')).toBeVisible()
+  await expect.poll(() => w.get(id, null)!.items.filter((i) => i.kind === 'picture').map((i) => i.data.name)).toEqual(['one.png', 'two.png'])
   w.close()
 })
 

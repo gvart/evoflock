@@ -30,7 +30,7 @@ const TOOLS = [
 const NAMES = { note: 'Note', text: 'Text', shape: 'Shape', line: 'Arrow', picture: 'Picture', doc: 'Document', section: 'Section', table: 'Table', page: 'Its own page', app: 'App' }
 
 /** What is only on this screen: where the person looks, what is chosen, what is being dragged. */
-const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, edit: null, drag: null, talk: null, settled: false, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, placing: null, past: [], ahead: [], asking: '', askAbout: null, more: false, w: 0, h: 0, run: new Map() })
+const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, /* several at once; they count while `sel` is one of them */ many: [], at: null, edit: null, drag: null, talk: null, settled: false, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, placing: null, past: [], ahead: [], asking: '', askAbout: null, more: false, w: 0, h: 0, run: new Map() })
 let S = fresh()
 const board = (cx) => cx.data?.whiteboard
 const items = (cx) => S.was?.items ?? board(cx)?.items ?? []
@@ -54,7 +54,13 @@ export async function load(cx) {
 }
 const again = async (cx) => { S.cursor = undefined; await cx.reload() }
 /** Does something on the server, says so when it fails, and shows how it is then. */
+let doing = null
 async function go(cx, fn) {
+  let over; const mine = doing = new Promise((done) => { over = done })
+  // whoever asked for it notes it for Undo right after this
+  try { return await went(cx, fn) } finally { setTimeout(() => { if (doing === mine) doing = null; over() }) }
+}
+async function went(cx, fn) {
   try { const r = await fn(); await again(cx); return r ?? true } catch (err) { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }); await again(cx); return null }
 }
 
@@ -102,6 +108,15 @@ const path = (a, b) => {
 }
 const inside = (s, i) => i.kind !== 'section' && i.kind !== 'line' && i.x >= s.x && i.y >= s.y && i.x + i.w <= s.x + s.w && i.y + i.h <= s.y + s.h
 
+// ---- what is chosen: one, or several with Shift
+const chosen = (cx) => (S.sel === null ? [] : S.many.length > 1 && S.many.includes(S.sel) ? S.many.map((id) => itemOf(cx, id)).filter(Boolean) : [itemOf(cx, S.sel)].filter(Boolean))
+const choose = (ids) => { S.many = ids.length > 1 ? ids : []; S.sel = ids[0] ?? null }
+/** What moves with them: sections first, since the home takes what lies in one along, and then each of them where it belongs. */
+const withInside = (cx, list) => {
+  const l = list.filter((i) => i.kind !== 'line').sort((a, b) => (b.kind === 'section') - (a.kind === 'section'))
+  return [...new Set([...l, ...l.filter((i) => i.kind === 'section').flatMap((s) => items(cx).filter((o) => inside(s, o)))])]
+}
+
 // ---- what the person does
 const SIZE = { note: [180, 180], text: [360, 60], shape: [250, 90], doc: [560, 590], section: [860, 660], table: [640, 360], picture: [320, 240] }
 async function putAt(cx, kind, p, more = {}) {
@@ -127,38 +142,118 @@ function did(cx, step) { S.past.push(step); if (S.past.length > KEPT) S.past.shi
 let turning = false
 /** Takes the last thing back, or does it again. What somebody else wrote since is never written over. */
 async function turn(cx, ahead = false) {
+  // what was done just now and is on its way to the home is the first to be taken back
+  while (doing && S.edit === null) await doing
   if (turning || still(cx) || S.edit !== null || S.placing) return
   const step = (ahead ? S.ahead : S.past).pop(); if (!step) return
   turning = true
-  const at = `/whiteboards/${S.id}/items/`, gone = step.put ?? step.gone
+  const at = `/whiteboards/${S.id}/items/`, all = step.all ?? [step], sets = all.filter((x) => x.id !== undefined), from = (x) => (ahead ? x.was : x.now), to = (x) => (ahead ? x.now : x.was)
   try {
-    if (gone !== undefined) { const away = (step.put !== undefined) !== ahead; await (away ? del(`${at}${gone}`) : post(`${at}${gone}/back`)); S.sel = away ? null : gone }
-    else {
+    if (sets.length) {
       await again(cx)
-      const i = itemOf(cx, step.id), from = ahead ? step.was : step.now, to = ahead ? step.now : step.was
-      if (!i) throw new Error('It is no longer on this whiteboard.')
-      if (Object.keys(from).some((k) => ((k in i ? i[k] : i.data[k]) || null) !== (from[k] || null))) throw new Error('Somebody changed it since, so it stays as it is.')
-      await patch(`${at}${step.id}`, to); S.sel = step.id
+      for (const x of sets) {
+        const i = itemOf(cx, x.id)
+        if (!i) throw new Error('It is no longer on this whiteboard.')
+        if (Object.keys(from(x)).some((k) => ((k in i ? i[k] : i.data[k]) || null) !== (from(x)[k] || null))) throw new Error('Somebody changed it since, so it stays as it is.')
+      }
+      for (const x of sets) await patch(`${at}${x.id}`, to(x))
+      choose(sets.map((x) => x.id))
+    } else {
+      // arrows come after what they join, and go before it
+      const here = []
+      for (const x of ahead ? all : all.toReversed()) { const away = (x.put !== undefined) !== ahead, id = x.put ?? x.gone; await (away ? del(`${at}${id}`) : post(`${at}${id}/back`)); if (!away) here.push(id) }
+      choose(here)
     }
     ;(ahead ? S.past : S.ahead).push(step)
   } catch (err) { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }) } finally { turning = false }
   await again(cx); cx.draw()
 }
+async function sendPicture(cx, file, p) {
+  try {
+    const r = await fetch(`/api/chat/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
+    const v = await r.json(); if (!r.ok) throw new Error(v.error || 'The picture could not be sent.')
+    await putAt(cx, 'picture', p, { file: v.file.id })
+  } catch (err) { say(err.message, { bad: true }) }
+}
 function pickPicture(cx, p) {
   const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'
-  f.addEventListener('change', async () => {
-    const file = f.files[0]; if (!file) return
-    try {
-      const r = await fetch(`/api/chat/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
-      const v = await r.json(); if (!r.ok) throw new Error(v.error || 'The picture could not be sent.')
-      await putAt(cx, 'picture', p, { file: v.file.id })
-    } catch (err) { say(err.message, { bad: true }) }
-  })
+  f.addEventListener('change', () => { if (f.files[0]) void sendPicture(cx, f.files[0], p) })
   f.click(); S.tool = 'move'; cx.draw()
 }
-const remove = (cx, id) => { const i = itemOf(cx, id); S.sel = null; clearTimeout(S.keyT); return go(cx, () => del(`/whiteboards/${S.id}/items/${id}`)).then((ok) => { if (!ok) return; const step = { gone: id }; did(cx, step); say(`${NAMES[i?.kind] ?? 'It'} taken away.`, { undo: async () => { if (S.past.at(-1) === step) return turn(cx); await post(`/whiteboards/${board(cx).id}/items/${id}/back`); S.past = S.past.filter((s) => s !== step); await again(cx) } }) }) }
+const remove = (cx, list) => {
+  const ids = list.map((i) => i.id), step = { all: [] }
+  S.sel = null; clearTimeout(S.keyT)
+  // an arrow goes with the thing it was on
+  return go(cx, async () => { for (const id of ids) try { await del(`/whiteboards/${S.id}/items/${id}`); step.all.push({ gone: id }) } catch (err) { if (err.status !== 404) throw err } }).then(() => {
+    if (!step.all.length) return
+    did(cx, step)
+    say(`${list.length > 1 ? `${step.all.length} things` : NAMES[list[0].kind] ?? 'It'} taken away.`, { undo: async () => { if (S.past.at(-1) === step) return turn(cx); for (const x of step.all.toReversed()) await post(`/whiteboards/${board(cx).id}/items/${x.gone}/back`); S.past = S.past.filter((x) => x !== step); await again(cx) } })
+  })
+}
 /** `was`: how it was before, for Undo. */
+const saveAll = async (cx, steps) => { const ok = await go(cx, async () => { for (const x of steps) await patch(`/whiteboards/${S.id}/items/${x.id}`, x.now) }); if (ok) did(cx, steps.length > 1 ? { all: steps } : steps[0]); return ok }
 const save = async (cx, id, body, was) => { const ok = await go(cx, () => patch(`/whiteboards/${S.id}/items/${id}`, body)); if (ok && was) did(cx, { id, was, now: body }); return ok }
+// ---- copies and what is brought: here, and on another whiteboard
+const COPY = { note: ['text', 'color'], text: ['text', 'size'], shape: ['text', 'shape', 'color'], section: ['title'], doc: ['title', 'text'], table: ['title', 'cols', 'rows'], picture: ['file', 'name', 'caption'] }
+/** What can be made again from them: with what lies in a chosen section, and the arrows between them. */
+function copied(cx, list) {
+  const l = withInside(cx, list).filter((i) => COPY[i.kind]), ids = new Set(l.map((i) => i.id)), only = (d, k) => Object.fromEntries(k.filter((x) => d[x] !== undefined).map((x) => [x, d[x]]))
+  return { things: l.map((i) => ({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, data: only(i.data, COPY[i.kind]) })),
+    lines: items(cx).filter((i) => i.kind === 'line' && ids.has(i.data.from) && ids.has(i.data.to)).map((i) => only(i.data, ['from', 'to', 'label', 'dashed'])) }
+}
+async function putCopies(cx, c, dx, dy) {
+  if (!c.things.length) return say('That can’t be copied.', { bad: true })
+  const at = `/whiteboards/${S.id}/items`, now = new Map(), all = []
+  await go(cx, async () => {
+    for (const { id, kind, x, y, w, h, data } of c.things) { const { item } = await post(at, { kind, x: Math.round(x + dx), y: Math.round(y + dy), w, h, ...data }); now.set(id, item.id); all.push({ put: item.id }) }
+    for (const l of c.lines) all.push({ put: (await post(at, { kind: 'line', ...l, from: now.get(l.from), to: now.get(l.to) })).item.id })
+  })
+  if (!all.length) return
+  choose([...now.values()]); did(cx, { all }); surf(cx)?.focus()
+}
+/** Beside them where that is free, or else a little lower. */
+function again_(cx, list) {
+  const c = copied(cx, list), b = bounds(c.things), dx = Math.round(b.w + 40), x = b.x + dx, free = !items(cx).some((i) => i.kind !== 'line' && i.kind !== 'section' && i.x < x + b.w && i.x + i.w > x && i.y < b.y + b.h && i.y + i.h > b.y)
+  return putCopies(cx, c, free ? dx : 30, free ? 0 : 30)
+}
+const THINGS = 'application/x-evoflock-things', NOTE = 400
+const elsewhere = (e) => e.target.closest?.('input, textarea, select, dialog, [role=dialog], [contenteditable]') || document.querySelector('dialog[open]')
+/** Ctrl C and Ctrl X: the things for a whiteboard, and their words for everywhere else. */
+function onCopy(cx, e) {
+  const list = chosen(cx)
+  if (!list.length || S.was || S.edit !== null || elsewhere(e) || String(getSelection())) return
+  const c = copied(cx, list); if (!c.things.length) return
+  e.preventDefault()
+  e.clipboardData.setData(THINGS, JSON.stringify(c))
+  e.clipboardData.setData('text/plain', c.things.map(({ data: d }) => [d.title, d.text, d.rows && [d.cols, ...d.rows].map((x) => x.join('\t')).join('\n'), d.caption].filter(Boolean).join('\n')).filter(Boolean).join('\n\n'))
+  if (e.type === 'cut' && !still(cx)) void remove(cx, list)
+}
+/** Ctrl V puts things, a picture or words where the pointer is. */
+function onPaste(cx, e) {
+  if (still(cx) || board(cx)?.watched || S.edit !== null || S.placing || elsewhere(e)) return
+  const el = surf(cx), p = S.at ?? { x: (el.clientWidth / 2 - S.x) / S.z, y: (el.clientHeight / 2 - S.y) / S.z }, t = e.clipboardData, things = t.getData(THINGS), file = [...t.files].find((f) => f.type.startsWith('image/')), text = t.getData('text/plain').trim()
+  if (!things && !file && !text) return
+  e.preventDefault()
+  if (things) { try { const c = JSON.parse(things), b = bounds(c.things); return void putCopies(cx, c, p.x - b.x - b.w / 2, p.y - b.y - b.h / 2) } catch { return } }
+  if (file) return void sendPicture(cx, file, p)
+  // a few words are a note, a page of them is a document
+  if (text.length <= NOTE) return void put1(cx, { kind: 'note', text }, p)
+  const [line] = text.split('\n'), title = line.replace(/^#+\s*/, '').trim().slice(0, 80)
+  return void put1(cx, { kind: 'doc', title: title || 'Pasted', text: text.length > line.length ? text.slice(line.length).trim() || text : text }, p)
+}
+const drops = (cx, e) => !still(cx) && !board(cx)?.watched && [...e.dataTransfer.types].includes('Files')
+/** Pictures pulled onto it from elsewhere lie side by side where they were let go. */
+async function dropped(cx, e) {
+  if (!drops(cx, e)) return
+  e.preventDefault()
+  const p = toWorld(cx, e), all = [...e.dataTransfer.files], pics = all.filter((f) => f.type.startsWith('image/'))
+  if (pics.length < all.length) say(pics.length ? 'Only the pictures were put here.' : 'Only pictures can be put here. Send a file in the chat, and an agent can read it.', { bad: true })
+  for (const [n, f] of pics.entries()) await sendPicture(cx, f, { x: p.x + n * (SIZE.picture[0] + 30), y: p.y })
+}
+async function put1(cx, d, p) {
+  const [w, h] = SIZE[d.kind], r = await go(cx, () => post(`/whiteboards/${S.id}/items`, { ...d, x: Math.round(p.x - w / 2), y: Math.round(p.y - h / 2) }))
+  if (r?.item) { choose([r.item.id]); did(cx, { put: r.item.id }); surf(cx)?.focus() }
+}
 async function endEdit(cx, keep) {
   const id = S.edit, i = itemOf(cx, id), el = cx.el.querySelector('.wbed')
   S.edit = null
@@ -248,21 +343,35 @@ function down(cx, e) {
   if (S.tool === 'picture') return pickPicture(cx, p)
   if (S.tool !== 'move') return void putAt(cx, S.tool, p)
   el.setPointerCapture(e.pointerId)
+  // with Shift: one more or one less, and a frame around several
+  if (e.shiftKey && !(i?.kind === 'line')) {
+    if (!i) { S.drag = { kind: 'frame', a: p, b: p, had: chosen(cx).map((o) => o.id) }; return cx.draw() }
+    const had = chosen(cx).filter((o) => o.kind !== 'line').map((o) => o.id)
+    choose(had.includes(id) ? had.filter((x) => x !== id) : [...had, id]); S.drag = { kind: 'none' }
+    return cx.draw()
+  }
   if (e.target.closest('[data-size]') && i) { S.drag = { kind: 'size', id, sx: e.clientX, sy: e.clientY, w: i.w, h: i.h }; return }
   if (i && i.kind !== 'line') {
-    // a section takes what lies in it along
-    const with_ = i.kind === 'section' ? items(cx).filter((o) => inside(i, o)) : []
-    S.sel = id; S.drag = { kind: 'item', id, ids: [id, ...with_.map((o) => o.id)], sx: e.clientX, sy: e.clientY, at: [i, ...with_].map((o) => ({ o, x: o.x, y: o.y })), moved: false }
+    // a section takes what lies in it along, and one of several the others
+    if (!S.many.includes(id)) S.many = []
+    S.sel = id; const all = withInside(cx, chosen(cx))
+    S.drag = { kind: 'item', id, top: chosen(cx).map((o) => o.id), ids: all.map((o) => o.id), sx: e.clientX, sy: e.clientY, at: all.map((o) => ({ o, x: o.x, y: o.y })), moved: false }
   } else { S.sel = i ? id : null; S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, x: S.x, y: S.y } }
   cx.draw()
 }
 function move(cx, e) {
   if (S.ptr.has(e.pointerId)) S.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY })
-  const d = S.drag
+  const d = S.drag; S.at = surf(cx) && toWorld(cx, e)
   if (!d) { const t = Date.now(); if (t - S.sent > 1500 && !still(cx) && surf(cx)) { S.sent = t; const p = toWorld(cx, e); void post(`/whiteboards/${S.id}/pointer`, { x: Math.round(p.x), y: Math.round(p.y) }).catch(() => {}) } return }
   if (d.kind === 'pinch') { const [a, b] = [...S.ptr.values()]; if (a && b) { const r = surf(cx).getBoundingClientRect(); zoom(cx, d.z * Math.hypot(a.x - b.x, a.y - b.y) / d.d, { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top }) } return }
   const dx = e.clientX - d.sx, dy = e.clientY - d.sy
   if (d.kind === 'pan') { S.x = d.x + dx; S.y = d.y + dy }
+  else if (d.kind === 'frame') {
+    d.b = S.at
+    const x = Math.min(d.a.x, d.b.x), y = Math.min(d.a.y, d.b.y), x2 = Math.max(d.a.x, d.b.x), y2 = Math.max(d.a.y, d.b.y)
+    // a section is chosen when all of it is in the frame: else one could choose nothing in it without it
+    choose([...new Set([...d.had, ...items(cx).filter((i) => i.kind !== 'line' && (i.kind === 'section' ? i.x >= x && i.y >= y && i.x + i.w <= x2 && i.y + i.h <= y2 : i.x < x2 && i.x + i.w > x && i.y < y2 && i.y + i.h > y)).map((i) => i.id)])])
+  }
   else if (d.kind === 'item') { if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true; if (d.moved) for (const a of d.at) { a.o.x = Math.round(a.x + dx / S.z); a.o.y = Math.round(a.y + dy / S.z) } }
   else if (d.kind === 'size') { const i = itemOf(cx, d.id); if (i) { i.w = Math.max(60, Math.round(d.w + dx / S.z)); if (i.kind !== 'table') i.h = Math.max(40, Math.round(d.h + dy / S.z)); d.moved = true } }
   if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; cx.draw() })
@@ -271,7 +380,8 @@ function up(cx, e) {
   S.ptr.delete(e.pointerId)
   const d = S.drag; S.drag = null
   if (!d) return
-  if (d.kind === 'item' && d.moved) { const i = itemOf(cx, d.id); if (i) void save(cx, d.id, { x: i.x, y: i.y }, { x: d.at[0].x, y: d.at[0].y }) }
+  if (d.kind === 'item' && d.moved) { const steps = d.at.filter((a) => d.top.includes(a.o.id) && itemOf(cx, a.o.id)).map((a) => { const { id, x, y } = itemOf(cx, a.o.id); return { id, was: { x: a.x, y: a.y }, now: { x, y } } }); if (steps.length) void saveAll(cx, steps) }
+  else if (d.kind === 'item') S.many = []
   if (d.kind === 'size' && d.moved) { const i = itemOf(cx, d.id); if (i) void save(cx, d.id, i.kind === 'table' ? { w: i.w } : { w: i.w, h: i.h }, i.kind === 'table' ? { w: d.w } : { w: d.w, h: d.h }) }
   cx.draw()
 }
@@ -282,8 +392,8 @@ function wheel(cx, e) {
   if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 50 || e.deltaMode) zoom(cx, S.z * Math.exp(-Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 400 + 0.08)), { x: e.clientX - r.left, y: e.clientY - r.top })
   else { S.x -= e.deltaX; S.y -= e.deltaY; cx.draw() }
 }
-function key(cx, e) {
-  if (e.target.closest('input, textarea, [data-ui]') || S.was) return
+function key(cx, e, free = false) {
+  if ((!free && e.target.closest('input, textarea, [data-ui]')) || S.was) return
   if (still(cx) && !['+', '=', '-', '0'].includes(e.key)) return
   if (S.placing) {
     if (e.ctrlKey || e.metaKey) { if (e.key === 'Enter') S.placing.end = true; return }
@@ -295,9 +405,20 @@ function key(cx, e) {
     else return
     return e.preventDefault()
   }
-  const i = S.sel === null ? null : itemOf(cx, S.sel), step = e.shiftKey ? 50 : 10, by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
-  if (i && by && i.kind !== 'line') { e.preventDefault(); if (S.keyWas?.id !== i.id) S.keyWas = { id: i.id, x: i.x, y: i.y }; const with_ = i.kind === 'section' ? items(cx).filter((o) => inside(i, o)) : []; for (const o of [i, ...with_]) { o.x += by[0]; o.y += by[1] } cx.draw(); clearTimeout(S.keyT); S.keyT = setTimeout(() => { const { x, y } = S.keyWas; S.keyWas = null; void save(cx, i.id, { x: i.x, y: i.y }, { x, y }) }, 400); return }
-  if (i && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); return void remove(cx, i.id) }
+  const list = chosen(cx), i = list.length === 1 ? list[0] : null, step = e.shiftKey ? 50 : 10, by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  const own = list.filter((o) => o.kind !== 'line'), cmd = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+  if (own.length && by) {
+    e.preventDefault()
+    const ids = own.map((o) => o.id).join()
+    if (S.keyWas?.ids !== ids) S.keyWas = { ids, at: own.map((o) => ({ id: o.id, was: { x: o.x, y: o.y } })).sort((a, b) => (itemOf(cx, b.id).kind === 'section') - (itemOf(cx, a.id).kind === 'section')) }
+    for (const o of withInside(cx, own)) { o.x += by[0]; o.y += by[1] }
+    cx.draw(); clearTimeout(S.keyT)
+    S.keyT = setTimeout(() => { const { at } = S.keyWas; S.keyWas = null; const steps = at.filter((a) => itemOf(cx, a.id)).map((a) => { const { x, y } = itemOf(cx, a.id); return { ...a, now: { x, y } } }); if (steps.length) void saveAll(cx, steps) }, 500)
+    return
+  }
+  if (list.length && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); return void remove(cx, list) }
+  if (cmd && e.key === 'd' && own.length) { e.preventDefault(); return void again_(cx, own) }
+  if (cmd && e.key === 'a') { e.preventDefault(); choose(items(cx).filter((o) => o.kind !== 'line').map((o) => o.id)); return cx.draw() }
   if (i && e.key === 'Enter') { e.preventDefault(); return open(cx, i) }
   if (e.key === 'Escape') { S.sel = null; S.tool = 'move'; S.from = null; S.talk = null; S.draft = null; return cx.draw() }
   const t = !e.ctrlKey && !e.metaKey && !e.altKey && TOOLS.find((x) => x.key === e.key)
@@ -312,6 +433,8 @@ function key(cx, e) {
 let keys = null
 function onEscape(cx, e) {
   const k = e.key.toLowerCase()
+  // the keys of the tools work as soon as a whiteboard is open, before anything on it was pressed: then its name has the keyboard
+  if ((e.target === document.body || e.target === cx.el.querySelector('h1')) && !e.defaultPrevented && !document.querySelector('dialog[open]') && surf(cx)) key(cx, e, true)
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) {
     // in a box you write in, and over a dialog, it is the browser's own
     if (e.target.closest?.('input, textarea, select, dialog, [role=dialog], [contenteditable]') || document.querySelector('dialog[open]')) return
@@ -382,11 +505,11 @@ ${i && !last && !fixed ? field(cx, { item: i.id }, 'Write a comment, or @ an age
 const textOf = (cx, i, k = 'text') => (S.edit === i.id ? html`<textarea class="wbed" aria-label=${`The words of this ${NAMES[i.kind].toLowerCase()}`} maxlength=${k === 'title' ? 80 : 2000} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); void endEdit(cx, true); surf(cx)?.focus() } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || k === 'title' || i.kind === 'shape')) { e.preventDefault(); void endEdit(cx, true) } }} onblur=${() => { if (S.edit === i.id) void endEdit(cx, true) }}>${i.data[k]}</textarea>` : i.data[k])
 const lines = (text, n) => text.split('\n').filter((l) => l.trim() && !FENCE.test(l)).slice(0, n)
 function thing(cx, i) {
-  const d = i.data, sel = S.sel === i.id, box = `left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.h}px`
+  const d = i.data, many = S.many.length > 1 && S.many.includes(S.sel), sel = S.sel === i.id || (many && S.many.includes(i.id)), box = `left:${i.x}px;top:${i.y}px;width:${i.w}px;height:${i.h}px`
   const label = `${NAMES[i.kind]}${d.title || d.text || d.caption ? `: ${String(d.title || d.text || d.caption).slice(0, 80)}` : ''}, by ${who(i.by)}`
   const cls = (c) => `${c}${sel ? ' sel' : ''}${S.from === i.id ? ' from' : ''}`
-  const grip = sel && !still(cx) ? html`<i class="wbgrip" data-size aria-hidden="true"></i>` : ''
-  const focus = () => { if (S.sel !== i.id && !S.drag && !still(cx)) { S.sel = i.id; cx.draw() } }
+  const grip = sel && !many && !still(cx) ? html`<i class="wbgrip" data-size aria-hidden="true"></i>` : ''
+  const focus = () => { if (S.sel !== i.id && !S.drag && !still(cx)) { S.sel = i.id; S.many = []; cx.draw() } }
   const dbl = () => open(cx, i)
   switch (i.kind) {
     case 'section': {
@@ -440,7 +563,17 @@ ${i.kind === 'text' ? html`${[['small', 'S'], ['normal', 'M'], ['large', 'L'], [
 ${i.kind === 'line' ? html`<button type="button" class="wbtb" aria-pressed=${String(!!i.data.dashed)} onclick=${() => set({ dashed: !i.data.dashed })}>Dashed</button>` : html`<button type="button" class="wbtb" onclick=${() => open(cx, i)}>${i.kind === 'page' || i.kind === 'doc' || i.kind === 'table' ? 'Open' : i.kind === 'picture' ? '' : 'Edit'}</button>`}
 ${i.kind === 'line' ? '' : html`<button type="button" class="wbtool" aria-label="Comment on it" data-tip="Comment on it" onclick=${() => talkOn(cx, i.id)}>${pic(TOOLS[9].d, 20)}</button>
 <span class="wbsep"></span><button type="button" class="wbtb acc" onclick=${() => { S.askAbout = i.id; cx.draw(); cx.el.querySelector('#wbask')?.focus() }}>${pic('M4 5h16v11h-9l-5 4v-4H4z', 18)}Ask an agent<span class="dk"> about this</span></button>`}
-<button type="button" class="wbtool" aria-label="Take it away" data-tip="Take it away" onclick=${() => remove(cx, i.id)}>${pic('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', 20)}</button></div>`
+${COPY[i.kind] ? html`<button type="button" class="wbtool" aria-label="Make a copy" data-tip="Make a copy (Ctrl D)" onclick=${() => void again_(cx, [i])}>${pic(TWO, 20)}</button>` : ''}<button type="button" class="wbtool" aria-label="Take it away" data-tip="Take it away" onclick=${() => remove(cx, [i])}>${pic('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', 20)}</button></div>`
+}
+const TWO = 'M9 9h11v11H9zM5 15H4V4h11v1'
+/** The same for several: what can be done to all of them at once. */
+function manyBar(cx, list) {
+  const b = bounds(list), paint = list.filter((i) => i.kind === 'note' || i.kind === 'shape')
+  const tint_ = (color) => { const steps = paint.filter((i) => i.data.color !== color).map((i) => ({ id: i.id, was: { color: i.data.color }, now: { color } })); if (!steps.length) return; for (const i of paint) i.data.color = color; cx.draw(); void saveAll(cx, steps) }
+  return html`<div data-ui class="wbbar wbctx" role="toolbar" aria-label=${`For these ${list.length} things`} style=${`left:${Math.max(150, Math.min(S.w - 150, (b.x + b.w / 2) * S.z + S.x))}px;top:${Math.max(isPhone() ? 222 : 70, b.y * S.z + S.y - 12)}px`}>
+<span class="wbtb">${list.length} things</span><span class="wbsep"></span>${paint.length === list.length ? html`${COLOURS.map((c) => html`<button type="button" class=${`wbsw c-${c}`} aria-label=${c} aria-pressed=${String(paint.every((i) => i.data.color === c))} onclick=${() => tint_(c)}></button>`)}<span class="wbsep"></span>` : ''}
+<button type="button" class="wbtool" aria-label="Make a copy" data-tip="Make a copy (Ctrl D)" onclick=${() => void again_(cx, list)}>${pic(TWO, 20)}</button>
+<button type="button" class="wbtool" aria-label="Take them away" data-tip="Take them away" onclick=${() => remove(cx, list)}>${pic('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', 20)}</button></div>`
 }
 const changeWords = { made: 'made this whiteboard', put: 'put', changed: 'changed', moved: 'moved', removed: 'took away', commented: 'commented', asked: 'asked', ready: 'says it is ready', good: 'said it looks good', returned: 'put back', back: 'asked for changes', 'put back': 'put it back', brought: 'brought', level: 'let', 'took off': 'took off', left: 'left this whiteboard', archived: 'archived this whiteboard', 'brought back': 'brought it back from the archive' }
 async function sendAsk(cx, el) {
@@ -453,7 +586,7 @@ async function sendAsk(cx, el) {
 
 export function view(cx) {
   const b = board(cx); if (!b) return ''
-  const all = items(cx), sel = S.sel === null ? null : itemOf(cx, S.sel), now = S.was === null
+  const all = items(cx), sel = S.sel === null ? null : itemOf(cx, S.sel), now = S.was === null, group = chosen(cx), frame = S.drag?.kind === 'frame' ? S.drag : null
   const said = now ? talks(cx) : new Map()
   const marks = [...said].map(([k, l]) => ({ k, l: l.filter((t) => !t.done || k === `t${t.id}` && S.talk === k), at: talkAt(cx, l[0]) })).filter((m) => m.at && m.l.length)
   // an open talk: on a thing, where nothing may be said yet, or at a place
@@ -462,17 +595,18 @@ export function view(cx) {
   const grid = 28 * S.z * (S.z < 0.5 ? 4 : 1), here = b.here.filter((h) => h.creature !== null)
   const waits = b.closed ? 0 : b.waiting, fixed = still(cx), asks = namesIn('wbask', b.members, () => cx.draw(), ALL_ANSWER)
   return html`<div class=${`wb${now ? '' : ' was'}${S.drag ? ' drg' : ''}`}>
-<div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)}>
+<div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)} ondragover=${(e) => { if (drops(cx, e)) e.preventDefault() }} ondrop=${(e) => dropped(cx, e)} ondblclick=${(e) => { if (!still(cx) && !b.watched && S.tool === 'move' && !S.placing && !e.target.closest('[data-item], [data-ui]')) void putAt(cx, 'note', toWorld(cx, e)) }}>
 <div class="wbw" style=${`transform:translate(${S.x}px,${S.y}px) scale(${S.z})`}>
 ${all.filter((i) => i.kind === 'section').map((i) => calm(thing(cx, i)))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => calm(thing(cx, i)))}
 </div>
-${!all.length && now && !b.closed ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${names(b.members)} below, or put a note with the tools on the left.` : 'Put a note with the tools on the left, or put agents on this whiteboard to work with you.'}</p></div>` : ''}
+${!all.length && now && !b.closed ? html`<div class="wbempty" data-ui><h2>Nothing lies here yet</h2><p>${b.members.length ? `Ask ${names(b.members)} below, press twice where you want a note, or take a tool on the left.` : 'Press twice where you want a note, or take a tool on the left. Put agents on this whiteboard to work with you.'}</p></div>` : ''}
 ${now ? here.filter((h) => h.x !== null).map((h) => html`<div class="wbcur" key=${`c${h.creature}`} style=${`left:${h.x * S.z + S.x}px;top:${h.y * S.z + S.y}px;--k:${tint(h)}`}><svg width="26" height="30" viewBox="0 0 30 34" aria-hidden="true"><path d="M3 2l22 16-11 2-5 11z"/></svg><b>${who(h)}</b></div>`) : ''}
 ${now && S.z >= 0.2 ? all.filter((i) => (i.kind === 'section' && i.data.ready && !b.closed) || i.kind === 'doc' || i.kind === 'page' || i.kind === 'app').map((i) => over(cx, i)) : ''}
 ${marks.map(({ k, l, at }) => { const n = l.reduce((x, t) => x + t.words.length, 0), asks = l.some((t) => t.asks), by = l[0].words[0].by, p = markAt(at); return html`<button type="button" data-ui key=${`m${k}`} class=${`wbmk${asks ? ' asks' : ''}`} aria-label=${`${n} comment${n === 1 ? '' : 's'}, the first by ${who(by)}${asks ? ', waits for you' : ''}`} aria-expanded=${String(S.talk === k)} style=${`left:${p.x - 8}px;top:${p.y + 8}px`} onclick=${() => { S.talk = S.talk === k ? null : k; S.settled = false; S.draft = null; cx.draw() }}>${face(by, 28)}${n}</button>` })}
 ${openAt ? talkBox(cx, talkList, talkItem, openAt) : ''}
 ${S.draft && now ? html`<div data-ui class="wbpop wbth" role="group" aria-label="A new comment" style=${boxAt(S.draft)}><p class="wbon">A comment at this place${shutter(cx)}</p>${field(cx, { x: S.draft.x, y: S.draft.y }, 'Write a comment, or @ an agent')}</div>` : ''}
-${sel && !fixed && S.edit === null && !S.drag && S.talk === null && !S.draft ? ctxBar(cx, sel) : ''}
+${sel && !fixed && S.edit === null && !S.drag && S.talk === null && !S.draft ? group.length > 1 ? manyBar(cx, group) : ctxBar(cx, sel) : ''}
+${frame ? html`<div class="wbfr" style=${`left:${Math.min(frame.a.x, frame.b.x) * S.z + S.x}px;top:${Math.min(frame.a.y, frame.b.y) * S.z + S.y}px;width:${Math.abs(frame.a.x - frame.b.x) * S.z}px;height:${Math.abs(frame.a.y - frame.b.y) * S.z}px`}></div>` : ''}
 </div>
 
 <div data-ui class="wbbar wbtl"><a class="wbtool" href=${toAll(cx)} aria-label="All whiteboards" data-tip="All whiteboards">${pic('M15 6l-6 6 6 6', 20)}</a><h1>${b.title}</h1>${now && !fixed && (S.past.length || S.ahead.length) ? html`<button type="button" class="wbtool" aria-label="Undo" data-tip="Undo (Ctrl Z)" ?disabled=${!S.past.length} onclick=${() => turn(cx)}>${pic('M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', 19)}</button><button type="button" class="wbtool" aria-label="Do it again" data-tip="Do it again (Ctrl Y)" ?disabled=${!S.ahead.length} onclick=${() => turn(cx, true)}>${pic('M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3', 19)}</button>` : ''}${b.own !== null ? html`<span class="wbchip">Only ${nameOf(byId(b.own)) || 'it'} and you</span>` : ''}</div>
@@ -483,7 +617,7 @@ ${S.more ? moreOf(b, () => { S.more = false; cx.draw() }, () => again(cx), () =>
 ${b.closed && now ? html`<div data-ui class="wbbar wbwas arc" role="status"><span>Archived. You can look at it; nobody changes it.</span><button type="button" class="btn pri" onclick=${() => archive(b, false, () => again(cx))}>Bring it back</button></div>` : ''}
 
 ${b.watched ? html`<p data-ui class="wbhint" role="status">It lives on its own, and nobody writes to it. You can look at its whiteboard.</p>` : ''}
-${now && (b.watched || b.closed) ? '' : now ? html`<div data-ui class="wbbar wbtools" role="toolbar" aria-label="Tools" aria-orientation="vertical">${TOOLS.map((t) => html`<button type="button" class="wbtool" aria-label=${t.name} data-tip=${`${t.name} (${t.key.toUpperCase()})`} aria-pressed=${String(S.tool === t.id)} onclick=${() => { S.tool = t.id; S.from = null; cx.draw() }}>${pic(t.d)}</button>`)}</div>` : html`<div data-ui class="wbbar wbwas" role="status"><span>This is how it was ${when(S.was.at)}.</span>${b.closed ? '' : html`<button type="button" class="btn pri" onclick=${async () => { if (await ask({ title: 'Put this back?', text: 'The whiteboard becomes as it was then. How it is now is kept under “As it was”, so you can return to it.', yes: 'Put it back' })) { const id = S.was.id; S.was = null; await go(cx, () => post(`/whiteboards/${S.id}/states/${id}/back`)); fit(cx); cx.draw() } }}>Put this back</button>`}<button type="button" class="btn" onclick=${() => { S.was = null; fit(cx); cx.draw() }}>Back to now</button></div>`}
+${now && (b.watched || b.closed) ? '' : now ? html`<div data-ui class="wbbar wbtools" role="toolbar" aria-label="Tools" aria-orientation="vertical">${TOOLS.map((t) => html`<button type="button" class="wbtool" aria-label=${t.name} data-tip=${`${t.name} (${t.key.toUpperCase()})${t.id === 'move' ? ', several with Shift' : ''}`} aria-pressed=${String(S.tool === t.id)} onclick=${() => { S.tool = t.id; S.from = null; cx.draw() }}>${pic(t.d)}</button>`)}</div>` : html`<div data-ui class="wbbar wbwas" role="status"><span>This is how it was ${when(S.was.at)}.</span>${b.closed ? '' : html`<button type="button" class="btn pri" onclick=${async () => { if (await ask({ title: 'Put this back?', text: 'The whiteboard becomes as it was then. How it is now is kept under “As it was”, so you can return to it.', yes: 'Put it back' })) { const id = S.was.id; S.was = null; await go(cx, () => post(`/whiteboards/${S.id}/states/${id}/back`)); fit(cx); cx.draw() } }}>Put this back</button>`}<button type="button" class="btn" onclick=${() => { S.was = null; fit(cx); cx.draw() }}>Back to now</button></div>`}
 ${S.tool === 'line' && now ? html`<p data-ui class="wbhint" role="status">${S.from === null ? 'Press the thing the arrow starts from.' : 'Now press the thing it goes to.'}</p>` : ''}
 ${S.tool === 'comment' && now ? html`<p data-ui class="wbhint" role="status">Press a thing, or a place, to comment there.</p>` : ''}
 
@@ -507,6 +641,7 @@ function nextWaiting(cx, opening = false) {
   return true
 }
 
+const TOOLBAR = 62 // the column of tools at the left stays free
 const SIZES = [22, 19, 16, 14]
 /** Long words on a note or a shape get smaller until they fit: what is cut off nobody knows of. Measured again only when something of it changed. */
 function fitWords(n) {
@@ -527,7 +662,7 @@ export function drawn(cx) {
   for (const n of el.querySelectorAll('.wbnote, .wbshape')) fitWords(n)
   // what can be done with a thing at the edge stays inside
   const bar = el.querySelector('.wbctx')
-  if (bar && !isPhone()) { const half = bar.offsetWidth / 2 + 8, x = Number.parseFloat(bar.style.left); bar.style.left = `${Math.max(half, Math.min(S.w - half, x))}px` }
+  if (bar && !isPhone()) { const half = bar.offsetWidth / 2 + 8, x = Number.parseFloat(bar.style.left); bar.style.left = `${Math.max(half + TOOLBAR, Math.min(S.w - half, x))}px` }
   // what runs: gone with its thing; started again when its maker changed it; put into its frame once
   for (const [id, r] of S.run) {
     const i = board(cx)?.items.find((x) => x.id === id)
@@ -541,7 +676,7 @@ export function drawn(cx) {
     }
   }
   if (!hearing) { hearing = (e) => bridge(cx, e); addEventListener('message', hearing) }
-  if (!keys) { keys = (e) => onEscape(cx, e); document.addEventListener('keydown', keys) }
+  if (!keys) { const c = (e) => onCopy(cx, e); keys = { keydown: (e) => onEscape(cx, e), copy: c, cut: c, paste: (e) => onPaste(cx, e) }; for (const k in keys) document.addEventListener(k, keys[k]) }
   for (const box of cx.el.querySelectorAll('.wbrun')) {
     const id = Number(box.dataset.run), r = S.run.get(id)
     if (r && !box.firstChild) frameIn(box, r.url, `${itemOf(cx, id)?.data.title ?? 'Its page'}, running`, () => S.run.get(id) === r)
@@ -558,6 +693,6 @@ export function leave() {
   clearTimeout(S.keyT)
   for (const [id, r] of S.run) if (r.t) void keep(S.id, id, r)
   if (hearing) { removeEventListener('message', hearing); hearing = null }
-  if (keys) { document.removeEventListener('keydown', keys); keys = null }
+  if (keys) { for (const k in keys) document.removeEventListener(k, keys[k]); keys = null }
   S = fresh()
 }
