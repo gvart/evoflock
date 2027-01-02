@@ -578,6 +578,14 @@ for (const size of [{ width: 1100, height: 800 }, { width: 390, height: 844 }]) 
     await stands(n)
   }
   const address = page.url()
+  // a notice of the desktop app knows only which question it is, not where it stands
+  await page.goto(`${house.base}/#/needs/${encodeURIComponent(decodeURIComponent(address.split('/').at(-1)!))}`)
+  await expect(page).toHaveURL(address)
+  await stands(1)
+  await page.goto(`${house.base}/#/needs/k99999`)
+  await expect(page).toHaveURL(/#\/work$/)
+  await page.goto(address)
+  await stands(1)
   await page.reload()
   await stands(1)
   // once answered, the same address leads to the question as a message

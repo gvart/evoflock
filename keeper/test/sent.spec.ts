@@ -65,7 +65,7 @@ test('an agent with little room left: more for it, or its largest to choose from
   await expect(card).toContainText('Room for 369 MB more, then it can’t send any')
   await card.getByRole('button', { name: 'See its largest' }).click()
   await expect.poll(() => asked.some((q) => q.includes('order=largest') && q.includes('from=2'))).toBe(true)
-  most *= 1.5
+  await page.route('**/api/chat/files/room', async (r) => { const a = await r.fetch(); most *= 1.5; await r.fulfill({ response: a }) })
   await card.getByRole('button', { name: 'Give it 2.7 GB more' }).click()
   await expect(page.getByText('Moss has more room now.')).toBeVisible()
   await expect(card).toBeHidden()

@@ -11,6 +11,8 @@ export type Creature = {
   /** one line: what it does now, or until when it sleeps */
   line: string
   unread: number
+  /** all it wrote was read, here or elsewhere; missing where that is not known */
+  read?: true
   /** false while it lives on its own: then it can't be written to */
   talks: boolean
   /** false when the computer it lives on, or its own part of the observatory, does not answer */
@@ -26,11 +28,11 @@ export type Creature = {
 /** Something that waits for the person's yes or words. creature: null when it is of none that lives. */
 /** A connection whose sign-in has ended: only the person can sign in again. */
 export type SignedOut = { id: string; name: string }
-export type Asked = { id: string; creature: string | null; name: string | null; text: string }
+export type Asked = { id: string; creature: string | null; name: string | null; text: string; /** it only has to be looked at, or done: nobody waits for words or a yes */ look?: true; /** the project, job or whiteboard it is about */ on?: string }
 /** A job that came back and was not looked at. */
 export type Done = { job: number; run: number; creature: string; name: string; text: string }
 export type Message = { id: number; mine: boolean; text: string; at: number; readAt: number | null; time: string }
-export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[]; /** null: could not be read, or an older observatory that has no such list */ asks: Asked[] | null; done: Done[] | null; /** null or missing: could not be read, or an older home that does not say it */ signedOut?: SignedOut[] | null }
+export type Seen = { status: 'login' } | { status: 'offline' } | { status: 'ok'; creatures: Creature[]; /** null: could not be read, or an older observatory that has no such list */ asks: Asked[] | null; done: Done[] | null; /** null or missing: could not be read, or an older home that does not say it */ signedOut?: SignedOut[] | null; /** it is an hour in which the person does not want to be written to */ quiet?: true }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
 export class LoginNeeded extends Error {}
@@ -56,7 +58,7 @@ function tintOf(mood: Row): string {
 }
 
 /** One creature, from its line in /api/creatures and its own /now (null when that could not be read). */
-export function creatureFrom(row: Row, now: Row | null, unread: number): Creature {
+export function creatureFrom(row: Row, now: Row | null, unread: number | null): Creature {
   const id = String(row.id)
   const awake = row.awake === true
   const paused = now?.paused === true
@@ -69,7 +71,7 @@ export function creatureFrom(row: Row, now: Row | null, unread: number): Creatur
     tint: now ? tintOf(obj(now.mood)) : 'unknown',
     line: !now ? 'Can’t be reached' : paused ? 'Paused' : awake ? goal ?? 'Awake' : next !== null && next > at ? `Sleeps until ${clock(next, zone)}` : 'Asleep',
     body: { lifeId: num(row.lifeId), colours: Array.isArray(row.colours) ? row.colours : null, pattern: row.pattern ?? null, body: row.body ?? null },
-    unread, talks: row.mode !== 'alone', reachable: now !== null,
+    unread: unread ?? 0, ...(unread === 0 ? { read: true as const } : {}), talks: row.mode !== 'alone', reachable: now !== null,
     needs: list(now?.alerts).filter((a) => a.level === 'danger' || a.kind === 'login').map((a) => ({ kind: String(a.kind), text: str(a.text) ?? 'Something needs a look.', security: a.security === true })),
     wrote: message.direction === 'out' && wroteAt !== null && wroteText ? { text: wroteText, at: wroteAt } : null,
     drew: num(obj(now?.canvas).id) ?? str(obj(now?.canvas).id),
@@ -82,10 +84,11 @@ export function signedOutFrom(connections: Row): SignedOut[] {
 }
 /** What waits, from /api/needs. */
 export function asksFrom(needs: Row): Asked[] {
-  const asked = (w: Row, creature: string | null, name: string | null): Asked[] => { const id = str(w.id); return id ? [{ id, creature, name, text: str(w.text) ?? 'Something waits for your answer.' }] : [] }
+  const asked = (w: Row, creature: string | null, name: string | null): Asked[] => { const id = str(w.id); return id ? [{ id, creature, name, text: str(w.text) ?? 'Something waits for your answer.', ...(w.answer === 'look' || w.answer === 'done' ? { look: true as const } : {}), ...(((on) => (on && on !== name ? { on } : {}))(about(w))) }] : [] }
+  const about = (w: Row) => str(obj(w.project).name) ?? str(obj(w.job).name) ?? str(obj(w.whiteboard).title)
   return [
     ...list(needs.creatures).flatMap((c) => list(c.reasons).flatMap((r) => list(r.waits)).flatMap((w) => asked(w, ID.test(String(c.id)) ? String(c.id) : null, str(c.name)))),
-    ...list(needs.others).flatMap((w) => { const c = obj(w.creature); return asked(w, null, str(c.name)) }),
+    ...list(needs.others).flatMap((w) => { const c = obj(w.creature); return asked(w, null, str(c.name) ?? about(w)) }),
   ]
 }
 /** What came back, from /api/jobs. */
@@ -158,16 +161,16 @@ export class Observatory {
   async look(): Promise<Seen> {
     try {
       const rows = list((await this.get('/api/creatures')).creatures).filter((c) => c.alive === true && ID.test(String(c.id)))
-      const unread = obj(obj(await this.get('/api/unread').catch(ifLogin({}))).talk).byCreature
+      const reads = await this.get('/api/unread').catch(ifLogin(null)), unread = obj(reads?.talk).byCreature
       const creatures: Creature[] = []
       for (let i = 0; i < rows.length; i += AT_ONCE) {
         creatures.push(...await Promise.all(rows.slice(i, i + AT_ONCE).map(async (row) => {
           const now = await this.get(`${this.of(String(row.id))}/now`).catch(ifLogin(null))
-          return creatureFrom(row, now, num(obj(unread)[String(row.id)]) ?? 0)
+          return creatureFrom(row, now, num(obj(unread)[String(row.id)]))
         })))
       }
       const [needs, jobs, connections] = await Promise.all(['/api/needs', '/api/jobs', '/api/connections'].map((p) => this.get(p).catch(ifLogin(null))))
-      return { status: 'ok', creatures, asks: needs ? asksFrom(needs) : null, done: jobs ? doneFrom(jobs) : null, signedOut: connections ? signedOutFrom(connections) : null }
+      return { status: 'ok', creatures, asks: needs ? asksFrom(needs) : null, done: jobs ? doneFrom(jobs) : null, signedOut: connections ? signedOutFrom(connections) : null, ...(reads?.quiet === true ? { quiet: true as const } : {}) }
     } catch (err) { return { status: err instanceof LoginNeeded ? 'login' : 'offline' } }
   }
 

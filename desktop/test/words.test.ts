@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { asksFrom, creatureFrom, doneFrom, type Creature } from '../src/observatory.ts'
-import { allPaused, heading, heads, news, plain, waiting } from '../src/words.ts'
+import { allPaused, heading, heads, news, plain, stillSo, together, waiting } from '../src/words.ts'
 
 const T = Date.UTC(2026, 11, 24, 12, 0)
 const one = (id: string, over: Partial<Creature> = {}): Creature => ({ id, name: `N${id}`, awake: false, paused: false, tint: 'unknown', line: '', unread: 0, talks: true, reachable: true, needs: [], wrote: null, drew: null, body: { lifeId: 1, colours: null, pattern: null, body: null }, ...over })
@@ -102,7 +102,7 @@ test('a sign-in that ends is told once, several together as one notice, and neve
   const { news } = await import('../src/words.ts')
   const look = (signedOut: { id: string; name: string }[] | null) => ({ status: 'ok' as const, creatures: [], asks: [], done: [], signedOut })
   const hub = { id: 'c1', name: 'GitHub' }, notion = { id: 'c2', name: 'Notion' }, linear = { id: 'c3', name: 'Linear' }, more = { id: 'c4', name: 'Sentry' }
-  assert.deepEqual(news(look([]), look([hub])), [{ kind: 'needs', id: '', to: '#/connections/c1', title: 'GitHub needs you', body: 'Its sign-in has ended. Sign in again, so agents can use it.' }])
+  assert.deepEqual(news(look([]), look([hub])), [{ kind: 'needs', id: '', to: '#/connections/c1', who: 'GitHub', title: 'GitHub needs you', body: 'Its sign-in has ended. Sign in again, so agents can use it.' }])
   // still ended at the next look: nothing again
   assert.deepEqual(news(look([hub]), look([hub])), [])
   // several at once are one notice that opens the list
@@ -113,4 +113,33 @@ test('a sign-in that ends is told once, several together as one notice, and neve
   assert.deepEqual([news(look(null), look([hub])), news(look([hub]), look(null)), news(look([hub]), look([]))], [[], [], []])
   // mended and ended again later: told again
   assert.equal(news(look([]), look([hub])).length, 1)
+})
+
+test('a question is told once, as a question, and opens where it stands; what only has to be looked at asks nothing', () => {
+  const before = { ...ok(one('2', { name: 'Moss' })), asks: [] }
+  const asks = asksFrom({ creatures: [{ id: 2, name: 'Moss', reasons: [{ waits: [{ id: 'k7', text: 'Which **one**?', answer: 'words' }, { id: 'q3-9', text: 'The plan is ready.', answer: 'yes', project: { name: 'Tide clock' } }, { id: 'f2-5', text: 'No room.', answer: 'look' }] }] }], others: [{ id: 's1-2-3', text: 'It is ready.', answer: 'yes', whiteboard: { title: 'Map' } }] })
+  const l = news(before, { ...ok(one('2', { name: 'Moss', unread: 1, wrote: { text: 'Which **one**?', at: 5 } })), asks })
+  assert.deepEqual(l.map((n) => [n.kind, n.title, n.to]), [['asks', 'Moss asks you', '#/needs/k7'], ['asks', 'Moss asks you in “Tide clock”', '#/needs/q3-9'], ['asks', 'Moss needs you', '#/needs/f2-5'], ['asks', 'Map asks you', '#/needs/s1-2-3']])
+  // what it wrote besides is told too
+  assert.deepEqual(news(before, { ...ok(one('2', { name: 'Moss', wrote: { text: 'Good morning', at: 5 } })), asks: asks.slice(0, 1) }).map((n) => n.kind), ['wrote', 'asks'])
+})
+
+test('what was read or answered elsewhere is not told, and its notice goes', () => {
+  const before = ok(one('1')), wrote = { text: 'hello', at: 2 }
+  assert.deepEqual(news(before, ok(one('1', { wrote, read: true }))), [])
+  const told = news({ ...before, asks: [] }, { ...ok(one('1', { wrote, unread: 1 })), asks: [{ id: 'k1', creature: '1', name: 'N1', text: 'Tea?' }] }), keys = told.map((n) => n.key!)
+  assert.deepEqual(keys, ['wrote 1', 'ask k1'])
+  assert.deepEqual(stillSo({ ...ok(one('1', { wrote, read: true })), asks: [] }, keys), [])
+  assert.deepEqual(stillSo({ ...ok(one('1', { wrote, unread: 1 })), asks: null }, keys), keys) // not known: they stay
+  assert.deepEqual(stillSo({ status: 'offline' }, keys), keys)
+})
+
+test('many at once are one notice that says what they are', () => {
+  const n = (kind: 'wrote' | 'asks' | 'done' | 'needs', who?: string) => ({ kind, id: '1', title: '', body: '', ...(who ? { who } : {}) })
+  const four = [n('wrote', 'Ada'), n('asks', 'Pip'), n('done'), n('done')]
+  assert.equal(together(four), four)
+  assert.deepEqual(together([...four, n('asks', 'Pip'), n('wrote', 'Mira')]), [{ kind: 'asks', id: '', to: '#/work', title: '6 new things for you', body: 'Pip asks you, 2 jobs are done, Ada and Mira wrote.' }])
+  assert.equal(together([...four, n('asks')])[0]!.body, '2 things ask you, 2 jobs are done, Ada wrote.')
+  assert.equal(together(['A', 'B', 'C', 'D', 'E'].map((x) => n('wrote', x)))[0]!.body, 'A, B and 3 more wrote.')
+  assert.equal(together(['A', 'B', 'C', 'D', 'E'].map((x) => n('wrote', x)))[0]!.to, '#/')
 })

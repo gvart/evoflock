@@ -33,11 +33,11 @@ follow((s) => {
     const d = el('div', 'wait'), b = el('button', 'btn main', 'Look at it')
     b.dataset.key = w.key
     b.addEventListener('click', () => ask('look', w.key))
-    d.append(el('b', '', `${w.name} ${w.key.startsWith('ask ') ? 'asks you' : 'needs you'}`), el('p', '', w.text), b)
+    d.append(el('b', '', `${w.name} ${w.asks ? 'asks you' : 'needs you'}`), el('p', '', w.text), b)
     return d
   })
   const more = s.waiting.length - 1
-  if (more > 0) waits.push(el('p', 'more', `${more} more ${more === 1 ? 'waits' : 'wait'} for you`))
+  if (more > 0) { const b = el('button', 'more', `${more} more ${more === 1 ? 'waits' : 'wait'} for you`); b.addEventListener('click', () => ask('look', 'all')); waits.push(b) }
   fill($('waits'), waits)
 })
 $('pause').addEventListener('click', async () => { $('pause').disabled = true; await ask('pauseOrGo'); $('pause').disabled = false; $('pause').focus() })

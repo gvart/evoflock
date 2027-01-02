@@ -12,7 +12,7 @@ type Fake = { paused: boolean; seen?: boolean; alerts?: unknown[]; message?: unk
 /** An observatory of a few lines: whom it has, who is logged in, and what was asked of it. */
 function world(creatures: Record<string, Fake>) {
   const asked: string[] = [], told: Notice[] = []
-  const w = { creatures, asked, told, up: true, login: true, t: 1000, origins: [] as (string | undefined)[] }
+  const w = { creatures, asked, told, up: true, login: true, quiet: false, t: 1000, origins: [] as (string | undefined)[] }
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
   const settings = new Settings(join(mkdtempSync(join(tmpdir(), 'desk-')), 'app.json'))
   settings.set({ origin: 'http://obs:8080' })
@@ -21,7 +21,7 @@ function world(creatures: Record<string, Fake>) {
     if (!w.login) return answer(401, { error: 'login required' })
     const path = url.slice('http://obs:8080'.length)
     if (path === '/api/creatures') return answer(200, { creatures: [...Object.keys(w.creatures).map((id) => ({ id: /^\d+$/.test(id) ? Number(id) : id, name: `N${id}`, alive: true, awake: true })), { id: 99, alive: false }, { id: '../x', alive: true }] })
-    if (path === '/api/unread') return answer(404, {})
+    if (path === '/api/unread') return w.quiet ? answer(200, { quiet: true }) : answer(404, {})
     const m = /^\/api\/c\/([^/]+)\/(\w+)$/.exec(path)!
     const c = w.creatures[m[1]!]!
     if (m[2] === 'now') return answer(200, { at: w.t, paused: c.seen ?? c.paused, alerts: c.alerts ?? [], message: c.message ?? null })
@@ -32,7 +32,7 @@ function world(creatures: Record<string, Fake>) {
     c.paused = what === 'pause'
     return answer(200, { ok: true })
   }
-  const make = () => new House({ settings, observatory: (o) => new Observatory(o, fetch), changed() {}, tell: (n) => told.push(n), clock: () => w.t })
+  const make = () => new House({ settings, observatory: (o) => new Observatory(o, fetch), changed() {}, tell: (n) => told.push(...n), clock: () => w.t })
   return { w, settings, make }
 }
 
@@ -146,5 +146,22 @@ test('a house the app set up is entered with its key; one that does not know the
   s.key = null; s.t += 600_001
   await h.refresh()
   assert.equal(s.logins.length, 3, 'for a house of somebody else there is no key')
+  h.stop()
+})
+
+test('in the quiet hours nothing is told; after them what came meanwhile is, once', async () => {
+  const { w, make } = world({ 1: { paused: false }, 2: { paused: false, alerts: [] } })
+  const h = make(), login = { kind: 'login', level: 'danger', text: 'It cannot think' }
+  await h.refresh()
+  w.quiet = true
+  w.creatures[1]!.message = { direction: 'out', at: 5, text: 'Good night' }
+  w.creatures[2]!.alerts = [login]
+  await h.refresh()
+  w.creatures[2]!.alerts = []
+  await h.refresh()
+  assert.equal(w.told.length, 0)
+  w.quiet = false
+  await h.refresh(); await h.refresh()
+  assert.deepEqual(w.told.map((n) => n.title), ['N1 wrote to you']) // the other one was over by then
   h.stop()
 })
