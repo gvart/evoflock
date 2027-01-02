@@ -107,13 +107,16 @@ function overBox() {
   if (toast) toast.style.bottom = box && box.top > innerHeight / 2 ? `${Math.max(12, innerHeight - box.top + 12)}px` : ''
 }
 addEventListener('hashchange', () => { if (toast?.isConnected) for (const ms of [300, 900]) setTimeout(overBox, ms) })
+/** What the house answers is a few words, such as "no such job"; shown to a person it is a sentence. A name of a file or an
+ *  address at its beginning stays as it is. */
+export const whole = (t) => { const s = String(t ?? '').trim(); return s && `${/^\S*[._/:@\d]\S/.test(s) ? s[0] : s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? '' : '.'}` }
 /** say('Paused.', { undo: () => resume() }) */
 export function say(words, { undo, bad = false } = {}) {
   toast?.remove(); clearTimeout(toastTimer)
   const t = toast = document.createElement('div')
   t.className = 'cxt'; t.setAttribute('role', bad ? 'alert' : 'status')
-  const line = (w, u) => { draw(t, html`<span>${w}</span>${u ? html`<button type="button" onclick=${async () => { clearTimeout(toastTimer); try { await u(); line('Taken back.') } catch (err) { line(err.message) } toastTimer = setTimeout(() => t.remove(), 2500) }}>Undo</button>` : ''}`); t.classList.toggle('alone', !u) }
-  line(words, undo)
+  const line = (w, u) => { draw(t, html`<span>${w}</span>${u ? html`<button type="button" onclick=${async () => { clearTimeout(toastTimer); try { await u(); line('Taken back.') } catch (err) { line(whole(err.message)) } toastTimer = setTimeout(() => t.remove(), 2500) }}>Undo</button>` : ''}`); t.classList.toggle('alone', !u) }
+  line(bad ? whole(words) : words, undo)
   top().append(t)
   // where you write, it stands above the box and not on it
   overBox()

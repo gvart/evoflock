@@ -291,6 +291,18 @@ for (const [where, hash, label] of [['the small chat', '#/c/2', 'Your words'], [
   })
 }
 
+test('what the home answers in a few words is shown as a sentence, and the name of a file stays as it is', async ({ page }) => {
+  await enter(page, '#/c/2')
+  for (const [answer, shown] of [['no such creature', 'No such creature.'], ['notes.md is being read', 'notes.md is being read.'], ['It is full.', 'It is full.']] as const) {
+    await page.route('**/pause', (r) => r.fulfill({ status: 409, json: { ok: false, error: answer } }))
+    await page.route('**/command', (r) => r.fulfill({ status: 409, json: { ok: false, error: answer } }))
+    await page.getByRole('button', { name: 'Pause it for a while' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /tomorrow/i }).click()
+    await expect(page.locator('.cxt')).toHaveText(shown)
+    await page.unrouteAll()
+  }
+})
+
 test('pausing works from the page, and can be ended there', async ({ page }) => {
   await enter(page, '#/c/2')
   await page.getByRole('button', { name: 'Pause it for a while' }).click()

@@ -15,7 +15,7 @@ import { placeHead, crowd } from './lib/place-head.js'
 import { placeAt, placeOf, shared, talks, toAgent, toShared, viewsOf } from './lib/places.js'
 import { initPlaying } from './lib/playing.js'
 import { skeleton } from './lib/skeleton.js'
-import { did, icon, initUi, isPhone, keepFocus, say, still } from './lib/ui.js'
+import { did, icon, initUi, isPhone, keepFocus, say, still, whole } from './lib/ui.js'
 import { initNative } from './lib/native.js'
 import { askShared, sharedWords } from './lib/published.js'
 import { purpose } from './lib/purpose.js'
@@ -179,8 +179,6 @@ function drawMenu() {
 }
 
 // ---- pages
-/** What the house answers is a few words; on a page of its own it is a sentence. */
-const whole = (t) => { const s = String(t ?? '').trim(); return s && `${s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? '' : '.'}` }
 const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${whole(err.message)}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
 /** One that was only just made has no mind to read before it opens its eyes for the first time, and one whose life is over took its mind along. */
 const mindless = (c, err) => !!c && (!c.alive || c.state === 'waking') && (err.status === 503 || err.status === 409)

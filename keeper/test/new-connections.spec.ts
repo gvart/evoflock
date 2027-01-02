@@ -147,7 +147,7 @@ test('a tick that did not work is taken back', async ({ page }) => {
   await page.route('**/creatures/3', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: '{"ok":false,"error":"not now"}' }))
   const box = page.getByRole('checkbox', { name: 'Pip may use The house' })
   await box.click()
-  await expect(page.getByRole('alert')).toHaveText('not now')
+  await expect(page.getByRole('alert')).toHaveText('Not now.')
   await expect(box).not.toBeChecked()
 })
 
