@@ -57,7 +57,10 @@ export type People = {
   /** GB of memory its container may use; null for one that lives on the computer itself */ room?(id: number): number | null
 }
 export type Life = { creature: number; life: number }
-export type FileRef = { id: string; name: string; type: string; size: number }
+export type FileRef = { id: string; name: string; type: string; size: number; /** when its person erased it: only the name is left */ erased?: number }
+/** A file as the page Files lists it: with the message it came in first. */
+export type FileRow = FileRef & { at: number; word: number; room: number; creature: number | null; by: string | null; /** what else has it */ used: ('whiteboard' | 'work')[] }
+export type FileAsk = { kind?: 'pictures' | 'sounds' | 'films' | 'other'; /** 0: the person */ from?: number; largest?: boolean; skip?: number; limit?: number }
 export type RoomView = {
   id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number; /** the last message the owner has seen */ readTo: number
   /** a talk between agents: one of them made it, and the owner has said nothing in it */ among: boolean
@@ -170,6 +173,8 @@ CREATE TABLE IF NOT EXISTS heard (creature INTEGER NOT NULL, life INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS can (creature INTEGER NOT NULL, life INTEGER NOT NULL, what TEXT NOT NULL, PRIMARY KEY (creature, life));
 /* files that something outside the messages needs, by its own mark */
 CREATE TABLE IF NOT EXISTS held (file_id TEXT NOT NULL REFERENCES files(id), by TEXT NOT NULL, PRIMARY KEY (file_id, by));
+/* files that the person erased: only their names are left */
+CREATE TABLE IF NOT EXISTS erased (file_id TEXT PRIMARY KEY REFERENCES files(id), at INTEGER NOT NULL);
 /* more room for its files than everyone has */
 CREATE TABLE IF NOT EXISTS more_room (creature INTEGER PRIMARY KEY, life INTEGER NOT NULL, bytes INTEGER NOT NULL);
 /* teams that were said yes to, and what their agent heard of who is missing (team-news.ts); done: all of it */
@@ -206,6 +211,8 @@ export const typeOf = (name: string): string => TYPES[/\.([^.]+)$/.exec(name.toL
 /** Finds a name as a whole word. */
 export const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
+/** A file that nobody erased. */
+const STANDS = 'f.id NOT IN (SELECT file_id FROM erased)'
 /** What the owner said and did not take back. */
 const OWNERS = "w.creature = 0 AND w.kind = 'said' AND w.gone_at IS NULL"
 
@@ -684,7 +691,7 @@ export class Chat {
     if (v === undefined) return []
     if (!Array.isArray(v) || v.length > MAX_FILES || new Set(v).size !== v.length) throw new No(`files must be a list of up to ${MAX_FILES} files`)
     return v.map((id) => {
-      const f = typeof id === 'string' ? this.one('SELECT * FROM files WHERE id = ?', id) : undefined
+      const f = typeof id === 'string' ? this.one(`SELECT f.* FROM files f WHERE f.id = ? AND ${STANDS}`, id) : undefined
       if (!f || (by && (f.creature !== by.creature || f.life !== by.life))) throw new No('no such file', 404)
       return { id: f.id as string, name: f.name as string, type: f.type as string, size: f.size as number }
     })
@@ -872,7 +879,7 @@ export class Chat {
     return fits < MAX_FILE ? { most: fits, why: `the disk of this home is nearly full: a file may be up to ${mb(fits)} now` } : { most: MAX_FILE, why: 'a file may be up to 1 GB' }
   }
   /** What its files take here: the same content, sent again, lies on the disk once and counts once. */
-  private keptOf(creature: number): number { return (this.one('SELECT coalesce(sum(size), 0) AS n FROM (SELECT max(f.size) AS size FROM files f LEFT JOIN file_sums s ON s.id = f.id WHERE f.creature = ? GROUP BY coalesce(s.sum, f.id))', creature) as { n: number }).n }
+  private keptOf(creature: number): number { return (this.one(`SELECT coalesce(sum(size), 0) AS n FROM (SELECT max(f.size) AS size FROM files f LEFT JOIN file_sums s ON s.id = f.id WHERE f.creature = ? AND ${STANDS} GROUP BY coalesce(s.sum, f.id))`, creature) as { n: number }).n }
   private moreFor(l: Life): number { return (this.one('SELECT bytes FROM more_room WHERE creature = ? AND life = ?', l.creature, l.life)?.bytes as number | undefined) ?? 0 }
   /** More room for its files here, for good: so many percent of what everyone has, and never more than `most` percent in all. */
   giveRoom(id: number, percent: number, most: number): void {
@@ -904,13 +911,65 @@ export class Chat {
     const day = this.now() - DAY
     this.run('DELETE FROM word_files WHERE word_id IN (SELECT id FROM words WHERE gone_at < ?)', day)
     for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files) AND id NOT IN (SELECT file_id FROM held)', this.now() - DAY, this.now() - 30 * DAY)) {
+      this.run('DELETE FROM erased WHERE file_id = ?', f.id as string)
       this.run('DELETE FROM files WHERE id = ?', f.id as string)
       this.run('DELETE FROM file_sums WHERE id = ?', f.id as string)
       rmSync(this.fileAt(f.id as string), { force: true })
     }
   }
   private filesIn(wordId: number): FileRef[] {
-    return this.all('SELECT f.id, w.name, f.type, f.size FROM word_files w JOIN files f ON f.id = w.file_id WHERE w.word_id = ? ORDER BY w.pos', wordId) as unknown as FileRef[]
+    return this.all('SELECT f.id, w.name, f.type, f.size, e.at AS erased FROM word_files w JOIN files f ON f.id = w.file_id LEFT JOIN erased e ON e.file_id = f.id WHERE w.word_id = ? ORDER BY w.pos', wordId).map(({ erased, ...f }) => (erased === null ? f : { ...f, erased })) as unknown as FileRef[]
+  }
+  /** What was kept with files in it, such as a job, with what is true of them now: whether one was erased meanwhile. */
+  asNow<T>(v: T): T {
+    const gone = new Map(this.all('SELECT file_id, at FROM erased').map((r) => [r.file_id as string, r.at as number]))
+    if (!gone.size) return v
+    const walk = (x: unknown): unknown => {
+      if (Array.isArray(x)) return x.map(walk)
+      if (!x || typeof x !== 'object') return x
+      const o = Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)])), at = 'size' in o && typeof o.id === 'string' ? gone.get(o.id) : undefined
+      return at === undefined ? o : { ...o, erased: at }
+    }
+    return walk(v) as T
+  }
+
+  wasErased(id: string): boolean { return this.one('SELECT 1 AS y FROM erased WHERE file_id = ?', id) !== undefined }
+
+  /** All files that stand in a message, each once. */
+  allFiles(q: string, o: FileAsk = {}): { files: FileRow[]; more: boolean } {
+    const where = [STANDS], args: (string | number)[] = [], words = q.trim() ? lookFor(q) : null, limit = Math.min(200, o.limit || 60)
+    if (q.trim() && !words) return { files: [], more: false }
+    if (words) { const n = sift(this.db, words, 'n.name'); where.push(n.sql); args.push(...n.args) }
+    if (o.kind === 'other') where.push(...(['pictures', 'sounds', 'films'] as const).map((k) => `f.type NOT LIKE '${KINDS[k]}'`))
+    else if (o.kind) { where.push('f.type LIKE ?'); args.push(KINDS[o.kind]) }
+    if (o.from !== undefined) { where.push('f.creature = ?'); args.push(o.from) }
+    const l = this.all(`SELECT f.id, n.name, f.type, f.size, f.creature, f.life, min(w.id) AS word, w.at, w.room_id, w.name AS by FROM files f JOIN word_files n ON n.file_id = f.id JOIN words w ON w.id = n.word_id AND w.gone_at IS NULL
+      WHERE ${where.join(' AND ')} GROUP BY f.id ORDER BY ${o.largest ? 'f.size DESC, ' : ''}word DESC, n.pos LIMIT ? OFFSET ?`, ...args, limit + 1, o.skip ?? 0)
+    return { more: l.length > limit, files: l.slice(0, limit).map((r) => ({
+      id: r.id as string, name: r.name as string, type: r.type as string, size: r.size as number, at: r.at as number, word: r.word as number, room: r.room_id as number,
+      creature: r.creature === PERSON ? null : r.creature as number, by: r.creature === PERSON ? null : this.toPerson(r.by, r.creature, r.life), used: this.usesOf(r.id as string),
+    })) }
+  }
+  private usesOf(id: string): ('whiteboard' | 'work')[] { return [...new Set(this.all('SELECT by FROM held WHERE file_id = ?', id).map((h) => ((h.by as string).startsWith('whiteboard:') ? 'whiteboard' as const : 'work' as const)))] }
+  /** What all files take on the disk, and whose they are. `most`: what one may have in all; null for the person. */
+  filesRoom(): { files: number; free: number; of: { creature: number | null; files: number; size: number; most: number | null }[] } {
+    const disk = statfsSync(this.folder), many = new Map(this.all(`SELECT f.creature, count(*) AS n FROM files f WHERE ${STANDS} GROUP BY f.creature`).map((r) => [r.creature as number, r.n as number]))
+    const of = [...many].map(([id, files]) => { const life = id === PERSON ? null : this.people.life(id); return { creature: id === PERSON ? null : id, files, size: this.keptOf(id), most: life ? MAX_KEPT + this.moreFor({ creature: id, life: life.id }) : null } }).sort((a, b) => b.size - a.size)
+    return { files: of.reduce((n, x) => n + x.files, 0), free: disk.bavail * disk.bsize, of }
+  }
+  /** Erases files for good, at the word of the person. Their names stay where they were sent. One on a whiteboard is a part of it, and stays. */
+  eraseFiles(ids: unknown): { erased: number; freed: number } {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((x) => typeof x !== 'string' || !FILE_ID.test(x))) throw new No('ids must be a list of 1 to 200 files')
+    const gone = this.tx(() => {
+      const l = [...new Set(ids as string[])].map((id) => this.one(`SELECT f.id, f.name, f.size FROM files f WHERE f.id = ? AND ${STANDS}`, id)).filter((f) => f !== undefined)
+      for (const f of l) if (this.usesOf(f.id as string).includes('whiteboard')) throw new No(`${f.name} stands on a whiteboard; take it off there first`, 409)
+      for (const f of l) { this.run('INSERT INTO erased VALUES (?, ?)', f.id as string, this.now()); this.run('DELETE FROM file_sums WHERE id = ?', f.id as string) }
+      return l
+    })
+    // the last name of a content takes it along: only then is there more room
+    let freed = 0
+    for (const f of gone) { const at = this.fileAt(f.id as string); if ((statSync(at, { throwIfNoEntry: false })?.nlink ?? 0) === 1) freed += f.size as number; rmSync(at, { force: true }) }
+    return { erased: gone.length, freed }
   }
   /** A file, for the owner, or for a creature that was given it or sent it. */
   /** Which creature gave a file to the chat; null: the person, or no such file. */
@@ -1137,14 +1196,14 @@ export class Chat {
   /** Files that were sent, by name, the newest first. */
   findFiles(l: Looked, most: number): { word: number; room: number; name: string; at: number; creature: number | null; by: string | null }[] {
     const has = sift(this.db, l, 'f.name')
-    return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id WHERE w.gone_at IS NULL AND ${has.sql} ORDER BY w.id DESC LIMIT ?`, ...has.args, most)
+    return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id JOIN files x ON x.id = f.file_id WHERE w.gone_at IS NULL AND x.id NOT IN (SELECT file_id FROM erased) AND ${has.sql} ORDER BY w.id DESC LIMIT ?`, ...has.args, most)
       .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: this.toPerson(r.by, r.creature, r.life) }))
   }
 
   /** The files of agents that an agent sent, the newest first: `file` is where one lies. */
   sentAgents(maxBytes: number, most: number): { file: string; name: string; at: number; creature: number; life: number; /** the name it had then; null: it had none */ by: string | null }[] {
     return this.all(`SELECT f.file_id, f.name, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id JOIN files x ON x.id = f.file_id
-      WHERE w.gone_at IS NULL AND w.creature <> ? AND f.name LIKE '%.genome' AND x.size <= ? ORDER BY w.at DESC LIMIT ?`, PERSON, maxBytes, most)
+      WHERE w.gone_at IS NULL AND w.creature <> ? AND x.id NOT IN (SELECT file_id FROM erased) AND f.name LIKE '%.genome' AND x.size <= ? ORDER BY w.at DESC LIMIT ?`, PERSON, maxBytes, most)
       .map((r) => ({ file: r.file_id as string, name: r.name as string, at: r.at as number, creature: r.creature as number, life: r.life as number, by: r.by === NEWCOMER ? null : r.by as string | null }))
   }
 

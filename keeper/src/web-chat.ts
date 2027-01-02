@@ -5,7 +5,7 @@ import type { Afar } from './afar.ts'
 import { Board } from './board.ts'
 import { REMOTE_BASE } from './board-server.ts'
 import { quotes, type CatchAnswer, type Heard } from './catch-up.ts'
-import { Chat, KINDS, No, type BrainWord, type Kind, type Life, type People, type RoomView, type WordView } from './chat.ts'
+import { Chat, KINDS, No, type BrainWord, type FileAsk, type Kind, type Life, type People, type RoomView, type WordView } from './chat.ts'
 import { pageOf, sendFile, syncTalk, takeFile } from './chat-serve.ts'
 import type { CatchCommand, Command, Result } from './helper.ts'
 import { tiesOf, type Feelings } from './ties.ts'
@@ -235,6 +235,17 @@ export function chatRoutes(c: ChatContext) {
       const strangers = pairs(ch.strangers(members)), id = ch.openRoom(b.name, members, local(b.lead))
       return { ok: true, room: unread(ch.rooms().find((r) => r.id === id)!), strangers }
     }
+    if (method === 'GET' && at === '/files') {
+      const kind = q.get('kind') || undefined, from = q.get('from') || undefined
+      if (kind !== undefined && !['pictures', 'sounds', 'films', 'other'].includes(kind)) throw new No('kind must be pictures, sounds, films or other')
+      const who = from === undefined ? undefined : from === 'you' ? 0 : Number(local(from))
+      if (who !== undefined && !Number.isInteger(who)) throw new No('from must be you or an agent')
+      for (const id of c.people.ids()) if (!isAfar(id) && c.people.life(id)) sync(ch, id)
+      const key = <T extends { creature: number | null }>(x: T) => ({ ...x, creature: x.creature === null ? null : id_(x.creature) }), l = ch.allFiles((q.get('q') ?? '').slice(0, 200), { kind: kind as FileAsk['kind'], from: who, largest: q.get('order') === 'largest', skip: num('skip'), limit: num('limit') })
+      const room = ch.filesRoom()
+      return { files: l.files.map(key), more: l.more, room: { ...room, of: room.of.map(key) } }
+    }
+    if (method === 'POST' && at === '/files/erase') return { ok: true, ...ch.eraseFiles((await body()).ids) }
     if (method === 'POST' && at === '/files') return { ok: true, file: await takeFile(ch, req, null, q.get('name')) }
     const f = /^\/files\/([a-f0-9]{24})$/.exec(at)
     if (method === 'GET' && f) {

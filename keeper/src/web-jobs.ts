@@ -162,7 +162,7 @@ export function jobRoutes(c: JobContext) {
     async route(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
       const skills = path === '/api/skills' && req.method === 'GET'
       if (!skills && path !== '/api/jobs' && !path.startsWith('/api/jobs/')) return false
-      try { c.json(res, 200, skills ? await skilled(q.get('q')) : await answer(req, path.slice('/api/jobs'.length), q)) } catch (err) {
+      try { c.json(res, 200, skills ? await skilled(q.get('q')) : c.chat().asNow(await answer(req, path.slice('/api/jobs'.length), q))) } catch (err) {
         if (!(err instanceof No)) { console.error('web: jobs', err); c.json(res, 500, { ok: false, error: 'the jobs failed; the log has the details' }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
       }
       return true

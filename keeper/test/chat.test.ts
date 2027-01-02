@@ -452,6 +452,39 @@ test('Find finds a file by its name as well, where it is asked to', () => {
   assert.deepEqual(chat.find('heron').map((m) => m.id), [b])
 })
 
+test('all files of all chats: by kind, by whom, by name, the largest first; one is erased and its name stays', () => {
+  const { chat, me, upload, now } = world(), r = chat.openRoom('kitchen', [1, 2]), attic = chat.openRoom('attic', [2, 3])
+  const film = upload(me(1), 'cut.mp4', 'x'.repeat(900)), pic = upload(null, 'perch.png', 'xx'), zip = upload(null, 'footage.zip', 'x'.repeat(50))
+  upload(null, 'never sent.txt')
+  chat.sayAs(me(1), { room: 1, text: 'the cut', files: [film.id] })
+  const two = chat.say(r, { text: 'both', files: [pic.id, zip.id] }).id
+  chat.pass(two, attic)
+  const names = (q = '', o: Parameters<typeof chat.allFiles>[1] = {}) => chat.allFiles(q, o).files.map((f) => f.name)
+  assert.deepEqual(names(), ['perch.png', 'footage.zip', 'cut.mp4'])
+  assert.deepEqual(names('', { largest: true }), ['cut.mp4', 'footage.zip', 'perch.png'])
+  assert.deepEqual([names('', { kind: 'films' }), names('', { kind: 'other' }), names('', { from: 1 }), names('', { from: 0 }), names('foot')], [['cut.mp4'], ['footage.zip'], ['cut.mp4'], ['perch.png', 'footage.zip'], ['footage.zip']])
+  const first = chat.allFiles('', { limit: 2 }), next = chat.allFiles('', { limit: 2, skip: 2 })
+  assert.deepEqual([first.more, next.more, next.files.map((f) => f.name)], [true, false, ['cut.mp4']])
+  assert.deepEqual(chat.allFiles('cut').files[0], { ...film, at: T0, word: chat.find('cut')[0]!.id, room: r, creature: 1, by: 'Alba', used: [] })
+  chat.hold([film], 'run 7'); chat.hold([pic], 'whiteboard:3')
+  assert.deepEqual(chat.allFiles('cut').files[0]!.used, ['work'])
+  no(() => chat.eraseFiles([film.id, pic.id]), /perch\.png stands on a whiteboard/, 409)
+  assert.ok(chat.file(film.id, null), 'then none of them is erased')
+  no(() => chat.eraseFiles([]), /1 to 200/)
+  now.t += 1000
+  assert.deepEqual(chat.eraseFiles([film.id, film.id]), { erased: 1, freed: 900 })
+  assert.deepEqual(chat.eraseFiles([film.id]), { erased: 0, freed: 0 })
+  assert.equal(chat.file(film.id, null), null)
+  assert.ok(chat.wasErased(film.id))
+  assert.deepEqual(names(), ['perch.png', 'footage.zip'])
+  assert.deepEqual(chat.find('cut')[0]!.files, [{ ...film, erased: now.t }])
+  assert.deepEqual(chat.asNow({ job: 1, files: [film, zip] }), { job: 1, files: [{ ...film, erased: now.t }, zip] })
+  no(() => chat.say(r, { files: [film.id] }), /no such file/)
+  const room = chat.filesRoom()
+  assert.deepEqual([room.files, room.of.map((x) => [x.creature, x.files])], [3, [[null, 3]]])
+  assert.ok(room.free > 0)
+})
+
 test('a room that is named after something long ends after a whole word, and says that there was more', () => {
   const { chat } = world(), name = (n: string) => { const id = chat.openRoomLike(n, [1, 2]); return chat.rooms().find((r) => r.id === id)!.name }
   assert.equal(name('A rather long name for a book about birds of the balcony'), 'A rather long name for a book about birds of the…')
