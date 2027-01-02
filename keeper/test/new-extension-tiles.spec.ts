@@ -38,3 +38,27 @@ test('Home shows a tile for the widget of each connected extension: its answer, 
   await page.locator('.fr-g').screenshot({ path: '/tmp/extension-tiles.png' })
   expect(wrong).toEqual([])
 })
+
+test('a tile whose service gave nothing says why and what to do: sign in again leads to the connection, a slow one keeps what it had', async ({ page }) => {
+  const wrong: string[] = []
+  const tiles = [
+    { ...tile('github', 'GitHub', { name: 'Wait for you', show: 'list' }, [{ title: 'fix: the clock shows summer time' }], true), why: 'ended' },
+    { ...tile('notion', 'Notion', { name: 'Recent pages', show: 'list' }, [], true), why: 'slow' },
+    { ...tile('vercel', 'Vercel', { name: 'Sites', show: 'list' }, [{ title: 'tide-clock' }], true), why: 'busy' },
+  ]
+  await page.route('**/api/extension-tiles', (route) => route.fulfill({ json: { tiles } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${house.base}/#/front`)
+  await page.getByLabel('Password').waitFor()
+  page.on('pageerror', (e) => wrong.push(String(e)))
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  const github = page.getByRole('link', { name: 'GitHub: Sign in to GitHub again' })
+  await expect(github).toContainText('Its sign-in has ended. Open it to sign in'); await expect(github).toContainText('Needs you')
+  await expect(github).toHaveAttribute('href', '#/connections/c-github')
+  await expect(page.getByRole('link', { name: 'Notion: Notion is slow to answer' })).toContainText('What it says shows here as soon as it comes')
+  const vercel = page.getByRole('link', { name: 'Vercel: 1 site' })
+  await expect(vercel).toContainText('As it was'); await expect(vercel).toHaveAttribute('href', '#/connections')
+  await page.locator('.fr-g').screenshot({ path: '/tmp/pics/tiles-why.png' })
+  expect(wrong).toEqual([])
+})

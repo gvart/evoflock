@@ -34,6 +34,12 @@ test('a strip that is empty or waits says so in one sentence', () => {
   assert.match(none, /Nothing waits for you, and the last builds are fine/); assert.doesNotMatch(none, /<ul/)
   assert.match(text(stripCard([{ ...GITHUB, parts: [] }])), /gvart did not answer\./)
   assert.match(text(stripCard([{ ...GITHUB, parts: [{ ...GITHUB.parts[0], old: true }] }], { now: NOW })), /As it was/)
+  // why it is silent, and what to do: a sign-in that ended leads to the connection, also when older lines still stand there
+  const ended = text(stripCard([{ ...GITHUB, parts: GITHUB.parts.map((p) => ({ ...p, items: [], old: true, why: 'ended' })) }], { now: NOW }))
+  assert.match(ended, /Sign in to gvart again\. Its sign-in has ended\. Open it to sign in\. <a href="#\/connections\/[\w-]+">Open gvart<\/a>/)
+  assert.match(text(stripCard([{ ...GITHUB, parts: [{ ...GITHUB.parts[0], old: true, why: 'ended' }] }], { now: NOW })), /<a class="k-chip need" href="#\/connections\/[\w-]+">Sign in again<\/a>/)
+  assert.match(text(stripCard([{ ...GITHUB, parts: [{ ...GITHUB.parts[0], old: true, why: 'slow' }] }], { now: NOW })), /As it was, slow to answer/)
+  assert.match(text(stripCard([{ ...GITHUB, parts: GITHUB.parts.map((p) => ({ ...p, items: [], old: true, why: 'busy' })) }], { now: NOW })), /gvart asks to wait\. It was asked too often/)
   // what must be chosen for this project first
   const waits = { ...LINEAR, parts: [], needs: [{ key: 'project', name: 'Project in Linear' }] }
   assert.match(text(stripCard([waits])), /Asking Linear what there is/)

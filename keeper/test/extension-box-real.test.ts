@@ -4,10 +4,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Boxes } from '../src/extension-box.ts'
+import { answerOf, shape } from '../src/extension-read.ts'
 
 const runtime = process.env.BOX_RUNTIME, image = process.env.BOX_IMAGE
 test('in a real container a program is nobody, writes only /tmp, has no network and no capability, and leaves no container behind', { skip: !runtime || !image ? 'set BOX_RUNTIME and BOX_IMAGE to run it' : false }, async (t) => {
@@ -29,4 +30,19 @@ test('in a real container a program is nobody, writes only /tmp, has no network 
   boxes.end()
   await new Promise((r) => setTimeout(r, 3000))
   assert.equal(execFileSync(runtime!, ['ps', '-a', '--filter', 'name=extension-box-', '--format', '{{.Names}}'], { encoding: 'utf8' }).trim(), '')
+})
+
+test('the example to copy (docs/examples/shelf) answers its reads in a real container, passes its own errors on, and leaves no container behind', { skip: !runtime || !image ? 'set BOX_RUNTIME and BOX_IMAGE to run it' : false }, async (t) => {
+  const from = join(import.meta.dirname, '..', '..', 'docs', 'examples', 'shelf'), dir = mkdtempSync(join(tmpdir(), 'shelf-')), e = JSON.parse(readFileSync(join(from, 'evoflock-extension.json'), 'utf8'))
+  cpSync(from, dir, { recursive: true }); chmodSync(dir, 0o755); for (const f of readdirSync(dir)) chmodSync(join(dir, f), 0o444)
+  const boxes = new Boxes({ runtime: runtime!, image: image!, memoryLimit: true, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } })
+  t.after(() => boxes.end())
+  assert.deepEqual(await boxes.tools('shelf', dir, e.program), [{ name: 'list_books', reads: true }, { name: 'get_book', reads: true }])
+  const all = shape(e.reads.all, answerOf(await boxes.use('shelf', dir, e.program, 'list_books', {})))
+  assert.equal(all.items.length, 4)
+  const one = shape(e.reads.book, answerOf(await boxes.use('shelf', dir, e.program, 'get_book', { id: 'tides' })))
+  assert.deepEqual(one.items[0], { title: 'The Book of Tides', author: 'William Thomson', state: 'reading', share: 0.7 })
+  await assert.rejects(boxes.use('shelf', dir, e.program, 'get_book', { id: 'nope' }), /no book nope/)
+  boxes.end(); await new Promise((r) => setTimeout(r, 3000))
+  assert.equal(execFileSync(runtime!, ['ps', '-aq', '--filter', 'name=extension-box-']).toString().trim(), '')
 })

@@ -29,7 +29,7 @@ import { Refused as NotCalled } from './formats.ts'
 import { askFor, BOXED, boxedId, fits, pressFor, type Pressed } from './extension-ask.ts'
 import type { Boxes } from './extension-box.ts'
 import { answerOf, fill } from './extension-read.ts'
-import { builtIn, cardItem, cardOf, Reads } from './extension-reads.ts'
+import { builtIn, cardItem, cardOf, Reads, type Why } from './extension-reads.ts'
 import { readExtension, type Extension } from './extension.ts'
 import { Sealed } from './seal.ts'
 import { Invalid } from './settings.ts'
@@ -81,14 +81,14 @@ export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: bool
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
 /** A link as the card of an extension: which extension and which of its cards, what its reads picked, and whether the service was silent so that this is what it said before. */
 /** The widget of an extension for one connection, as Home shows it: what it is, and what its read picked. `old`: the service was silent, so this is what it said before. */
-export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number }
+export type TileView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; widget: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string }; items: Record<string, unknown>[]; more: boolean; old: boolean; at: number; /** when old: why the service gave nothing (extension-reads.ts Why), so that the tile says what to do */ why?: Why }
 /** One thing to choose for a connection. `chosen`: its value, also when the service offers only one and so nobody was asked. `old`: the service is silent, these are the ones it named before. */
 export type ChoiceView = { key: string; name: string; options: { value: string; show: string }[]; chosen: string | null; old: boolean }
 /** The panel of an extension for one connection in one project. `needs`: what must be chosen for this project first; then no part is read. A part that never answered is left out. */
 export type StripView = { extension: string; name: string; connection: { id: string; name: string; icon: string }; panel: { name: string; empty?: string }; needs: { key: string; name: string }[]
-  parts: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string; items: Record<string, unknown>[]; more: boolean; old: boolean }[] }
+  parts: { name: string; show: string; by?: string; names?: Record<string, string>; empty?: string; items: Record<string, unknown>[]; more: boolean; old: boolean; why?: Why }[] }
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
-export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; try: string[] }
+export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; why?: Why; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
 export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
 /** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
@@ -114,6 +114,8 @@ const TYPES = ['text', 'web', 'email', 'secret', 'key', 'money', 'number', 'yesn
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 const MAX_GUIDE = 6000, MAX_OWN_KINDS = 50, MAX_CONNECTIONS = 200
 const TEST_MS = 20_000
+/** How long a screen waits for a service before it shows what stood there before. The asking goes on for its next look. */
+const SCREEN_MS = 4000
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const only = (o: Record<string, unknown>, keys: string[]) => { if (Object.keys(o).some((k) => !keys.includes(k))) throw new Refused(400, `only these can be given: ${keys.join(', ')}`) }
 const line = (v: unknown, what: string, max: number): string => {
@@ -419,7 +421,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     const iconOf = (x: Connection): string => (x.kind === BOXED ? 'spark' : itsKind(x).icon)
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
-    const put = (x: Connection) => save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) })
+    const put = (x: Connection) => { save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) }); /* it was signed in again or changed: what failed before is asked at once */ readers.get(dir)?.reads.mended(x.id) }
     /** What an extension lets a person choose once for the whole connection, in the order of its file: a later one may want an earlier one. */
     const choosable = (p: Extension, project = false) => Object.entries(p.choose ?? {}).filter(([, ch]) => (ch.per === 'project') === project)
     const numbered = (v: unknown): number | undefined => { if (v === undefined) return undefined; if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 1e9) throw new Refused(400, 'project must be the number of a project'); return v as number }
@@ -566,8 +568,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         const all = places().flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
         const tiles = await Promise.all(all.slice(0, 20).map(async ({ x, p }): Promise<TileView | null> => {
           try {
-            const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read, await chosenFor(x, p))
-            return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at }
+            const got = await readerOf(dir, relay).get(x.id, p, p.widget!.read, await chosenFor(x, p), { within: SCREEN_MS })
+            return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, widget: { name: p.widget!.name, show: p.widget!.show, ...(p.widget!.by ? { by: p.widget!.by } : {}), ...(p.widget!.names ? { names: p.widget!.names } : {}), ...(p.widget!.empty ? { empty: p.widget!.empty } : {}) }, items: got.items.slice(0, 30), more: got.more || got.items.length > 30, old: got.old === true, at: got.at, ...(got.old && got.why ? { why: got.why } : {}) }
           } catch { return null /* never answered, or it needs something chosen first: no tile, rather than a wrong one */ }
         }))
         return yes({ tiles: tiles.filter((t): t is TileView => t !== null) })
@@ -672,7 +674,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           }
           const reader = readerOf(dir, relay)
           const read = needs.length ? [] : await Promise.all(parts.map(async (part): Promise<StripView['parts'][number] | null> => {
-            try { const got = await reader.get(x.id, p, part.read, vars); return { name: part.name, show: part.show, ...(part.by ? { by: part.by } : {}), ...(part.names ? { names: part.names } : {}), ...(part.empty ? { empty: part.empty } : {}), items: got.items.slice(0, 50), more: got.more || got.items.length > 50, old: got.old === true } } catch { return null }
+            try { const got = await reader.get(x.id, p, part.read, vars, { within: SCREEN_MS }); return { name: part.name, show: part.show, ...(part.by ? { by: part.by } : {}), ...(part.names ? { names: part.names } : {}), ...(part.empty ? { empty: part.empty } : {}), items: got.items.slice(0, 50), more: got.more || got.items.length > 50, old: got.old === true, ...(got.old && got.why ? { why: got.why } : {}) } } catch { return null }
           }))
           return { extension: p.id, name: p.name, connection: { id: x.id, name: x.name, icon: iconOf(x) }, panel: { name: panel.name, ...(panel.empty ? { empty: panel.empty } : {}) }, needs, parts: read.filter((r): r is StripView['parts'][number] => r !== null) }
         }))

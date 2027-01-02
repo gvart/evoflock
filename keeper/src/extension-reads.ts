@@ -46,7 +46,19 @@ export async function cardItem(reads: Reads, connection: string, extension: Exte
 
 /** What a read gave: its items, when they were asked, and how sure that is. `old`: the service did not answer this time, so
  *  this is what it said before. `failed`: so many askings in a row went wrong. */
-export type Got = { items: Item[]; more: boolean; at: number; old?: true; failed?: number; says?: string }
+export type Got = { items: Item[]; more: boolean; at: number; old?: true; failed?: number; says?: string; /** why it is old, so that a screen can say what to do */ why?: Why }
+/** Why a service gave nothing this time. `ended`: its sign-in has ended, and only the person can mend that. `refused`: it
+ *  says no to this key or this question. `busy`: it asks to wait, or was asked too often. `slow`: it took too long.
+ *  `down`: it could not be reached, or answered with an error of its own. */
+export type Why = 'ended' | 'refused' | 'busy' | 'slow' | 'down'
+export function whyOf(e: unknown): Why {
+  const status = Number((e as { status?: unknown })?.status), says = e instanceof Error ? e.message : String(e ?? '')
+  if (/sign-in .*has ended|has to sign in again|nobody has signed in|sign in again/i.test(says)) return 'ended'
+  if (status === 429 || /\b429\b|too often|too many|rate limit/i.test(says)) return 'busy'
+  if (status === 401 || status === 403 || /\b(401|403)\b|not allowed|may not|refus|forbidden|unauthori[sz]ed/i.test(says)) return 'refused'
+  if (status === 504 || status === 408 || /too long|timed? ?out|in time|aborted/i.test(says)) return 'slow'
+  return 'down'
+}
 /** What is asked of a service for an extension. `tool` with its input, or `get` with its path: the one who asks adds the sign-in. */
 export type Asking = { tool: string; input: unknown } | { get: string }
 export type Asks = {
@@ -81,7 +93,7 @@ export class Reads {
   }
   /** A read's items. `fresh`: ask now, though not more often than once a minute. Without it, what was answered within the
    *  read's own time is given as it is. */
-  async get(connection: string, extension: Extension, name: string, vars: Vars = {}, o: { fresh?: boolean } = {}): Promise<Got> {
+  async get(connection: string, extension: Extension, name: string, vars: Vars = {}, o: { fresh?: boolean; /** for a screen: wait no longer than this. What stood there before is given as old, and the asking goes on for the next look */ within?: number } = {}): Promise<Got> {
     const read = this.way(connection, extension, name)
     if (read.own) throw new Error('what the home recorded itself is not asked of a service')
     const asking: Asking = read.tool ? { tool: read.tool, input: fill(read.input ?? {}, vars) } : { get: fillPath(read.get!, vars) }
@@ -91,21 +103,24 @@ export class Reads {
     // after a failure the next asking waits longer each time, up to an hour
     const wait = had?.failed ? Math.min(least * 2 ** (had.failed - 1), 3_600_000) : o.fresh ? least : Math.max(own, least)
     if (had && age < wait) return had
-    const running = this.open.get(id)
-    if (running) return running
-    const p = this.ask(connection, key, id, read, asking, had).finally(() => this.open.delete(id))
-    this.open.set(id, p)
-    return p
+    let p = this.open.get(id)
+    if (!p) { p = this.ask(connection, key, id, read, asking, had).finally(() => this.open.delete(id)); this.open.set(id, p) }
+    if (o.within === undefined) return p
+    // a screen does not wait for a slow service: it gets what stood there, marked, and the answer is there at its next look
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<Got>((yes) => { timer = setTimeout(() => yes({ items: had?.items ?? [], more: had?.more ?? false, at: had?.at ?? this.now(), old: true, why: 'slow', says: 'it takes long to answer' }), o.within) })
+    p.catch(() => {})
+    return Promise.race([p, late]).finally(() => clearTimeout(timer))
   }
   private async ask(connection: string, key: string, id: string, read: Read, asking: Asking, had: Got | undefined): Promise<Got> {
     const day = Math.floor(this.now() / DAY), c = this.count.get(connection), n = c?.day === day ? c.n : 0
     let got: Got
-    if (n >= LIMITS.day) got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: had?.failed, says: 'it was asked too often today' }
+    if (n >= LIMITS.day) got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: had?.failed, says: 'it was asked too often today', why: 'busy' }
     else {
       this.count.set(connection, { day, n: n + 1 })
       try { got = { ...shape(read, answerOf(await this.with.ask(connection, asking))), at: this.now() } }
       // a later answer that fails never wipes what stood there: it is given again, and said to be old
-      catch (e) { got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: (had?.failed ?? 0) + 1, says: e instanceof Error ? e.message.slice(0, 200) : 'it did not answer' } }
+      catch (e) { got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: (had?.failed ?? 0) + 1, says: e instanceof Error ? e.message.slice(0, 200) : 'it did not answer', why: whyOf(e) } }
     }
     this.held.set(id, got)
     if (read.keep !== false && !got.old) {
@@ -126,6 +141,11 @@ export class Reads {
   /** The reads that failed so often that the home's health should say so. */
   failing(): { connection: string; read: string; failed: number; says: string }[] {
     return [...this.held].filter(([, g]) => (g.failed ?? 0) >= LIMITS.failures).map(([id, g]) => { const [connection, key] = id.split(' '); return { connection: connection!, read: key!.split('/').slice(0, 2).join('/'), failed: g.failed!, says: g.says ?? '' } })
+  }
+  /** The person signed in again or changed the connection: what failed before is asked at once at the next look, not after
+   *  the wait that the failures built up. What stood there stays until the new answer comes. */
+  mended(connection: string): void {
+    for (const [id, g] of this.held) if (id.startsWith(`${connection} `) && g.old) this.held.set(id, { ...g, at: 0, failed: undefined })
   }
   /** A connection was removed: everything borrowed from its service is gone, now. */
   erase(connection: string): void {

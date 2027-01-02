@@ -16,7 +16,9 @@ const day = (t, now) => { const d = new Date(t), n = new Date(now); return d.toD
 export function says(t, now) {
   const w = t.widget, l = t.items, n = l.length, some = `${count(n)}${t.more ? ' or more' : ''}`
   const none = { answer: w.empty || `Nothing in ${low(w.name)}`, line: '' }
-  if (w.show === 'list') return n ? { answer: `${some} ${low(w.name)}`, line: l.slice(0, 2).map((x) => words(x.title)).filter(Boolean).join(', ') } : none
+  // one thing: "1 waits for you", "1 site", never "1 wait for you" or "1 sites"
+  const one = (name) => (n !== 1 || t.more ? name : /^wait /.test(name) ? name.replace(/^wait /, 'waits ') : name.replace(/([^s])s$/, '$1'))
+  if (w.show === 'list') return n ? { answer: `${some} ${one(low(w.name))}`, line: l.slice(0, 2).map((x) => words(x.title)).filter(Boolean).join(', ') } : none
   if (w.show === 'count') {
     if (!n) return none
     const by = new Map(); for (const x of l) { const k = words(x[w.by]) || 'other'; by.set(k, (by.get(k) ?? 0) + 1) }
@@ -44,13 +46,23 @@ export function says(t, now) {
   }
   return null
 }
+/** What to say when a service gave nothing, by the reason the home names: the fact, what happens next or what to do, and
+ *  whether the person is needed (then the tile and the chip are amber). */
+export function silent(name, why) {
+  return ({
+    ended: { answer: `Sign in to ${name} again`, line: 'Its sign-in has ended. Open it to sign in', short: 'Sign in again', needs: true },
+    refused: { answer: `${name} says no`, line: 'It refuses this sign-in or key. Open it to look', short: 'It says no', needs: true },
+    busy: { answer: `${name} asks to wait`, line: 'It was asked too often. It is asked again later', short: 'It asks to wait' },
+    slow: { answer: `${name} is slow to answer`, line: 'What it says shows here as soon as it comes', short: 'Slow to answer' },
+  })[why] ?? { answer: `${name} did not answer`, line: 'It is asked again in a while', short: 'Did not answer' }
+}
 /** One tile for Home: { key, to, label, whose, answer, line, drawn }. `sign(icon, size)` draws the connection's sign. */
 export function tileOf(t, { sign = null, now = Date.now() } = {}) {
   // silence is not "nothing": only a service that answered can say that there is nothing
-  const known = says(t, now), s = known && t.old && !t.items.length ? { answer: `${t.name} did not answer`, line: 'It is asked again in a while' } : known
+  const why = t.old ? silent(t.name, t.why) : null, known = says(t, now), s = known && t.old && (!t.items.length || why.needs) ? { answer: why.answer, line: why.line } : known
   if (!s) return null
   const from = t.connection.name === t.name ? '' : t.connection.name
-  return { key: `${t.extension}-${t.connection.id}`, to: '#/connections', label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length ? html`<span class="k-chip">As it was</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
+  return { key: `${t.extension}-${t.connection.id}`, to: why?.needs ? `#/connections/${t.connection.id}` : '#/connections', ...(why?.needs ? { needs: true } : {}), label: `${t.name}: ${s.answer}`, whose: { sign: sign?.(t.connection.icon, 22) ?? '', name: t.name, from, right: t.old && t.items.length && !why.needs ? html`<span class="k-chip">As it was</span>` : why?.needs ? html`<span class="k-chip need">Needs you</span>` : '' }, answer: s.answer, line: s.line, drawn: s.drawn ?? '' }
 }
 
 let held = [], raw_ = [], at = 0, asking = false

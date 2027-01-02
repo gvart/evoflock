@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { builtIn, cardItem, cardOf, LIMITS, Reads, type Asking, type Kept } from '../src/extension-reads.ts'
+import { builtIn, cardItem, cardOf, LIMITS, Reads, type Asking, type Kept, whyOf } from '../src/extension-reads.ts'
 import type { Extension } from '../src/extension.ts'
 
 const { extensions, bad } = builtIn(join(import.meta.dirname, '..', 'extensions'))
@@ -112,4 +112,47 @@ test('a link finds its card, and the card gets all its reads gave, a later one w
   assert.equal((await cardItem(h.reads, 'c2', p, 0, found.vars))!.item.extra, undefined)
   down = 'get_issue'
   assert.equal(await cardItem(h.reads, 'c3', p, 0, found.vars), null)
+})
+test('why a service gave nothing is told: its sign-in ended, it refuses, it asks to wait, it is down', async () => {
+  const no = (status: number, says: string) => Object.assign(new Error(says), { status })
+  for (const [err, why] of [[no(422, 'the sign-in at Linear has ended. Your person has to sign in again on the page of this connection'), 'ended'], [no(409, 'nobody has signed in at Linear for this connection yet'), 'ended'], [no(403, 'Linear answered 403'), 'refused'], [no(401, 'it answered 401'), 'refused'], [no(429, 'it answered 429'), 'busy'], [no(504, 'Linear took too long'), 'slow'], [new Error('it could not be reached'), 'down'], [no(502, 'Linear answered 500'), 'down'],
+    // the home's own sentences, as connection-call.ts and extension-ask.ts say them
+    [no(502, 'it answered with an error (403)'), 'refused'], [no(502, 'it answered with an error (429)'), 'busy'], [no(502, 'it took too long to answer'), 'slow'], [no(502, 'it could not be reached'), 'down'], [no(503, 'it cannot be asked right now'), 'down'], [no(422, 'The sign-in at GitHub has ended. Sign in again on the page of this connection'), 'ended']] as const) {
+    assert.equal(whyOf(err), why, err.message)
+    let fails = false
+    const h = home(() => { if (fails) throw err; return issues('One') })
+    await h.reads.get('c1', linear, 'mine'); fails = true; h.t.now += 6 * MIN
+    const got = await h.reads.get('c1', linear, 'mine')
+    assert.deepEqual([got.items.length, got.old, got.why], [1, true, why], 'what stood there is kept, with the reason')
+  }
+})
+test('a screen does not wait for a slow service: it gets what stood there, and the answer is there at its next look', async () => {
+  const open: ((v: unknown) => void)[] = []
+  let slow = false
+  const h = home(() => (slow ? new Promise((yes) => { open.push(yes) }) : issues('One')))
+  await h.reads.get('c1', linear, 'mine'); slow = true; h.t.now += 6 * MIN
+  const t0 = Date.now(), got = await h.reads.get('c1', linear, 'mine', {}, { within: 60 })
+  assert.ok(Date.now() - t0 < 1000)
+  assert.deepEqual([got.items.map((x) => x.title), got.old, got.why], [['One'], true, 'slow'])
+  // a second look while it is still asked starts no second asking, and does not wait either
+  const again = await h.reads.get('c1', linear, 'mine', {}, { within: 30 })
+  assert.deepEqual([again.why, h.asked.length], ['slow', 2])
+  // one that has nothing yet gets nothing, said to be slow, rather than an error
+  const first = await h.reads.get('c9', linear, 'mine', {}, { within: 30 })
+  assert.deepEqual([first.items, first.old, first.why], [[], true, 'slow'])
+  open[0]!(issues('One', 'Two')); await new Promise((r) => setTimeout(r, 10))
+  const then = await h.reads.get('c1', linear, 'mine', {}, { within: 30 })
+  assert.deepEqual([then.items.map((x) => x.title), then.old], [['One', 'Two'], undefined])
+})
+test('after the person mended a connection it is asked at once, not after the wait that failures built up', async () => {
+  let ended = false
+  const h = home(() => { if (ended) throw Object.assign(new Error('the sign-in at Linear has ended'), { status: 422 }); return issues('One') })
+  await h.reads.get('c1', linear, 'mine'); ended = true
+  for (const wait of [6 * MIN, MIN, 2 * MIN, 4 * MIN]) { h.t.now += wait; await h.reads.get('c1', linear, 'mine') }
+  const n = h.asked.length
+  ended = false; h.t.now += MIN
+  assert.equal((await h.reads.get('c1', linear, 'mine')).why, 'ended', 'still waiting: it failed four times')
+  h.reads.mended('c1')
+  const got = await h.reads.get('c1', linear, 'mine')
+  assert.deepEqual([got.old, got.why, h.asked.length], [undefined, undefined, n + 1])
 })
