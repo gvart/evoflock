@@ -119,7 +119,12 @@ done
 
 say "claude code"
 if [[ ! -x /home/creature/.local/bin/claude ]]; then
-  as_creature bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
+  # fetched whole before it runs; a lost connection gets three tries
+  for i in 1 2 3; do
+    as_creature timeout 1200 bash -c 'set -o pipefail; s=$(curl -fsSL --connect-timeout 20 --max-time 120 https://claude.ai/install.sh) && bash -c "$s"' && [[ -x /home/creature/.local/bin/claude ]] && break
+    [[ $i != 3 ]] || { echo "Claude Code could not be fetched from claude.ai. Is this computer online? Run this again, and it goes on from here." >&2; exit 1; }
+    sleep $((i * 5))
+  done
 fi
 as_creature /home/creature/.local/bin/claude --version
 
@@ -136,7 +141,12 @@ else
   rm -f /tmp/engine.bundle
 fi
 # behind the firewall it cannot fetch anything; what it has was installed before
-[[ -e /etc/creatures/creature-sudoers && -d /home/creature/engine/node_modules ]] || (cd /home/creature/engine && as_creature npm ci --omit=dev --no-audit --no-fund)
+[[ -e /etc/creatures/creature-sudoers && -d /home/creature/engine/node_modules ]] || for i in 1 2 3; do
+  # one lost connection among some hundred ends npm
+  (cd /home/creature/engine && as_creature timeout 900 npm ci --omit=dev --no-audit --no-fund) && break
+  [[ $i != 3 ]] || { echo "The packages that an agent runs on could not be fetched from registry.npmjs.org. Is this computer online? Run this again, and it goes on from here." >&2; exit 1; }
+  sleep $((i * 5))
+done
 
 say "keeper code"
 install -d -m 0750 -o root -g keeper /opt/keeper

@@ -16,7 +16,8 @@ RUN apt-get update \
  && usermod -aG creature keeper
 # what the test of a model runs, as keeper-probe
 COPY deploy/container/pi/ /opt/pi/
-RUN npm ci --prefix /opt/pi --ignore-scripts --omit=dev --no-audit --no-fund \
+# one lost connection among some hundred ends npm, so it gets three tries
+RUN { for i in 1 2 3; do [ "$i" = 1 ] || sleep 10; npm ci --prefix /opt/pi --ignore-scripts --omit=dev --no-audit --no-fund && break; done; test -x /opt/pi/node_modules/.bin/pi; } \
  && chmod -R a+rX /opt/pi \
  && npm cache clean --force \
  && rm -rf /root/.npm
