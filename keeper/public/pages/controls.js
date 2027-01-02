@@ -1,5 +1,5 @@
 // Pausing one creature, when its long sleep starts, whether you may talk to it, and the end of its life.
-import { of, post } from '../lib/api.js'
+import { get, of, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { house, nameOf, refresh, stateOf } from '../lib/house.js'
 import { empty } from '../lib/parts.js'
@@ -8,6 +8,7 @@ import { ask, did, pick, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { frame } from './app-frame.js'
 import { overBox } from './home-caretaker.js'
+import { countsOnIt } from '../lib/counts-on.js'
 import { kindOf, slotsOf } from './day-paint.js'
 import { letItCome, letItLive, mayCome } from './on-task.js'
 import { quiet } from './team-parts.js'
@@ -67,7 +68,8 @@ function living(cx, c) {
     : html`<section class="bx ctp"><div><h2 class="h2">Only when you need it</h2><p>It can come for a task and be gone again after. Between tasks it does nothing and costs nothing.</p></div><button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${turn(letItCome)}>Let it come for a task</button></section>`
 }
 async function end(cx, c, word) {
-  if (!await ask({ title: `End ${nameOf(c)}’s life now?`, text: KEPT(c), yes: 'End this life', no: 'Keep it', red: true })) return
+  const starts = (await quiet(get('/starts')))?.starts ?? []
+  if (!await ask({ title: `End ${nameOf(c)}’s life now?`, text: countsOnIt(c, nameOf(c), { jobs: house.jobs ?? [], projects: house.projects ?? [], starts }) + KEPT(c), yes: 'End this life', no: 'Keep it', red: true })) return
   cx.set({ busy: true })
   const ok = await did(() => of(cx.id).post('/creature/end', { name: word }), `${nameOf(c)}’s life is over.`)
   if (ok) { await refresh(); cx.go('home', { c: c.id }) }
