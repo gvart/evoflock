@@ -55,7 +55,7 @@ export type One = { name: string | null; reasons: Reason[]; news?: News; spent: 
 type Id = number | string
 export type Row = { id: Id; name: string | null; host: string | null; level: Reason['level']; at: number | null; reasons: Reason[]; spent: Spent; /** from a host that does not answer now: when it last did */ seenAt?: number }
 export type Later = { id: string; until: number }
-type Machine = { kind: string; level: string; at: number | null; text: string; creatures: Id[] }
+type Machine = { kind: string; level: string; at: number | null; text: string; creatures: Id[]; quiet?: true }
 /** `what`: not one of them, but one kind of question, of which nobody knows now whether any waits. */
 type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs' | 'whiteboards' | 'talk' | 'temporary' | 'files'; why: 'unreadable' | 'unreachable' | 'old' }
 /** What waits and belongs to none of the rows, as whoever it was about is dead or cannot be read. */
@@ -138,7 +138,7 @@ export class Gathering {
     this.v.total++
     if (o === 'unreadable') { this.v.unseen.push({ id, name, why: o }); return }
     this.v.spentToday += o.spent.today
-    for (const a of o.machine) this.machine({ kind: a.kind, level: a.level, at: a.at, text: a.text, creatures: [id] })
+    for (const a of o.machine) this.machine({ kind: a.kind, level: a.level, at: a.at, text: a.text, creatures: [id], ...(a.quiet ? { quiet: true as const } : {}) })
     if (o.news) this.v.news.push({ id, name: o.name, reason: o.news })
     if (!o.reasons.length) return
     const reasons = [...o.reasons].sort((a, b) => RANK[a.level] - RANK[b.level])

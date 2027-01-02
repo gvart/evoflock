@@ -28,6 +28,7 @@ test("what a wake is told of its projects; nothing without one", () => {
 });
 
 test("news of a project is quoted, and what this engine does not know is left out", () => {
+  assert.match(workNews({ what: "due", name: "G", step: 2, title: "Sign", words: "has to be done by 2027-03-06, in 3 days: the hall is free only until then", lead: true })!, /In the project "G", step 2, "Sign" has to be done by 2027-03-06, in 3 days: the hall is free only until then\. That day cannot move\. You are in charge/);
   assert.match(workNews({ what: "queue", name: "G", words: "26 wait for a check, only Isla checks", lead: true })!, /In the project "G" more work waits for a check than those who check can take: 26 wait for a check, only Isla checks\. You are in charge: make another one of the team a checker with project_lead \(do role, role checker, who\)/);
   assert.match(workNews({ what: "goal", name: "G", by: "person", words: "Bank transfer only." })!, /changed what the project "G" is for. It says now: "Bank transfer only." Nothing is to do for it now/);
   assert.match(workNews({ what: "goal", name: "G", by: "person", words: "Bank transfer only.", step: 2, title: "Pay" })!, /You are at step 2, "Pay": see whether it still fits before you go on, and say on its ticket what no longer does\.$/);

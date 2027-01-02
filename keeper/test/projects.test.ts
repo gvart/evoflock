@@ -128,6 +128,27 @@ test('one who comes later gets the results and their files, without names it doe
   assert.equal(chat.file(f, me(4)), null)
 })
 
+test('whoever plans may give a short name to a project its person wrote as one sentence, and the tickets take their letters from it', () => {
+  const { all, act, chat } = world()
+  const wish = 'Plan my flat move on 28 March: from Mill Lane 4 to Harbour Street 12, two rooms'
+  const { id } = all.create({ about: wish, team: [1, 2], lead: 3, most: 4 })
+  assert.equal(all.get(id).code, 'FLAT')
+  const steps = [{ title: 'Offers', who: 'Moss' }, { title: 'Carry the boxes', who: 'your person' }]
+  act(3, 'plan', { steps, name: 'Moving home' })
+  assert.deepEqual([all.get(id).name, all.get(id).code, all.get(id).about], ['Moving home', 'MOVI', wish])
+  assert.equal(all.get(id).steps[1]!.who, null, 'what only the person can do is a step of theirs')
+  assert.equal(chat.rooms().find((r) => r.id === all.get(id).room)?.name, 'Moving home', 'its chat is called the same')
+  assert.ok(all.log(id).some((l) => l.what === 'named' && l.words === 'Moving home'))
+  // a name its person chose stays
+  const own = all.create({ name: 'Our wedding', about: 'In June, eighty guests', team: [1, 2], lead: 3, most: 4 }).id
+  act(3, 'plan', { project: own, steps: [{ title: 'Guests', who: 'Moss' }], name: 'Party' })
+  assert.deepEqual([all.get(own).name, all.get(own).code], ['Our wedding', 'WEDD'])
+  // when its person renames it, its chat is renamed with it
+  all.change(own, { name: 'Wedding in June' })
+  assert.equal(chat.rooms().find((r) => r.id === all.get(own).room)?.name, 'Wedding in June')
+  assert.throws(() => act(3, 'plan', { project: id, steps, name: 'x'.repeat(41) }), /name of the project/)
+})
+
 test('the one in charge plans, and nothing begins before the owner says yes', () => {
   const { all, act, news, states } = world()
   const { id, state } = all.create({ name: 'A song', team: [1, 2], lead: 3, most: 4 })
@@ -1526,4 +1547,99 @@ test('a long queue before the check is said once to whoever is in charge; a new 
   for (const n of held(1).slice(0, 3)) { act(1, 'take', { step: n }); act(1, 'pass', { step: n, text: 'Tried.' }) }
   all.settle()
   assert.equal(all.get(p.id).queue, null)
+})
+
+test('a ticket can have a day that cannot move, told to whoever is in charge three days before; and it can wait for somebody outside without being stuck', () => {
+  const { all, act, news, now } = world()
+  const p = all.start(all.create({ name: 'Wedding', team: [1, 2, 3], lead: 1, most: 5, steps: [{ title: 'Sign the contract', who: 2, after: [] }, { title: 'Book the office', who: 3, after: [] }] }).id)
+  const at = (n: number) => step(all, p.id, n), day = (d: number) => { const t = new Date(now.t + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  assert.deepEqual([at(1).due, at(1).outside], [null, null], 'a ticket has neither until somebody sets it')
+  // its person sets the day; nobody is told anew for that
+  news(1); news(2)
+  all.stepChange(p.id, at(1).id, { due: day(10), dueWhy: 'the hall is free only until then' })
+  assert.deepEqual([at(1).due, news(2)], [{ on: day(10), why: 'the hall is free only until then', left: 10 }, []])
+  assert.throws(() => all.stepChange(p.id, at(1).id, { due: 'Friday' }), /written like/)
+  all.settle(); assert.deepEqual(news(1), [], 'ten days before, nothing is said')
+  now.t += 7 * 86_400_000; all.settle()
+  const told = news(1).filter((n) => n[0] === 'due')
+  assert.equal(told.length, 1); assert.equal(at(1).due?.left, 3)
+  assert.match(all.log(p.id).find((l) => l.what === 'due')!.words!, /has to be done by .+, in 3 days: the hall is free only until then/)
+  all.settle(); assert.equal(news(1).filter((n) => n[0] === 'due').length, 0, 'said once')
+  // whoever is in charge sets one too, and takes it away
+  act(1, 'ticket', { step: 2, due: day(1), due_why: 'the office closes' }); assert.equal(at(2).due?.left, 1)
+  assert.throws(() => act(2, 'ticket', { step: 2, due: day(2) }), /in charge/)
+  act(1, 'ticket', { step: 2, due: null }); assert.equal(at(2).due, null)
+  // waiting for somebody outside: put aside with whom, and woken on the day
+  act(3, 'take', { step: 2 })
+  assert.throws(() => act(3, 'leave', { step: 2, outside: 'The registry office' }), /what you asked them for/)
+  act(3, 'leave', { step: 2, text: 'Asked by mail for 11:00 on 14 June.', outside: 'The registry office', look_in: 7 })
+  assert.deepEqual([at(2).state, at(2).outside?.who, at(2).outside!.look! - now.t], ['waits', 'The registry office', 7 * 86_400_000])
+  assert.ok(all.log(p.id).some((l) => l.what === 'waits outside' && /^The registry office: Asked by mail/.test(l.words ?? '')))
+  assert.equal(all.waiting().some((w) => w.kind === 'stuck'), false, 'it is not stuck, and does not come to its person')
+  // taken up again, it waits for nobody
+  act(3, 'take', { step: 2 }); assert.equal(at(2).outside, null)
+  // done, its day is told no more
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Signed.' })
+})
+
+test('a ticket that comes back is one ticket with counted rounds: done, it stands there again on its day with whoever did it, and the project is not over', () => {
+  const { all, act, news, now } = world()
+  const p = all.start(all.create({ name: 'Job search', team: [1, 2], lead: 1, most: 5, show: 'end', steps: [{ title: 'Look for new posts', who: 2, after: [] }] }).id)
+  const at = () => step(all, p.id, 1), day = (d: number) => { const t = new Date(now.t + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  assert.equal(at().again, null, 'a ticket is done once until somebody says otherwise')
+  assert.throws(() => all.stepChange(p.id, at().id, { again: { every: 'week', on: 9 } }), /0 to 6/)
+  const inThree = new Date(now.t + 3 * 86_400_000).getDay()
+  all.stepChange(p.id, at().id, { again: { every: 'week', on: inThree } })
+  assert.deepEqual(at().again, { every: 'week', on: inThree, round: 1, next: day(3), late: false, past: [] })
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Three new posts, one fits.' })
+  if (at().state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.equal(at().state, 'done')
+  assert.equal(all.get(p.id).state, 'running', 'all it has is done, and it is not over: one of them comes back')
+  news(2); all.settle(); assert.equal(at().state, 'done', 'before its day it lies with what is done')
+  now.t += 3 * 86_400_000; all.settle()
+  assert.deepEqual([at().state === 'done', at().again!.round, at().again!.next, at().result], [false, 2, day(7), null], 'on its day the same ticket is there again, empty, at round 2')
+  assert.deepEqual(at().again!.past.map((r) => [r.round, r.result]), [[1, 'Three new posts, one fits.']], 'what the round gave is kept')
+  assert.ok(news(2).some((n) => n[0] === 'step'), 'whoever did it is told')
+  assert.ok(all.log(p.id).some((l) => l.what === 'round' && l.words === '2'))
+  // its next day comes while the round is open: still one ticket, and done then counts once
+  now.t += 8 * 86_400_000; all.settle()
+  assert.deepEqual([at().again!.late, at().again!.round], [true, 2])
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Nothing new.' })
+  if (at().state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  all.settle()
+  assert.deepEqual([at().state, at().again!.round, at().again!.late], ['done', 2, false], 'it does not come back at once for the day that was missed')
+  // whoever is in charge says how often too, and that it is done once: then the project can end
+  assert.throws(() => act(2, 'ticket', { step: 1, again: null }), /in charge/)
+  act(1, 'ticket', { step: 1, again: { every: 'days', on: 2 } }); assert.equal(at().again!.next, day(2))
+  act(1, 'ticket', { step: 1, again: null }); assert.equal(at().again, null)
+})
+
+test('a project keeps count of its person\'s own money: what a ticket costs them, paid or promised, against what it may cost; rounds that were paid stay in the sum', () => {
+  const { all, act, now } = world()
+  const p = all.start(all.create({ name: 'Wedding', team: [1, 2], lead: 1, most: 5, show: 'end', steps: [{ title: 'Book the hall', who: 2, after: [] }, { title: 'Pay the band each month', who: 2, after: [] }] }).id)
+  const at = (n: number) => step(all, p.id, n), money = () => all.get(p.id).money
+  assert.deepEqual([money(), at(1).cost], [null, null], 'nothing of it until something costs them')
+  all.stepChange(p.id, at(1).id, { cost: 1200 })
+  assert.deepEqual([at(1).cost, money()], [{ amount: 1200, paid: false }, { coin: '$', budget: null, paid: 0, promised: 1200, left: null }])
+  assert.throws(() => all.stepChange(p.id, at(1).id, { cost: -5 }), /above 0/)
+  assert.throws(() => all.stepChange(p.id, at(2).id, { paid: true }), /what it costs first/)
+  all.change(p.id, { budget: 5000, coin: '€' })
+  assert.throws(() => all.change(p.id, { coin: '12' }), /sign or letters/)
+  // whoever is in charge notes a cost too; nobody else
+  act(1, 'ticket', { step: 2, cost: 300.5 })
+  assert.throws(() => act(2, 'ticket', { step: 2, cost: 1 }), /in charge/)
+  all.stepChange(p.id, at(1).id, { paid: true })
+  assert.deepEqual(money(), { coin: '€', budget: 5000, paid: 1200, promised: 300.5, left: 3499.5 })
+  assert.ok(all.log(p.id).some((l) => l.what === 'cost' && l.words === '1200 paid'))
+  // a done ticket can still be paid: the bill comes after
+  act(2, 'take', { step: 2 }); act(2, 'hand_in', { step: 2, text: 'Asked for the bill.' })
+  if (at(2).state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  all.stepChange(p.id, at(2).id, { again: { every: 'days', on: 1 } }); all.stepChange(p.id, at(2).id, { paid: true })
+  assert.equal(money()!.paid, 1500.5)
+  // its next round costs the same, promised anew, and what was paid stays counted
+  now.t += 86_400_000; all.settle()
+  assert.deepEqual([at(2).again!.round, at(2).cost, money()!.paid, money()!.promised], [2, { amount: 300.5, paid: false }, 1500.5, 300.5])
+  // over what it may cost: left goes below nothing
+  all.stepChange(p.id, at(1).id, { cost: 4000 }); assert.equal(money()!.left, 5000 - 4000 - 300.5 - 300.5)
+  all.stepChange(p.id, at(1).id, { cost: null }); assert.equal(at(1).cost, null)
 })

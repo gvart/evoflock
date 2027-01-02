@@ -34,7 +34,9 @@ export function stepNow(p) {
   return by('asks', 'shown', 'stuck') ?? by('working') ?? by('ready') ?? (p.endless ? l.find((s) => s.lab) : l.find((s) => s.state === 'waits' && !s.aside) ?? by('waits')) ?? null
 }
 /** "3 of 5 steps", or "12 tried, 7 helped" of one without an end. */
-export const farSays = (p) => (p.endless ? `${p.endless.tried} tried, ${p.endless.helped} helped` : `${p.done} of ${p.of} steps`)
+/** What the pieces of a project are called: tickets where it has a board, steps where one agent works alone or it has no end. */
+export const unitOf = (p) => (!p.alone && !p.endless ? (p.of === 1 ? 'ticket' : 'tickets') : p.of === 1 ? 'step' : 'steps')
+export const farSays = (p) => (p.endless ? `${p.endless.tried} tried, ${p.endless.helped} helped` : `${p.done} of ${p.of} ${unitOf(p)}`)
 /** "today at 09:00", "tomorrow at 09:00", "on Monday at 09:00" */
 const next = (ms) => { const d = Math.round((midnight(ms) - midnight(Date.now())) / DAY); return `${d < 1 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? `on ${weekday(ms)}` : `on ${date(ms)}`} at ${clock(ms)}` }
 /** Of one without an end that does nothing now: when it goes on. */
@@ -81,7 +83,7 @@ const SHORT = 16, FEW = 5
 function way(p, now, on) {
   const l = p.steps.filter((s) => s.state !== 'dropped'), state = (s) => (s.state === 'done' ? 'ok' : s === now ? 'go' : '')
   if (!l.length) return ''
-  return html`<div class=${on ? 'wpw' : 'wpw calm'}>${l.length <= FEW && l.every((s) => s.title.length <= SHORT) ? steps(l.map((s) => ({ name: s.title, state: state(s) }))) : segs(l.map(state), `${p.done} of ${p.of} steps done`)}</div>`
+  return html`<div class=${on ? 'wpw' : 'wpw calm'}>${l.length <= FEW && l.every((s) => s.title.length <= SHORT) ? steps(l.map((s) => ({ name: s.title, state: state(s) }))) : segs(l.map(state), `${p.done} of ${p.of} ${unitOf(p)} done`)}</div>`
 }
 export function workCard(id, name) {
   const k = known.get(id)

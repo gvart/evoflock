@@ -105,10 +105,10 @@ test('one ticket: what it is about, what was written on it, how soon, where it s
 
 test('the Overview: numbers held against something, panels, arranged by hand, and a change of an agent that can be undone', async ({ page }) => {
   const wrong = await enter(house, page, at(), { width: 1440, height: 900 })
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your plan’s week'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your subscription’s week'])
   await expect(page.locator('.k-fig').first()).toContainText('it began today')
   await expect(page.getByRole('region', { name: 'The board' })).toContainText('In progress')
-  await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba In charge/, /^Moss/, /^Pip/])
+  await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba Leads/, /^Moss/, /^Pip/])
   // what waits is answered right here: the ticket of one's own from the test before
   const waits = page.getByRole('group', { name: 'Waits for you' })
   await expect(waits).toContainText('Your turn: Choose the thumbnail')
@@ -126,10 +126,10 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await page.getByRole('button', { name: 'The team: up' }).isDisabled()
   // by dragging too: a number before another, a panel into another column and back before another panel
   const fig = (t: string) => page.locator('.poe').filter({ hasText: t }), names = page.locator('.pon_.ed .k-fig > span'), bar = (t: string) => page.locator('.pox > .pot_').filter({ hasText: t })
-  await fig('Of your plan’s week').dragTo(fig('Time for a ticket'))
-  await expect(names).toHaveText(['Done in 7 days', 'Of your plan’s week', 'Time for a ticket', 'Open tickets'])
-  await fig('Time for a ticket').dragTo(fig('Of your plan’s week'))
-  await expect(names).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await fig('Of your subscription’s week').dragTo(fig('Time for a ticket'))
+  await expect(names).toHaveText(['Done in 7 days', 'Of your subscription’s week', 'Time for a ticket', 'Open tickets'])
+  await fig('Time for a ticket').dragTo(fig('Of your subscription’s week'))
+  await expect(names).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   await bar('The team').dragTo(page.getByRole('group', { name: 'Column 1 of 3' }).getByRole('combobox'))
   await expect(page.getByRole('group', { name: 'Column 1 of 3' }).locator('.pox b').last()).toHaveText('The team')
   await bar('The team').dragTo(page.getByLabel('The words of the note'))
@@ -137,7 +137,7 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await page.getByRole('button', { name: 'At work now: take away' }).click()
   await page.getByRole('button', { name: 'Keep it' }).click()
   await expect(page.getByText('The Overview is arranged.')).toBeVisible()
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   await expect(page.getByRole('region', { name: 'Tickets of Moss' }).getByRole('link', { name: 'Record the voice' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Note' }).locator('strong')).toHaveText('Friday')
   await expect(page.getByRole('region', { name: 'At work now' })).toHaveCount(0)
@@ -153,14 +153,14 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await expect(by.getByRole('button', { name: 'Ask me first' })).toHaveCount(0)
   await by.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByText('The page is as it was before.')).toBeVisible()
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   await expect(by).toHaveCount(0)
   // asked first, one of the team only suggests: the page says what would differ, and stays until a yes
   const suggest = async () => { work.step(2, 'overview', { project: (work.projects.seenBy({ creature: 2, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Tide clock film')!.project, overview: { numbers: ['open', 'came'] } }); await page.reload() }
   await suggest()
   const wants = page.getByRole('region', { name: 'Moss suggests another Overview' })
-  await expect(wants).toContainText('It adds “Came in, 7 days”, and takes away “Done in 7 days”, “Time for a ticket”, “Of your plan’s week”.')
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(wants).toContainText('It adds “Came in, 7 days”, and takes away “Done in 7 days”, “Time for a ticket”, “Of your subscription’s week”.')
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   await wants.getByRole('button', { name: 'No, keep mine' }).click()
   await expect(page.getByText('The page stays as it is.')).toBeVisible()
   await expect(wants).toHaveCount(0)
@@ -169,7 +169,7 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await expect(page.locator('.k-fig > span')).toHaveText(['Open tickets', 'Came in, 7 days'])
   await expect(wants).toHaveCount(0)
   await by.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   // this layout for every project: then "back" leads to that one, and Evoflock's comes back for all with one press
   await page.getByRole('button', { name: 'Arrange' }).click()
   await page.getByRole('button', { name: 'Use for all my projects' }).click()
@@ -178,13 +178,13 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await page.getByRole('button', { name: 'Arrange' }).click()
   await page.getByRole('button', { name: 'Back to the layout of all projects' }).click()
   await expect(page.getByText('It is the layout of all your projects again.')).toBeVisible()
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your plan’s week', 'Open tickets'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Of your subscription’s week', 'Open tickets'])
   await expect(page.getByRole('region', { name: 'Note' })).toHaveCount(0)
   expect((await get(page)).overview).toMatchObject({ own: false, all: true })
   // and the layout the home brings
   await page.getByRole('button', { name: 'Arrange' }).click()
   await page.getByRole('button', { name: 'Evoflock’s layout for all again' }).click()
-  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your plan’s week'])
+  await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your subscription’s week'])
   expect((await get(page)).overview.own).toBe(false)
   expect(wrong).toEqual([])
 })
@@ -403,7 +403,7 @@ test('what the team’s only checker built does not look checked: the board and 
   const card = page.getByRole('link', { name: /^FERR-1, Read the timetable/ })
   await expect(card).toContainText('Nobody else checked it')
   await card.click()
-  await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip built it, and nobody else in the team checks.')
+  await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip did it, and nobody else in the team checks.')
 })
 
 test('a team that lost its checker says so once on the Overview, with a way to name another or to leave it so', async ({ page }) => {
@@ -515,7 +515,100 @@ test('a long queue before the check stands in the team panel with what whoever i
   // the person can add somebody who checks; what waits is shared out
   await line.getByRole('combobox', { name: 'Who else checks' }).click()
   await page.getByRole('option', { name: 'Alba' }).click()
-  await expect(line).toContainText(/Alba, Pip check, since .+\. You made Alba a checker\./)
+  await expect(line).toContainText(/Alba, Pip check, since .+\. You asked Alba to check too\./)
   const held = (who: number) => P.get(id).steps.filter((s) => s.station === 'check' && s.who?.id === who).length
   await expect.poll(() => [held(3), held(1)]).toEqual([5, 5])
+})
+
+test('a ticket shows the day it has to be done by and whom it waits for outside, only where it has them; its person sets the day', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour wedding', about: 'A wedding', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Sign the contract', who: 2, after: [] }, { title: 'Book the office', who: 3, after: [] }, { title: 'Send the cards', who: 1, after: [0, 1] }] }).id
+  P.start(id)
+  const mine = (who: number) => (P.seenBy({ creature: who, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Harbour wedding')!.project
+  for (const a of [2, 3]) for (const b of ((P.seenBy({ creature: a, life: 1 })?.projects ?? []) as { project: number; steps: { step: number; state: string }[] }[]).flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step })))) { try { work.step(a, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  work.step(3, 'take', { project: mine(3), step: 2 }); work.step(3, 'leave', { project: mine(3), step: 2, text: 'Asked by mail for 11:00.', outside: 'The registry office', look_in: 7 })
+  const steps = P.get(id).steps, day = (d: number) => { const t = new Date(Date.now() + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  // a ticket without either shows neither, only one quiet line that offers a day
+  await enter(house, page, `#/projects/${id}/board/${steps[0]!.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Has to be by')
+  await expect(about).not.toContainText('Waits for')
+  await about.getByRole('button', { name: 'Give it a day it has to be by' }).click()
+  await about.getByLabel('The day').fill(day(2))
+  await about.getByLabel('Why it cannot move').fill('The hall is free only until then')
+  await about.getByRole('button', { name: 'Keep it' }).click()
+  await expect(about).toContainText('Has to be by')
+  await expect(about).toContainText('2 days left')
+  await expect(about).toContainText('It cannot move: The hall is free only until then')
+  expect(P.get(id).steps[0]!.due).toEqual({ on: day(2), why: 'The hall is free only until then', left: 2 })
+  // the one that waits outside says for whom, since when, and when it is looked at again
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board/${steps[1]!.id}`)
+  await expect(about).toContainText('Waits for')
+  await expect(about).toContainText('The registry office')
+  await expect(about).toContainText('Looks again')
+  await expect(about).toContainText('Waits for somebody outside')
+  // on the board both are on their cards, and the Overview lists the close day
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbt, li').filter({ hasText: 'Sign the contract' }).first()).toContainText('2 days left')
+  await expect(page.locator('li').filter({ hasText: 'Book the office' }).first()).toContainText('Waits outside')
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}`)
+  await expect(page.getByRole('list', { name: 'Days that cannot move' })).toContainText('2 days leftSign the contract')
+})
+
+test('a ticket comes back when its person says so: the choice is one quiet line until then, the ticket says its round, and the board marks it', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour job search', about: 'A job', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Look for new posts', who: 2, after: [] }, { title: 'Write the letter', who: 3, after: [] }] }).id
+  P.start(id)
+  const first = P.get(id).steps[0]!
+  await enter(house, page, `#/projects/${id}/board/${first.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Comes back')
+  await about.getByRole('button', { name: 'Let it come back' }).click()
+  await choose(page, 'Comes back', 'Every Monday')
+  await expect(about).toContainText('This is round 1. The next begins Mon')
+  expect(P.get(id).steps[0]!.again).toMatchObject({ every: 'week', on: 1, round: 1, late: false })
+  // on the board its card says the round; the other ticket says nothing of rounds
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbc').filter({ hasText: 'Look for new posts' })).toContainText('Round 1')
+  await expect(page.locator('.pbc').filter({ hasText: 'Write the letter' })).not.toContainText('Round')
+  // done once again, by the same choice
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board/${first.id}`)
+  await expect(async () => { await page.getByRole('combobox', { name: /^Comes back/ }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  await page.getByRole('option', { name: 'No, it is done once', exact: true }).click()
+  await expect.poll(() => P.get(id).steps[0]!.again).toBeNull()
+})
+
+test('what a ticket costs its person is one quiet line until it costs something; then the ticket says paid or promised and the Overview counts it against what the project may cost', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour party', about: 'A party', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Book the hall', who: 2, after: [] }, { title: 'Order the cake', who: 3, after: [] }] }).id
+  P.start(id)
+  const [hall, cake] = P.get(id).steps
+  P.stepChange(id, cake!.id, { cost: 300 }); P.stepChange(id, cake!.id, { paid: true })
+  await enter(house, page, `#/projects/${id}/board/${hall!.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Costs you')
+  await about.getByRole('button', { name: 'Say what it costs you' }).click()
+  await about.getByLabel('What it costs you').fill('1200')
+  await about.getByRole('button', { name: 'Keep it' }).click()
+  await expect(about).toContainText('$1,200')
+  await expect(about).toContainText('Promised')
+  await about.getByRole('button', { name: 'It is paid' }).click()
+  await expect(about.getByRole('button', { name: 'Not paid yet' })).toBeVisible()
+  expect(P.get(id).steps[0]!.cost).toEqual({ amount: 1200, paid: true })
+  P.stepChange(id, hall!.id, { paid: false })
+  // the Overview: paid, promised, and once it is said, what is left of what it may cost
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}`)
+  const money = page.locator('.pom')
+  await expect(money).toContainText('$300 paid, $1,200 promised')
+  await expect(async () => { await money.getByRole('button', { name: 'Say what it may cost you' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  await money.getByLabel('What it may cost you').fill('2000')
+  await money.getByRole('button', { name: 'Keep it' }).click()
+  await expect(money).toContainText('$300 paid, $1,200 promised, $500 left of $2,000')
+  // the board's card says what is still to pay, and nothing on the one that is paid
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbc').filter({ hasText: 'Book the hall' })).toContainText('$1,200 to pay')
+  await expect(page.locator('.pbc').filter({ hasText: 'Order the cake' })).not.toContainText('to pay')
 })

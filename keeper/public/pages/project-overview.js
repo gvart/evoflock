@@ -10,24 +10,36 @@ import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, face, nameIn, short } from './jobs-parts.js'
 import { pauses, useOf } from './project-card.js'
-import { boardTo, inColumn, soonMark } from './project-board.js'
+import { boardTo, coins, dueSays, inColumn, soonMark } from './project-board.js'
 import { sign } from './connections-brands.js'
 import { partOf, stripsNow } from '../lib/extension-strip.js'
 import { says } from '../lib/extension-tiles.js'
 import { at, happened, here, leads, look, purse, something, strip, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
-const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
+const ROLE = { builder: 'Does the work', checker: 'Looks it over', operator: 'Sends it out', product: 'Product' }
 
 // ---- the numbers
-const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your plan’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
+const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your subscription’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
 const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 /** Younger than two weeks, there is no whole week before to hold its numbers against: then they say since when it runs. */
+/** Under the board's numbers: the tickets whose day cannot move and is three days away or less, the nearest first. Nothing where there is none. */
+/** The person's own money in the project: paid, promised and what is left of what it may cost them. Only where something costs them. */
+const yourMoney = (cx, p) => {
+  const m = p.money; if (!m) return ''
+  const f = cx.state.budget, all = Math.max(m.budget ?? 0, m.paid + m.promised) || 1, over = m.left !== null && m.left < 0
+  const keep = async (e) => { e.preventDefault(); const n = Number(String(f.n).replace(',', '.')); if (n > 0 && await change(cx, (b) => patch(at(p), b), { body: { budget: n, ...(f.coin.trim() ? { coin: f.coin.trim() } : {}) }, words: 'Kept.' })) cx.set({ budget: null }) }
+  const says = [`${coins(p, m.paid)} paid`, `${coins(p, m.promised)} promised`, m.budget === null ? '' : over ? `${coins(p, -m.left)} over ${coins(p, m.budget)}` : `${coins(p, m.left)} left of ${coins(p, m.budget)}`].filter(Boolean).join(', ')
+  return html`<div class="pom"><h3>Your money</h3><div class="pomb" role="img" aria-label=${says}><i class="pd" style=${`flex:${m.paid}`}></i><i class="pr" style=${`flex:${m.promised}`}></i><i style=${`flex:${Math.max(0, all - m.paid - m.promised)}`}></i></div><p class=${over ? 'bad' : ''}>${says}${over ? html` ${chip('Over', 'bad')}` : ''}</p>
+${f ? html`<form class="pomf" onsubmit=${keep}><label for="pomn">What it may cost you</label><input id="pomn" inputmode="decimal" maxlength="12" value=${f.n} placeholder="5000" oninput=${(e) => { f.n = e.target.value }} required><label for="pomc">In</label><input id="pomc" maxlength="4" value=${f.coin} placeholder="$" oninput=${(e) => { f.coin = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button><button type="button" class="btn xs qt" onclick=${() => cx.set({ budget: null })}>Never mind</button></div></form>`
+    : html`<button type="button" class="tx" onclick=${() => cx.set({ budget: { n: m.budget === null ? '' : String(m.budget), coin: m.coin } })}>${m.budget === null ? 'Say what it may cost you' : 'Change what it may cost you'}</button>`}</div>`
+}
+const closeDays = (cx, p) => { const l = here(p).map((s) => [s, dueSays(s)]).filter(([s, d]) => d && s.due.left <= 3).sort((a, b) => a[0].due.left - b[0].due.left).slice(0, 3); return l.length ? html`<ul class="pod" aria-label="Days that cannot move">${l.map(([s, d]) => html`<li><a href=${boardTo(cx, p, s.id)}>${chip(d[0], d[1])}<span>${s.title}</span></a></li>`)}</ul>` : '' }
 const youngOf = (p) => { const d = Math.floor((Date.now() - (p.startedAt ?? p.createdAt ?? 0)) / 86_400_000); return d >= 14 ? '' : d < 1 ? 'it began today' : `it began ${n_(d, 'day', 'days')} ago` }
 /** A number with what it is held against: [value, comparison, tone]. More done is good, more sent back is not. */
 function against(x, young = '') {
   const v = x.value, t = x.than, than = (good) => (t === null || v === null ? ['', ''] : young ? [young, ''] : v === t ? ['as in the 7 days before', ''] : [`${Math.abs(v - t)} ${v > t ? 'more' : 'fewer'} than the 7 days before`, good === null ? '' : (v > t) === good ? 'ok' : 'need'])
-  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [v < 60_000 ? 'Under a minute' : long(v), young ? young : t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
+  if (x.id === 'pace') return v === null ? ['None yet', young ? young : t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [v < 60_000 ? 'Under a minute' : long(v), young ? young : t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
   if (x.id === 'plan') return [pc(v), t === null ? 'no limit is set' : `of ${pc(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'spent') return [usd(v), t === null ? 'no limit is set' : `of ${usd(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'waiting') return [String(v), `${n_(t, 'ticket is', 'tickets are')} open`, v ? 'need' : '']
@@ -80,7 +92,7 @@ function queueLine(cx, p) {
   const q = p.queue
   if (!q) return ''
   const names = q.checkers.map((m) => nameIn(m)), can = p.team.filter((m) => m.alive !== false && !q.checkers.some((c) => c.id === m.id))
-  const did = q.did.length ? `${q.did.map((d) => `${d.by ?? 'You'} made ${d.made} a checker`).join(', ')}.` : q.needs ? (p.lead ? `${nameIn(p.lead)} has not seen to it for a day.` : 'Nobody is in charge to see to it.') : p.lead ? `${nameIn(p.lead)} was told.` : ''
+  const did = q.did.length ? `${q.did.map((d) => `${d.by ?? 'You'} asked ${d.made} to check too`).join(', ')}.` : q.needs ? (p.lead ? `${nameIn(p.lead)} has not seen to it for a day.` : 'Nobody is in charge to see to it.') : p.lead ? `${nameIn(p.lead)} was told.` : ''
   return html`<div class=${`poq${q.needs ? ' nd' : ''}`} role="status"><p><b>${n_(q.waits, 'ticket waits', 'tickets wait')} for a check</b>${q.needs ? html` ${chip('Needs you', 'need')}` : ''}</p><p class="sm">${names.length === 1 ? `${names[0]} checks alone` : `${names.join(', ')} check`}, since ${when(q.since)}. ${did}</p>${can.length ? pick({ value: '', label: 'Who else checks', options: [{ value: '', label: 'Who else checks' }, ...can.map((m) => ({ value: m.id, label: nameIn(m) }))], onchange: (v) => v && change(cx, (b) => patch(at(p), b), { body: { roles: { [v]: 'checker' } }, words: `${nameIn(can.find((m) => String(m.id) === String(v)))} checks too from now on, and takes a share of what waits.` }) }) : ''}</div>`
 }
 function panel(cx, p, x, w) {
@@ -93,10 +105,10 @@ function panel(cx, p, x, w) {
   if (x.kind === 'waits') return w.length ? '' : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
   if (x.kind === 'board') {
     const l = p.columns.map((c) => [c, inColumn(p, c).length]), n = all.length
-    return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
+    return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>${closeDays(cx, p)}${yourMoney(cx, p)}` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
   }
-  if (x.kind === 'lately') { const l = (cx.data.log ?? []).slice(0, LATELY); return card(PANELS.lately, l.length ? html`<ol class="poh">${l.map((e) => { const s = p.steps.find((y) => y.n === e.step); return html`<li><small>${when(e.at)}</small><span>${happened(p, e)}${s ? html`: <a href=${boardTo(cx, p, s.id)}>${short(s.title, 60)}</a>` : ''}</span></li>` })}</ol>` : html`<p class="sm">Nothing happened yet. Every step the team takes is told here.</p>`) }
-  if (x.kind === 'team') return card(PANELS.team, p.team.length ? html`${queueLine(cx, p)}<ul class="pot">${p.team.map((m) => { const s = all.find((y) => y.who?.id === m.id && y.state === 'working') ?? all.find((y) => y.who?.id === m.id && ['asks', 'stuck', 'shown'].includes(y.state)) ?? all.find((y) => y.who?.id === m.id && y.state === 'ready'), role = p.lead?.id === m.id ? 'In charge' : ROLE[p.roles.find((r) => r.who.id === m.id)?.role] ?? ''
+  if (x.kind === 'lately') { const l = (cx.data.log ?? []).slice(0, LATELY); return card(PANELS.lately, l.length ? html`<ol class="poh">${l.map((e) => { const s = p.steps.find((y) => y.n === e.step); return html`<li><small>${when(e.at)}</small><span>${happened(p, e)}${s ? html`: <a href=${boardTo(cx, p, s.id)}>${short(s.title, 60)}</a>` : ''}</span></li>` })}</ol>` : html`<p class="sm">Nothing happened yet. What the team does is told here.</p>`) }
+  if (x.kind === 'team') return card(PANELS.team, p.team.length ? html`${queueLine(cx, p)}<ul class="pot">${p.team.map((m) => { const s = all.find((y) => y.who?.id === m.id && y.state === 'working') ?? all.find((y) => y.who?.id === m.id && ['asks', 'stuck', 'shown'].includes(y.state)) ?? all.find((y) => y.who?.id === m.id && y.state === 'ready'), role = p.lead?.id === m.id ? 'Leads' : ROLE[p.roles.find((r) => r.who.id === m.id)?.role] ?? ''
     return html`<li key=${m.id}>${face(m, 30, { awake: true })}<span><b>${nameIn(m)}</b>${role ? html` <small>${role}</small>` : ''}<span class="sm">${s ? html`${s.state === 'working' ? 'At ' : s.state === 'ready' ? 'Next: ' : s.state === 'asks' ? 'Asks you about ' : s.state === 'shown' ? 'Shows you ' : 'Stuck with '}<a href=${boardTo(cx, p, s.id)}>${short(s.title, 50)}</a>` : 'Has nothing right now'}</span></span></li>` })}</ul>` : html`<p class="sm">Nobody is in the team. You do its tickets yourself.</p>`)
   if (x.kind === 'runs') { const l = all.filter((s) => s.state === 'working'); return card(PANELS.runs, l.length ? html`<ul class="por">${l.map((s) => html`<li key=${s.id}>${who(s.who, 26)}<span><a href=${boardTo(cx, p, s.id)}>${s.title}</a><span class="sm">${s.progress?.of ? `${s.progress.done} of ${s.progress.of} done, ` : ''}${s.worked > 60_000 ? `${long(s.worked)} of work so far` : `since ${when(s.since)}`}</span></span></li>`)}</ul>` : html`<p class="sm">${p.state === 'paused' ? 'The project is on pause.' : open ? 'Nobody is at a ticket right now.' : 'The project is over.'}</p>`, { right: l.length && p.state === 'running' ? live(n_(l.length, 'ticket', 'tickets')) : '' }) }
   if (x.kind === 'tickets') { const c = x.column ? colOf(p, x.column) : null, l = c ? inColumn(p, c) : x.column ? [] : all.filter((s) => s.state !== 'done' && (x.who === null ? !s.who : String(s.who?.id) === String(x.who))); return card(panelName(p, x), rows(cx, p, l.slice(0, ROWS), x.column && !c ? 'This column is not on the board any more.' : 'None now.'), { right: l.length > ROWS ? html`<small class="sm">${ROWS} of ${l.length}</small>` : '', to: { href: boardTo(cx, p), name: 'Open the board' } }) }
