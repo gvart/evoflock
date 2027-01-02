@@ -316,3 +316,10 @@ test('a panel of an extension names the extension and one part of its panel, and
   assert.throws(() => overviewFrom({ panels: [[{ kind: 'extension', extension: 'linear', part: 'Issues' }], [{ kind: 'extension', extension: 'linear', part: 'Issues' }], []] }, OVERVIEW, TEAM_COLUMNS, [1, 2]), /only once/)
   assert.throws(() => from({ kind: 'team', who: 1 }), /takes nothing else/)
 })
+
+test('a number of an extension names the extension and a part of its panel', () => {
+  const from = (numbers: unknown) => overviewFrom({ numbers }, OVERVIEW, TEAM_COLUMNS, [1, 2]).numbers
+  assert.deepEqual(from(['done', 'extension:linear:Issues']), ['done', 'extension:linear:Issues'])
+  for (const bad of ['extension:linear:', 'extension:../x:Issues', 'extension:linear', 'linear:Issues', `extension:linear:${'x'.repeat(61)}`, 'extension:linear:Issues ']) assert.throws(() => from([bad]), /of a connected extension/, bad)
+  assert.throws(() => from(['extension:linear:Issues', 'extension:linear:Issues']), /different ones/)
+})
