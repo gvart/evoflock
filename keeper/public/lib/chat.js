@@ -120,7 +120,7 @@ export async function bringFiles(room, list) {
   for (const f of few) {
     if (f.off) { gone(f); continue }
     try {
-      if (f.file.size > 100 * 1024 * 1024) throw new Failed(`${f.name} is larger than 100 MB.`, 413)
+      if (f.file.size > 1024 ** 3) throw new Failed(`${f.name} is larger than 1 GB.`, 413)
       const p = bringFile(f.file, f.on); f.stop = f.on.stop
       const got = await p
       if (!f.off) d.files.push({ ...got, ...(f.file.head ? { head: f.file.head } : {}) })

@@ -184,7 +184,8 @@ test('a page an extension wrote itself: its files come along, are checked by the
   assert.deepEqual([framed(frame, pages).problems, framed(frame, pages).files.size], [[], 2])
   assert.match(framed(frame, { 'tide.html': b64(page) }).problems[0]!, /tide\.js did not come along/)
   assert.match(framed(frame, { ...pages, 'tide.js': b64(Buffer.from('fetch("/api/needs")')) }).problems[0]!, /sha256 differs/)
-  assert.match(framed({ ...frame, rights: ['agents'] }, pages).problems[0]!, /sees nothing of this home yet/)
+  assert.deepEqual(framed({ ...frame, rights: ['agents', 'work'] }, pages).problems, [])
+  for (const rights of [['cards'], ['job'], ['agents', 'agents'], 'agents']) assert.match(framed({ ...frame, rights }, pages).problems[0]!, /can ask to see agents and work/)
   assert.match(framed({ files: { '../x.html': sum(page) } }, { '../x.html': b64(page) }).problems[0]!, /no file a page can have/)
   assert.match(framed({ files: { 'run.sh': sum(page) } }, { 'run.sh': b64(page) }).problems[0]!, /no file a page can have/)
   assert.match(framed({ files: { 'big.html': sum(Buffer.alloc(1_000_001)) } }, { 'big.html': b64(Buffer.alloc(1_000_001)) }).problems[0]!, /at most 1 MB/)
@@ -199,6 +200,16 @@ test('a page an extension wrote itself: its files come along, are checked by the
     for (const more of [{ place: 'agent' }, { replaces: 'front' }]) { const r = await h.ask('POST', '', { name: 'Tide', frame, pages, screens: [{ ...screens[0], ...more }] }); assert.equal(r.status, 400); assert.match(r.body.error, /stands in the menu only/) }
     const lost = await h.ask('POST', '', { name: 'Tide', frame, pages, screens: [{ ...screens[0], frame: 'gone.html' }] })
     assert.equal(lost.status, 400); assert.match(lost.body.error, /one of the files of "frame"/)
+    // what its page asks to see: nothing is allowed until the person says so, and the home writes it down
+    assert.deepEqual([put.body.list[0].rights, put.body.list[0].allowed], [undefined, undefined])
+    assert.equal((await h.ask('PUT', `/${id}/rights`, { allow: true })).status, 404)
+    const asks = await h.ask('POST', '', { name: 'Tide that asks', frame: { ...frame, rights: ['agents'] }, pages, screens })
+    const a = asks.body.added as string, of = (r: { body: Record<string, any> }) => r.body.list.find((x: any) => x.id === a)
+    assert.deepEqual([of(asks).rights, of(asks).allowed], [['agents'], false])
+    assert.equal((await h.ask('PUT', `/${a}/rights`, { allow: 'yes' })).status, 404)
+    assert.equal(of(await h.ask('PUT', `/${a}/rights`, { allow: true })).allowed, true)
+    assert.deepEqual(h.logged.at(-1), { do: 'look-rights', id: a, name: 'Tide that asks', rights: ['agents'], allow: true })
+    assert.equal(of(await h.ask('PUT', `/${a}/rights`, { allow: false })).allowed, false)
     await h.ask('DELETE', `/${id}`)
     assert.equal(pageFile(h.dir, id, 'tide.html'), null); assert.equal(existsSync(join(h.dir, 'app-look-pages', id)), false)
   } finally { await h.close() }

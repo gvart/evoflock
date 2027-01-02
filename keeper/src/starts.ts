@@ -469,7 +469,7 @@ export class Starts {
     // what was a file a moment ago may be a link by now
     try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) } catch { return 'it could not be read' }
     try {
-      const s = fstatSync(fd), most = chat.roomFor(null)
+      const s = fstatSync(fd), { most } = chat.roomFor(null)
       if (!s.isFile()) return 'it could not be read'
       if (s.size > most) return `too large to pass on: more than ${mb(most)}`
       let size = 0

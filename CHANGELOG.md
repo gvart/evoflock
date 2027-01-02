@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.31.0](https://github.com/gvart/evoflock/compare/v0.30.0...v0.31.0) (2027-01-01)
+
+
+### New
+
+* a project opens on an Overview you can arrange, with a board of its tickets ([#441](https://github.com/gvart/evoflock/issues/441)) ([1f57bb8](https://github.com/gvart/evoflock/commit/1f57bb8f739326302bf229b196797302ab518103))
+* after an update each agent hears once what is new for it ([#437](https://github.com/gvart/evoflock/issues/437)) ([6a10864](https://github.com/gvart/evoflock/commit/6a108648d644f1aaaa515ebc2c50abfc724fa9c5))
+* an agent can be allowed to stop asking, right on its card ([#430](https://github.com/gvart/evoflock/issues/430)) ([880e791](https://github.com/gvart/evoflock/commit/880e7915bbe36923ca354e8694e501ee143075e9))
+* an agent can propose a screen for the app ([#438](https://github.com/gvart/evoflock/issues/438)) ([e9d99a3](https://github.com/gvart/evoflock/commit/e9d99a36d730251f9c1bf3632283cfe89d0cd5b3))
+* an agent's standing rules are in its settings ([#440](https://github.com/gvart/evoflock/issues/440)) ([7d46ee2](https://github.com/gvart/evoflock/commit/7d46ee2bf75ea2dbb76be7fc2ea77613d9fffead))
+* an extension can bring a page it wrote itself, in the closed frame ([#425](https://github.com/gvart/evoflock/issues/425)) ([e6c521b](https://github.com/gvart/evoflock/commit/e6c521b367e3238e7eed4b1e042fc24c9bf4d806))
+* an extension's own page can ask to see your agents or work ([#444](https://github.com/gvart/evoflock/issues/444)) ([fe62a6a](https://github.com/gvart/evoflock/commit/fe62a6aff7a4629edff634d0f6b178a744bd332d))
+* an extension's screen can stand in place of a page of the app ([#422](https://github.com/gvart/evoflock/issues/422)) ([b1ea27d](https://github.com/gvart/evoflock/commit/b1ea27de5504dc974772c305b9a3df29cc8953a4))
+* at GitHub only Evoflock is named, no agent and no model ([#431](https://github.com/gvart/evoflock/issues/431)) ([f5a3296](https://github.com/gvart/evoflock/commit/f5a3296b5ac3bb2a44c1bba146859936a276206e))
+* chats with one agent look like those with several ([#427](https://github.com/gvart/evoflock/issues/427)) ([e13bc2b](https://github.com/gvart/evoflock/commit/e13bc2b1066e334ee1efdfd8d2a7398ef4e946b0))
+* every step of a project is a ticket on a board, and its Overview can be arranged ([#433](https://github.com/gvart/evoflock/issues/433)) ([be5893a](https://github.com/gvart/evoflock/commit/be5893a5a38a890c818fce533a2653f119d9f5b2))
+* files of up to 1 GB, so a long film can be handed over whole ([#445](https://github.com/gvart/evoflock/issues/445)) ([43f7e09](https://github.com/gvart/evoflock/commit/43f7e09fb99b438cf9381535fca9714f4dbf8f44))
+* in a chat with several agents one answers, and asks the others when it has to ([#434](https://github.com/gvart/evoflock/issues/434)) ([6123137](https://github.com/gvart/evoflock/commit/6123137b1aa8f0d23a802a13d90f69c463353871))
+* Work shows only the active projects, finished ones are a press away ([#429](https://github.com/gvart/evoflock/issues/429)) ([cf4e10b](https://github.com/gvart/evoflock/commit/cf4e10b8dea2ffdb8f9bc9c09a046b10cb08fba3))
+
+
+### Fixed
+
+* a draft that is public on evoflock.com says so ([#428](https://github.com/gvart/evoflock/issues/428)) ([ef1eabf](https://github.com/gvart/evoflock/commit/ef1eabf2ddff1186d62082df787bf208a43a75d1))
+* an agent called for a task keeps its time while it waits for your yes ([#439](https://github.com/gvart/evoflock/issues/439)) ([4bd7e1c](https://github.com/gvart/evoflock/commit/4bd7e1cac2c0bf4809211ac583b082e08217e9e5))
+* drafts say that they are public, and one woken under another name is not missing ([#442](https://github.com/gvart/evoflock/issues/442)) ([0347c1b](https://github.com/gvart/evoflock/commit/0347c1b8209a84e221f06d498cb5150cf674b951))
+* on a phone an extension's screens are reached from More ([#435](https://github.com/gvart/evoflock/issues/435)) ([8e0f123](https://github.com/gvart/evoflock/commit/8e0f123c950e760de65b197c017fd020012ef8e7))
+* publishing asks for this computer's yes again when its key is gone ([#426](https://github.com/gvart/evoflock/issues/426)) ([4461032](https://github.com/gvart/evoflock/commit/4461032314d1e4a091a222d5f9aed3f249b534d9))
+* setting up a Mac goes on after it slept ([#436](https://github.com/gvart/evoflock/issues/436)) ([7cd2995](https://github.com/gvart/evoflock/commit/7cd2995375b69575ed864ed6a3d1abf9717e91c7))
+* talks between agents are no projects, and are hidden until you want to see them ([#432](https://github.com/gvart/evoflock/issues/432)) ([270e8df](https://github.com/gvart/evoflock/commit/270e8df061c572be97bc1a3b4563b7084c71cf8a))
+* what called agents take counts for the project, and they stop with it ([#443](https://github.com/gvart/evoflock/issues/443)) ([bb06450](https://github.com/gvart/evoflock/commit/bb0645094dcb81d4638d190be41d120718b7779b))
+
 ## [0.30.0](https://github.com/gvart/evoflock/compare/v0.29.0...v0.30.0) (2027-01-01)
 
 

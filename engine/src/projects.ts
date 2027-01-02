@@ -309,7 +309,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
       rule: z.number().int().min(1).max(20).optional().describe("for ask, in a project where your person is told and not asked: the number of their sentence that says they want to be asked about this"),
       project,
       text: atMost(2000).optional().describe("up to 2000 characters; for progress up to 200"),
-      files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 100 MB each"),
+      files: z.array(z.string()).max(20).optional().describe("for hand_in and progress: paths in your home, up to 1 GB each"),
       options: z.array(z.string().min(1).max(100)).max(6).optional().describe("for ask"),
       pull_request: z.string().max(300).optional().describe("for hand_in: the pull request with this work, like account/project#12 or its address"),
       drafts: z.array(z.string().max(80)).max(20).optional().describe("for wait: the names of your drafts, as you gave them to train_draft"),

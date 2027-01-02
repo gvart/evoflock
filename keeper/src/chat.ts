@@ -16,9 +16,11 @@ import { TEAM_ABOUT, TEAM_YES, type TeamYes } from './team-news.ts'
 
 export const MAX_WORDS = 4000
 export const MAX_FILES = 20
-export const MAX_FILE = 100 * 1024 * 1024
+export const MAX_FILE = 1024 * 1024 * 1024
+/** One up to this size is taken also where the disk is nearly full. */
+const SMALL_FILE = 100 * 1024 * 1024
 /** what the files of one creature may take together */
-export const MAX_KEPT = 2 * 1024 * 1024 * 1024
+export const MAX_KEPT = 5 * 1024 * 1024 * 1024
 export const HOUR_WORDS = 60
 /** What must stay free on the disk when somebody is given more room. */
 const SPARE = 5 * 1024 * 1024 * 1024
@@ -43,6 +45,7 @@ export type People = {
   ids(): number[]
   name(id: number): string | null
   /** what one without a name goes by: its role (role-names.ts) */ role?(id: number): string | null
+  /** the name in the file it was woken from, which its person may have changed; null for one that came from no file */ bornAs?(id: number): string | null
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
   /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
   /** what its file said it has to have for its work (wants.ts); null for nothing */ wants?(id: number): Wants | null
@@ -823,10 +826,13 @@ export class Chat {
 
   // ---- files
   fileAt(id: string): string { return join(this.folder, id) }
-  /** What may still be sent by this creature, in bytes. */
-  roomFor(by: Life | null): number {
-    if (!by) return MAX_FILE
-    return Math.min(MAX_FILE, MAX_KEPT + this.moreFor(by) - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n)
+  /** The largest file that this creature, or the person, may send now, in bytes, and why a larger one is not taken. */
+  roomFor(by: Life | null): { most: number; why: string } {
+    const mb = (n: number) => `${Math.floor(n / 1024 / 1024)} MB`
+    const disk = statfsSync(this.folder), fits = Math.max(SMALL_FILE, disk.bavail * disk.bsize - SPARE)
+    const left = by ? MAX_KEPT + this.moreFor(by) - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n : MAX_FILE
+    if (left < Math.min(fits, MAX_FILE)) return { most: left, why: `there is no room for more of your files here: ${left < 1024 * 1024 ? 'nothing' : mb(left)} is left of ${Math.round((MAX_KEPT + this.moreFor(by!)) / 1024 ** 3 * 10) / 10} GB` }
+    return fits < MAX_FILE ? { most: fits, why: `the disk of this home is nearly full: a file may be up to ${mb(fits)} now` } : { most: MAX_FILE, why: 'a file may be up to 1 GB' }
   }
   private moreFor(l: Life): number { return (this.one('SELECT bytes FROM more_room WHERE creature = ? AND life = ?', l.creature, l.life)?.bytes as number | undefined) ?? 0 }
   /** More room for its files here, for good: so many percent of what everyone has, and never more than `most` percent in all. */

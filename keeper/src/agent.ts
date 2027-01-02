@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { request } from 'node:https'
 import { join } from 'node:path'
 import type { PeerCertificate } from 'node:tls'
+import { SEND_MS } from './clock.ts'
 import { lifeHeaders } from './afar.ts'
 import type { People } from './chat.ts'
 import { checkReply, pairRequest, type PairReply } from './pairing.ts'
@@ -60,7 +61,7 @@ export function startBoardProxy(o: { dir: string; port: number; host: string; cr
     if (n === null) return fail(res, 401, 'this board needs your token')
     const st = readAgent(o.dir), tls = agentTls(o.dir)
     if (!st || !tls) return fail(res, 503, 'the board cannot be reached just now')
-    // files of the chat are up to 100 MB: they go on as they come, both ways, and are measured where they are kept
+    // files of the chat are up to 1 GB: they go on as they come, both ways, and are measured where they are kept
     const flows = (req.url ?? '').startsWith('/chat/files')
     const chunks: Buffer[] = []
     let size = 0
@@ -86,6 +87,7 @@ export function startBoardProxy(o: { dir: string; port: number; host: string; cr
     if (flows) { req.on('error', () => up.destroy()); req.pipe(up) } else up.end(body)
   }
   const server = createServer((req, res) => { handle(req, res).catch(() => { if (!res.headersSent) fail(res, 500, 'something went wrong'); else res.end() }) })
+  server.requestTimeout = SEND_MS
   return new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(o.port, o.host, () => resolve({

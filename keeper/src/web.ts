@@ -53,7 +53,7 @@ import { MAX_FILES } from './brought.ts'
 import { MAX_GENOME } from './genes.ts'
 import { parseGenesCommand, type GenesCommand } from './genes-read.ts'
 import { bodyHistory, bodyView, readRules } from './evolution.ts'
-import { systemNow, type Now } from './clock.ts'
+import { SEND_MS, systemNow, type Now } from './clock.ts'
 import { checkPatch, effective } from './settings.ts'
 import { checkName } from './accounts.ts'
 import { finePayload, finesIn, forgetPayload, sameAct } from './fine.ts'
@@ -99,6 +99,7 @@ import { howIs } from './role-serve.ts'
 import type { Day } from './project-hours.ts'
 import { addReads, cameIn, type Came, type Reads as BoardReads } from './came.ts'
 import { habitsFrom, projectsFrom, type Habit, type GoalRow } from './origins.ts'
+import { draftName } from './genomes.ts'
 import { readLives, review, summary, withoutBrain, type LifeEntry, type Life } from './lives.ts'
 import { lifeAt, readPause } from './pause.ts'
 import { EXPERIMENTS, FEATURES, readPasswordHash, readSetup, writePasswordHash, writeSetup, type Experiment, type Feature, type SetupState } from './setup.ts'
@@ -1087,6 +1088,12 @@ function makeSite(o: SiteOptions) {
     return { state: b.state, ...(typeof b.error === 'string' ? { error: b.error } : {}) }
   }
   const DAY_MS = 86_400_000
+  let drafted: { life: number; name: string | null } | null = null
+  /** The name in the file it was woken from. It stays for a life, so it is read once. */
+  function draftNameOf(life: number): string | null {
+    if (drafted?.life !== life) drafted = { life, name: o.keeperData ? draftName(o.keeperData, life) : null }
+    return drafted.name
+  }
   /** Whoever lives here now, or the last one if its life is over and no one has been woken since. */
   function creatureNow() {
     if (!o.keeperData) return null
@@ -2593,7 +2600,7 @@ function makeSite(o: SiteOptions) {
     }))
     const last = b?.last, task = o.keeperData ? readOnTask(o.keeperData, c?.state && c.state !== 'dead' ? c.lifeId : (obj(readJson(join(o.keeperData, 'birth.json'))).lifeId as number | undefined)) : null, awake = last !== undefined && last.endedAt === null && c?.state !== 'dead' && !task?.gone
     return {
-      name: c?.name ?? null, /** what one without a name goes by */ ...(() => { const role = setupData && c && !c.name && c.state !== 'dead' ? roleNameOf(setupData, o.siteId ?? 1, c.lifeId) : null; return role ? { role } : {} })(), lifeId: c?.lifeId ?? null, ...(o.purposes ? { /** what it is for */ category: o.purposes.ofAgent(o.siteId ?? 1, c?.lifeId ?? null, c?.name ?? null, b?.self ?? null) } : {}), alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
+      name: c?.name ?? null, /** its name as a draft, where whoever woke it chose another */ ...(() => { const was = c && c.state !== 'dead' ? draftNameOf(c.lifeId) : null; return was && was !== c!.name ? { draft: was } : {} })(), /** what one without a name goes by */ ...(() => { const role = setupData && c && !c.name && c.state !== 'dead' ? roleNameOf(setupData, o.siteId ?? 1, c.lifeId) : null; return role ? { role } : {} })(), lifeId: c?.lifeId ?? null, ...(o.purposes ? { /** what it is for */ category: o.purposes.ofAgent(o.siteId ?? 1, c?.lifeId ?? null, c?.name ?? null, b?.self ?? null) } : {}), alive: c !== null && c.state !== 'dead', birth: birthNow(), mode: c?.mode ?? null,
       awake, /** awake: the tool it used last in this wake, and since when */ doing: awake ? doingSince(last.startedAt as number) : null, /** temporary helpers it started in this wake */ helpers: awake ? helpersSince(last.startedAt as number) : 0,
       lastWakeAt: (last?.startedAt as number | undefined) ?? null, lastTitle: last ? titleOf(last.title, last.note) : null, mood: b?.mood ?? null,
       /** the number of its newest message to its person */ said: b?.said ?? null, ...(c?.copyOf ? { copy: true, ...(c.held ? { experiment: true } : {}) } : {}),
@@ -3396,6 +3403,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     })
   }
   const server = mtls ? createHttpsServer({ key: mtls.key, cert: mtls.cert, ca: mtls.ca, requestCert: true, rejectUnauthorized: true }, handler) : createServer(handler)
+  server.requestTimeout = SEND_MS
   // a paired computer behind a router calls the house and keeps the connection open for it (link.ts)
   if (fed?.fed.links && !mtls) server.on('upgrade', (req, socket, head) => fed.fed.links.upgrade(req, socket, head))
 

@@ -12,6 +12,7 @@ export const house = {
   /** GET /api/jobs, in short: how many results were not looked at. What waits for an answer is in Talk */ freshJobs: 0,
   /** training or an experiment that waits for a decision */ labWaits: 0,
   /** the agents that were written here and not woken, the newest first: `drafts` of GET /api/drafts */ drafts: [],
+  /** what this person has on evoflock.com (lib/published.js) */ shared: [],
   /** GET /api/training: the drafts that agents train; null: this house is older than that */ training: null,
   /** GET /api/home: who looks after it, and whether that was asked; null: not known, or this house is older than that */ home: null,
   /** GET /api/team-projects, newest first, and what waits in them; null: not known yet */ projects: null, projectWaits: [],
@@ -25,9 +26,12 @@ export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delet
 const tell = () => { for (const fn of listeners) fn(house) }
 /** Takes the drafts from what the house has just said. */
 export function takeDrafts(r) { const l = r?.drafts ?? []; if (JSON.stringify(l) !== JSON.stringify(house.drafts)) { house.drafts = l; tell() } }
+export function takeShared(l) { if (JSON.stringify(l) !== JSON.stringify(house.shared)) { house.shared = l; tell() } }
 const named = (s) => s.trim().toLowerCase()
-/** Those of them of whose name nobody lives here yet. */
-export const untried = () => { const l = new Set(living().map((c) => named(nameOf(c)))); return house.drafts.filter((d) => !l.has(named(d.name))) }
+/** Who lives here under this name, or was woken from a draft of this name and then called otherwise. */
+export const livesAs = (name) => living().find((c) => named(nameOf(c)) === named(name)) ?? living().find((c) => c.draft && named(c.draft) === named(name)) ?? null
+/** Those of them that nobody here was woken from, or has the name of. */
+export const untried = () => { const l = new Set(living().flatMap((c) => [nameOf(c), c.draft ?? nameOf(c)]).map(named)); return house.drafts.filter((d) => !l.has(named(d.name))) }
 /** Asks for them. Looking into the homes of the agents takes a moment, so no page waits for it; an older house has no such list. */
 export const askTraining = () => get('/training').then(takeTraining, () => {})
 /** Asks who looks after the home. An older house knows nothing of it, and nobody is asked there. */

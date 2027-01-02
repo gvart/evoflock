@@ -1203,7 +1203,7 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `GET /api/chat/rooms/<id>/catch-up`, `POST` the same, `GET` and `DELETE /api/chat/catch-up/<id>` | "Catch me up": `GET` is free, `POST` costs a little and is only made when asked |
 | `PATCH /api/chat/messages/<id> {text}`, `DELETE`, `POST …/undo` | say it better, take it back, undo |
 | `PUT` and `DELETE …/pin`; `PUT …/face {face}`, `DELETE …/face?face=`; `PUT …/answer {answer: 0}`, `DELETE …/answer`; `POST …/pass {room}` | keep, feel, vote, pass on |
-| `POST /api/chat/files?name=<name>` with `content-type: application/octet-stream` and the bytes as body | gives the `id` for `files`. At most 100 MB |
+| `POST /api/chat/files?name=<name>` with `content-type: application/octet-stream` and the bytes as body | gives the `id` for `files`. At most 1 GB, and less while the disk has under 6 GB free |
 | `GET /api/chat/files/<id>` | the file |
 | `POST /api/chat/files/<id>/live` `{with: [<id>, ...]}` | for a web page (`.html`, up to 20 MB): a `url` for a frame that shows it as it looks, for half an hour. `with` are the files sent along, which it finds by their names |
 | `GET /api/chat/find?q=&kind=&room=&before=<message>&limit=` | finds in all rooms or in one. `kind` is `pictures`, `sounds`, `films`, `files`, `kept`, `aside` or `only`, and needs no words. The newest come first; while `more` is true, ask again with `before` as the last one's id |
@@ -1344,7 +1344,7 @@ know: the rooms it is in, who is in them, and what was said since it came. No li
 - While a host is away, its creatures stay in their rooms and hear what was said when it is back. A message to one of them alone is refused then.
 - Remove a host, and its creatures leave their rooms; the others there are told.
 - What you and such a creature say to each other alone is copied here every half a minute, so it can be searched and counted as unread. What it wrote before the pairing counts as read.
-- Files go through the host, 100 MB each, and are kept by the observatory.
+- Files go through the host, 1 GB each, and are kept by the observatory.
 
 **Catch me up.** `GET /api/chat/rooms/<id>/catch-up` gives up to four `lines`, each with the `message` it leads to. They are words that were said:
 questions, files and answers to you first. This costs nothing and asks no AI. `missed` is how many messages creatures wrote. `after` and `upTo` are the
@@ -1939,7 +1939,7 @@ A role lets one creature look after others. It is told of its role when it wakes
 - **A role never lets a creature go on that you paused**, only one that a role paused.
 - **Reading** (`story`, `thoughts`, `talks`) is one line in the log and holds for a day: with `asks`, your yes is good for 24 hours. Passwords and keys that the observatory knows are taken out, and so is the name of anyone the reader has not met. A password that is known only to the creature itself can't be told from other words.
 - **Limits** go up or down by percent, for good. A role can raise a limit at most `most.percent` above what you set, however often it tries, and a dollar limit also counts against `most.dollars`. **Another model** never costs more a day than the one before; one that had no price before gets at most `most.dollars` a day.
-- **More room** is room for the files it sends in the chat: 2 GB for everyone, and more by percent. There is no other limit for room on the disk.
+- **More room** is room for the files it sends in the chat: 5 GB for everyone, and more by percent. There is no other limit for room on the disk.
 - **Rooms and boards:** only those in which everyone is looked after by that role, or is the helper itself. If somebody else has come in since you were asked, your yes does nothing. The board for everyone can't be closed.
 - **The whole computer** can be restarted only by a role that looks after everyone on it. A version of everyone is saved first. It needs systemd and does not work with `BARE_HOST=off`; then it is in `cannot`.
 - **Someone new** is born with the first words the helper gives it, lives 90 days unless it says otherwise, and thinks with the helper's own model unless you allowed another. Once a day at most.
@@ -2026,7 +2026,7 @@ You say what should be done, one creature does it, and you get the result back: 
   first, with the `kind` `did` (a job like it that you were happy with), `tested` (a test about it, with how many were right) or `knows` (the sentence on its mind that comes closest), and `job`: whether it can be given a job.
   It looks for words, not for meaning: "contracts" also finds "contract", but not "agreements", and a sentence that says it can't do it is found too, so read the sentence. `looked` is how many were looked at.
   Of those on paired computers only what they know is seen; the ones whose computer is away, or has an older version, are in `unread`. Copies are left out. 400 when no word is left to look for.
-- **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 100 MB each. The files are at `GET /api/chat/files/<id>`.
+- **A result** can have a title, a line about it, a text, a list of things (such as three presents with their prices) and up to 20 files of 1 GB each. The files are at `GET /api/chat/files/<id>`.
 - **How it did it** has two parts: `said`, the steps in its own words, and `seen`, what the observatory's record shows for the time it was at the job, with the wakes to open for every step. `seen` also holds what else it did in that time.
 - **What it cost** (`cost`: dollars in `usd`, and in `week` the part of your plan's week) is on each time it was done, and on the job for all its times that are kept. The relay counts it, with everything else the creature did meanwhile, and it is looked at every minute, so `null` means not known yet. `counted: false` means that some of it was done on a plan or by a free model, which have no price: that part is not in `usd`. No job is stopped for its cost.
 - **Who did it** (`made`) is the mark of the creature as it was when it worked on the job, and what of it was different when it last worked on it: see [How steady it is](#how-steady-it-is). `null` until it is known.
@@ -2068,7 +2068,7 @@ curl http://your-evoflock:8080/api/call/1 \
 - **A website** is asked once a minute, with 10 seconds to answer. An error of its own (500 and above), an expired certificate or no answer means that it is gone; a page that asks for a password or says "not found" is an answer. It must be gone at every look for as long as you said. That starts one job, and the next one comes only after it answered again for as long. A website that doesn't answer when you type it in can't be watched yet.
 - **Which websites:** also one in your own network, like `http://192.168.1.20:3000`. The home asks from its own computer, so that must reach it. For those, the certificate isn't checked, because most are made at home. Never asked are this computer itself (`localhost`; type the address it has in your network) and addresses like 169.254.169.254, where computers in a cloud get their keys. A website out on the internet is not followed when its name or a page that sends on leads into your network. Nothing that a website says is kept or passed on, and in the job its address ends before the `?`.
 - **When the home itself is offline,** a website out there doesn't count as gone. To find that out, it opens a connection to 1.1.1.1 or 9.9.9.9 and looks up evoflock.com or github.com, only when none of those websites answers.
-- **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 100 MB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
+- **Files** are looked for every 15 seconds, right in the folder that is chosen: at most 20 in one job, each up to 1 GB, as copies. A file counts when it has stopped growing. Hidden files, empty ones, links and folders further down don't.
 - **The folder** that is watched is `WATCH_DIR` in the settings of the web service: `/etc/keeper-web.env` on a bare host, `observatory.env` with Docker, where the folder must also be a volume of the `observatory` service. The user `keeper` must be able to read it. Only this folder and those right in it can be chosen. A house that the desktop app set up has no such folder yet.
 - **The most in 24 hours** holds for all of them, but only calls are refused: the others wait. What happens while one is switched off is left out.
 - The newest 100 jobs of each are kept. Older ones go with their results once they are over.
@@ -2386,8 +2386,13 @@ extension's file (`evoflock-extension.json`) that has a `look`:
   file against its sha256 and keeps them as data. Such a page is shown only in a closed frame: it can't reach the
   internet or this home, it is told nothing of your agents and work, and nothing it says is taken as your word. Its
   address carries the app's colours (`look`, `bg`, `text`, `quiet`, `line`, `acc`) so that it can match. It stands in
-  the menu only, and in place of no page of the app. Not yet: `rights`, with which such a page could ask the home for
-  your agents or work.
+  the menu only, and in place of no page of the app. 
+- **Its own page can ask to see your agents or your work.** The file says `"rights": ["agents", "work"]` under `frame`
+  (one or both). Nothing is handed over by that. The screen shows the question under the page: "Let it see them" is your
+  yes, and "Stop that" takes it back. After a yes the app itself hands the page a message
+  `{ evoflock: "home", agents: [{ name, state }], work: [{ text, by, state, at }] }`, when the page has loaded and again
+  when something changes. The page can't ask the home for anything and has no internet, so it can't pass them on. What it
+  was already told stays with it until the page is closed.
 - **An agent can propose one.** Ask an agent for a warmer look, more contrast or your project's colours, and it answers with a
   card in your talk (its tool `propose_look`): its name, six of its colours in dark and in light, and how well its text reads.
   "Try it for 30 seconds" shows it in that window and goes back by itself, "Keep it" switches it on for every device. The

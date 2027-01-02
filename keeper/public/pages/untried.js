@@ -5,6 +5,7 @@ import { roomWith } from '../lib/chat.js'
 import { creature, drafted } from '../lib/creature.js'
 import { byId, house, living, nameOf, takeDrafts, takeTraining } from '../lib/house.js'
 import { chip, empty } from '../lib/parts.js'
+import { askShared, sharedWords } from '../lib/published.js'
 import { purpose } from '../lib/purpose.js'
 import { when } from '../lib/time.js'
 import { atWork, choiceOf, chooseLink, goesOn, inTurn, lineOf, newest, nextDay, pips, right, roundsOf, scored, standing, usedOf, verdict } from '../lib/trainings.js'
@@ -27,7 +28,7 @@ function row(cx, d, l) {
   const v = l && newest(l), s = l && scored(l), room = l && roomWith(l.by), choice = l && choiceOf(l), w = l?.work ? inRow(l) : null, to = cx.href('draft', { sub: l ? [d.id, 'training'] : d.id }), busy = cx.state.busy
   const measured = w ? w.marks : s ? html`${roundsOf(s) > 1 ? html`<span class="sm">${roundsOf(s)} rounds</span>` : pips(s.own, s.own.length)}<b>${right(s.own)} of ${s.own.length}</b>` : html`<span class="sm">${!l ? 'Not measured here' : l.work && choice ? many(v.tally?.open || 1, 'pair', 'pairs') + ' for you to judge' : choice || v.picks?.length ? many((v.picks ?? []).length, 'pair', 'pairs') + ' for you to judge' : standing(l)}</span>`
   const says = choice && room ? chooseLink(cx.href, l, room) : w ? w.says : s ? html`${verdict(s)}<span class="sm">alone ${right(s.alone)}</span>` : l ? chip(l.stopped ? 'Stopped' : v.state === 'failed' ? 'Not measured' : v.state === 'runs' ? 'At work' : v.state === 'done' ? 'Made' : 'Waits', v.state === 'runs' ? 'on' : '') : html`<button type="button" class="btn" ?disabled=${!!busy} aria-label=${`Train ${d.name}`} onclick=${async () => { cx.set({ busy: d.id }); await did(() => askToTrain(cx, d)); cx.set({ busy: null }) }}>Train</button>`
-  return html`<li key=${d.id}><a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 40)}</span><span class="dr-w"><b class="el">${d.name}</b>${purpose(d)}</span></a><span class="tr-v">${l ? `Version ${w?.v.n ?? s?.n ?? v.n}` : ''}</span><span class="tr-m">${measured}</span><span class="tr-s">${says}</span><span class="tr-t">${l ? when(v.doneAt ?? v.at) : madeBy(d)}</span></li>`
+  return html`<li key=${d.id}><a class="dr-n" href=${to}><span class="dr-f">${drafted(d.name, 40)}</span><span class="dr-w"><b class="el">${d.name}</b>${purpose(d)}${sharedWords(d.name) ? html`<span class="sm">${sharedWords(d.name)}</span>` : ''}</span></a><span class="tr-v">${l ? `Version ${w?.v.n ?? s?.n ?? v.n}` : ''}</span><span class="tr-m">${measured}</span><span class="tr-s">${says}</span><span class="tr-t">${l ? when(v.doneAt ?? v.at) : madeBy(d)}</span></li>`
 }
 /** Which draft: the ones whose writer lives here come first, as that one trains it. */
 const choose = (cx, l) => dialog({ label: 'Train a draft', view: (close) => html`<h2 class="dlh">Train a draft</h2><p class="dlt">Which one?</p><div class="tr-ch">${l.map((d) => html`<button type="button" class="tn" key=${d.id} onclick=${() => { close(); void did(() => askToTrain(cx, d)) }}>${drafted(d.name, 36)}<span class="sdnn"><b class="el">${d.name}</b><span class="sm el">${inShort(d.about, d.name) || madeBy(d)}</span></span></button>`)}</div><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` })
@@ -38,6 +39,7 @@ export default {
     // looking into the homes of the agents takes the house a moment, and what is written there changes seldom
     const k = cx.state.drafts, old = !k || Date.now() - k.at > 20_000 || cx.again
     const [r, t] = await Promise.all([old ? get('/drafts', cx.signal).catch(missing) : k.r, get('/training', cx.signal).catch(missing)])
+    if (!cx.state.shared) { cx.state.shared = true; void askShared().catch(() => {}) }
     if (old) { cx.state.drafts = { at: Date.now(), r }; takeDrafts(r) }
     takeTraining(t)
     return { r, t }
