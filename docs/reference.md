@@ -2044,7 +2044,7 @@ You say what should be done, one creature does it, and you get the result back: 
 | `POST /api/jobs/<id>/answer` `{text, files}` | answer its question. `?seen=<run>-<since>`, from `run` of the job, says what you looked at; `again`, `good`, `take-back` and `undo` take it too |
 | `POST …/again` `{text, files}` | something should be different: it does it again |
 | `POST …/good`, `…/take-back`, `…/undo`, `…/seen` | you are happy with it; it need not be done; what you did last was not meant; you have looked at it |
-| `POST …/pause`, `…/stop`, `…/go` | for one that repeats. What it is at now it finishes. A time that comes while the last one is not over is left out, and `left` counts these; after one that it could not do, the next begins as usual. Times missed while the home was off are made up for once |
+| `POST …/pause`, `…/stop`, `…/go` | for one that repeats. What it is at now it finishes. A time that comes while the last one is not over is left out, and `left` counts these; after one that it could not do, the next begins as usual. Times missed while the home was off are made up for once. `missed` counts the results before the last one that you have not seen; looking at the job ends it |
 | `POST …/once` | for one that repeats: once now, between its times, which stay as they are. `once` of a job says that nobody is at it |
 | `DELETE /api/jobs/<id>` | out of the list, with its results and files. One that is open or repeats has to be taken back or stopped first |
 

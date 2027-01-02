@@ -61,3 +61,4 @@
 @media (prefers-reduced-motion: reduce) { .jbp * { transition: none !important } }
 .jbp .jvo > summary { min-height: var(--ctl); padding: var(--sp-2) 0; color: inherit; font-weight: var(--fw-2); cursor: pointer } .jbp .jvo > summary::after { content: " (open)"; font-weight: var(--fw-1); opacity: .75 } .jbp .jvo[open] > summary::after { content: " (close)" }
 .jbp .by a { display: inline-flex; align-items: center; min-height: var(--ctl); color: inherit; text-decoration: underline; text-underline-offset: 3px }
+.jbp .jms { padding: var(--sp-3) var(--sp-1) 0 } .jbp .jms h3 { margin: 0 0 var(--sp-2) } .jbp .jms ul { display: grid; gap: var(--sp-1) } .jbp .jms li { display: flex; align-items: baseline; gap: var(--sp-3) } .jbp .jms .tx { text-align: left; overflow-wrap: anywhere } .jbp .jms .sm { flex: none } .jbp .jms [aria-pressed=true] { color: var(--t1); font-weight: var(--fw-3) }

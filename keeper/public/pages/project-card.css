@@ -2,7 +2,7 @@
 .pjc h3 a { color: var(--t1) } .pjc h3 a:hover { text-decoration: underline; text-underline-offset: 3px } .pjc h3, .pjc h1, .pjg { overflow-wrap: anywhere }
 .pjc .k-steps { flex-wrap: wrap; gap: 5px } :is(.pjc:not(.wide), .m .pjc) .k-steps > li { gap: 5px } :is(.pjc:not(.wide), .m .pjc) .k-steps > li + li::before { width: 8px; margin-right: 0 } .pjm { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--t2) }
 .pjp { height: 150px } .pjp > .k-tag { left: 12px; top: 12px; font-size: var(--fs-1) }
-.pjd { display: grid; gap: 6px; min-width: 0 } .pjd p { margin: 0 } .pjc .k-segs > .nd { background: var(--need) }
+.pjd { display: grid; gap: 6px; min-width: 0 } .pjd p { margin: 0 }
 .pjx { display: flex; align-items: center; gap: 14px; min-width: 0; padding: var(--sp-3) 14px; border-radius: var(--r-2); background: var(--raised) } .pjx > div { display: grid; min-width: 0; overflow-wrap: anywhere } .pjx b { font-size: var(--fs-2); font-weight: var(--fw-3) } .pjx .sm { color: var(--t2) }
 .pjt { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-1); color: var(--t2) } .pjt .ss { margin: 0 } .pjw { display: flex; flex: none } .pjw > * + * { margin-left: -7px }
 .pjc .k-says { color: var(--t1) } .pjc .k-says > :first-child { flex: none } .pjc .k-says > span { min-width: 0; overflow-wrap: anywhere }

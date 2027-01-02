@@ -40,7 +40,7 @@ function asSeen(r: { id: number; since: number } | null | undefined, seen: strin
 }
 export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; /** null: the owner gave it */ came: Came | null; /** the agent here that called this one for it */ by: Who | null; createdAt: number; state: JobState
-  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; /** of one that repeats: how many of its times were left out since the last one began, as that was not over */ left?: number; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
+  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; /** of one that repeats: how many of its times were left out since the last one began, as that was not over */ left?: number; /** of one that repeats: results before the last time that the owner has not seen */ missed?: number; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
 }
 /** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. `week`: the part of a plan's week it took. */
 export type JobCost = { usd: number; counted: boolean; week?: number }
@@ -223,8 +223,14 @@ export class Jobs {
     return {
       id: j.id, text: j.text, files: JSON.parse(j.files) as FileRef[], who: this.who({ creature: j.who, life: j.life }, j.name), fit: j.fit, came: cameOf(j), by: j.by_who === null ? null : this.who(callerOf(j)!, j.by_name), createdAt: j.created_at, state,
       group: needs ? 'needs' : repeat ? 'repeating' : state === 'later' || OPEN.includes(state as RunState) ? 'working' : 'done',
-      repeat, series: repeat ? j.series : null, ...(repeat && !(r && OPEN.includes(r.state)) ? { once: true as const } : {}), nextAt: j.next_at, ...(j.left_out ? { left: j.left_out } : {}), runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
+      repeat, series: repeat ? j.series : null, ...(repeat && !(r && OPEN.includes(r.state)) ? { once: true as const } : {}), nextAt: j.next_at, ...(j.left_out ? { left: j.left_out } : {}), ...(repeat && r ? this.missedOf(r) : {}), runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
     }
+  }
+  /** Whoever was away for days finds the newest result of one that repeats, and has to know of those before it. Whoever saw a later one had the choice. */
+  private missedOf(r: Run): { missed?: number } {
+    const n = ['ready', 'good'].includes(r.state) && r.seen ? 0 : this.one<{ n: number }>(`SELECT count(*) AS n FROM runs WHERE job = ? AND id < ? AND state = 'ready' AND seen = 0
+      AND id > coalesce((SELECT max(id) FROM runs WHERE job = ? AND id < ? AND state IN ('ready', 'good') AND seen = 1), 0)`, r.job, r.id, r.job, r.id)!.n
+    return n ? { missed: n } : {}
   }
   /** All that are not over, all that repeat, and the newest of the others. */
   list(): JobView[] {
@@ -554,7 +560,7 @@ export class Jobs {
       return this.get(j.id)
     })
   }
-  see(id: unknown): JobView { return this.tx(() => { const r = this.last(this.job(id)); if (r) this.fresh(r, false); return this.get(id) }) }
+  see(id: unknown): JobView { return this.tx(() => { const r = this.last(this.job(id)); if (r) { this.fresh(r, false); this.run("UPDATE runs SET seen = 1 WHERE job = ? AND state = 'ready' AND seen = 0", r.job) } return this.get(id) }) }
   /** Out of the list, with its results. */
   remove(id: unknown): { id: number } {
     return this.tx(() => {

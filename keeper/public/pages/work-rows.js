@@ -26,7 +26,7 @@ function ofJob(j) {
   // what one agent called another for: the result went back to it
   if (j.by && ['ready', 'back'].includes(j.state)) return { ...is('d', j.state === 'ready' ? 'Done' : 'Not done', when(r.endedAt ?? base.at)), at: r.endedAt ?? base.at }
   // of one that comes again, a result that you looked at is settled: the next one comes anyway
-  if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('r', 'Look at the result', age(base.at))
+  if (j.state === 'ready' && (!j.repeat || r.fresh)) return is('r', j.missed ? `Look at ${j.missed + 1} results` : 'Look at the result', age(base.at))
   if (j.state === 'given') return is('g', r.asked && !r.takenAt ? 'Does it again' : 'On its list', age(base.at))
   if (j.state === 'working') return { ...is('g', part(r.progress, 'Working on it'), age(r.takenAt ?? base.at)), part: r.progress?.of ? r.progress.done / r.progress.of : null }
   if (j.state === 'later' && !j.repeat) return is('p', 'Once, later', coming(j.nextAt))
