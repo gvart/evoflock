@@ -9,7 +9,7 @@ import { html } from '../lib/view.js'
 import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, KINDS_OF, limitPicks, nameIn, paidBy, rhythmPicks, timeField, zoneHere } from './jobs-parts.js'
 
 // ---- the new job: kept while the app is open, so that a look at another page loses nothing
-const D = { q: '', who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each', rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '09:00', report: 'mon' } }
+const D = { q: '', /** who does it was chosen by the address */ came: false, who: null, each: [], cannot: [], when: 'now', days: EACH, time: '07:30', files: [], fit: null, team: null, teamOwn: null, lead: null, most: 4, mostWeek: 0.1, mostHours: 10, show: 'each', rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], time: '09:00', report: 'mon' } }
 const TEAM = 'team', FIT = 'fit', SEVERAL = 'several'
 /** In the place of one agent every job is for that one. */
 let only = null
@@ -148,7 +148,10 @@ ${!has && (team || bare) ? html`<div class="xpre" role="group" aria-label="Examp
 }
 /** #/work/new/2, #/work/new/2,5,7, /team and /fit come with somebody chosen, and what follows is what should be done. */
 export function chosen(cx) {
-  if (cx.sub[0] !== 'new' || !cx.sub[1]) return
+  // the address chose who does it, and one went on without writing a word: the next job is asked for as ever
+  if (D.came && !(cx.sub[0] === 'new' && cx.sub[1]) && !D.q.trim() && !D.files.length) Object.assign(D, { who: null, team: null, teamOwn: null, lead: null })
+  D.came = cx.sub[0] === 'new' && !!cx.sub[1]
+  if (!D.came) return
   const ids = cx.sub[1].split(',').map(Number)
   D.cannot = []
   if (cx.sub[2]) D.q = cx.sub[2].slice(0, 4000)
