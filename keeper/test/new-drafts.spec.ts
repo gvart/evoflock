@@ -187,3 +187,22 @@ test('a draft that was woken under another name is here: it is no draft that wai
   await expect(page.locator('#page .tmc').last()).toContainText('2 agents')
   expect(wrong).toEqual([])
 })
+
+test('a list of drafts that fails once is said as that, and stands there after another try; only a house without the address is an older one', async ({ page }) => {
+  work.says(2, 'Here is somebody who checks results.', [{ name: 'Vesper.genome', text: JUNO.replaceAll('Juno', 'Vesper') }])
+  let status = 500
+  const answer = () => page.route('**/api/drafts', (r) => r.fulfill({ status, json: { ok: false, error: 'it failed; the log has the details' } }))
+  const at = page.locator('#page > .body:not([inert])'), menu = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Drafts\s*[1-9]/ })
+  const leave = async () => { await page.evaluate(() => { location.hash = '#/front' }); await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toHaveCount(0) }
+  const back = (code: number) => { const said = page.waitForResponse((r) => r.url().endsWith('/api/drafts') && r.status() === code); return page.evaluate(() => { location.hash = '#/agents/drafts' }).then(() => said) }
+  await answer(); await enter(page, '#/agents/drafts')
+  await expect(at.getByRole('alert')).toContainText('It failed; the log has the details')
+  await expect(at).not.toContainText('older than this app')
+  await page.unroute('**/api/drafts'); await at.getByRole('button', { name: 'Try again' }).click()
+  await expect(at.getByRole('link', { name: /Vesper/ }).first()).toBeVisible(); await expect(menu).toBeVisible()
+  // a later failure takes nothing away that is known
+  await leave(); await answer(); await back(500); await page.waitForTimeout(300)
+  await expect(at.getByRole('link', { name: /Vesper/ }).first()).toBeVisible(); await expect(menu).toBeVisible()
+  await leave(); status = 404; await back(404)
+  await expect(at).toContainText('It is older than this app')
+})
