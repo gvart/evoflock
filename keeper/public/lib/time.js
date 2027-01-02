@@ -4,9 +4,14 @@ let zone
 export const setZone = (z) => { if (z) zone = z }
 // A form of a date takes long to make and little to use, and a long conversation asks for the same minutes at every letter that is
 // typed: each form is made once, and what came of a minute is kept.
-const forms = new Map(), minutes = new Map(), MOST = 20_000
+const forms = new Map(), minutes = new Map(), said = new Map(), MOST = 20_000
 const form = (z, o) => { const k = `${z ?? ''} ${JSON.stringify(o)}`; let f = forms.get(k); if (!f) forms.set(k, f = new Intl.DateTimeFormat('en-GB', { ...(z ? { timeZone: z } : {}), ...o })); return f }
-const as = (o, ms) => form(zone, o).format(new Date(ms))
+const as = (o, ms) => {
+  const k = `${Math.floor(ms / MIN)} ${o.day ?? ''}${o.month ?? ''}${o.weekday ?? ''} ${zone ?? ''}`
+  let s = said.get(k)
+  if (s === undefined) { if (said.size >= MOST) said.clear(); said.set(k, s = form(zone, o).format(new Date(ms))) }
+  return s
+}
 const FULL = { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
 function parts(ms) {
   const k = `${zone ?? ''} ${Math.floor(ms / MIN)}`

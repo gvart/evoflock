@@ -133,7 +133,8 @@ function first(cx) {
 function zoom(cx, to, at) {
   const el = surf(cx), z = Math.max(MIN_Z, Math.min(MAX_Z, to)), px = at?.x ?? el.clientWidth / 2, py = at?.y ?? el.clientHeight / 2
   S.x = px - (px - S.x) * (z / S.z); S.y = py - (py - S.y) * (z / S.z); S.z = z
-  cx.draw()
+  // under the fingers or the wheel more of it comes at once
+  if (at) { shift(cx); restSoon(cx) } else cx.draw()
 }
 /** Where an arrow leaves the edge of a thing, towards a point. */
 const edge = (i, tx, ty) => {
@@ -453,7 +454,8 @@ function move(cx, e) {
   }
   else if (d.kind === 'item') { if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true; if (d.moved) for (const a of d.at) { a.o.x = Math.round(a.x + dx / S.z); a.o.y = Math.round(a.y + dy / S.z) } }
   else if (d.kind === 'size') { const i = itemOf(cx, d.id); if (i) { i.w = Math.max(60, Math.round(d.w + dx / S.z)); if (i.kind !== 'table') i.h = Math.max(40, Math.round(d.h + dy / S.z)); d.moved = true } }
-  if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; cx.draw() })
+  // the first time it is drawn: it says that it is being moved
+  if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; if (d.kind === 'pan' && d.seen && S.drag === d) shift(cx); else { d.seen = true; cx.draw() } })
 }
 function up(cx, e) {
   clearTimeout(held)
@@ -473,7 +475,7 @@ function wheel(cx, e) {
   e.preventDefault()
   const r = surf(cx).getBoundingClientRect()
   if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 50 || e.deltaMode) zoom(cx, S.z * Math.exp(-Math.sign(e.deltaY) * Math.min(0.25, Math.abs(e.deltaY) / 400 + 0.08)), { x: e.clientX - r.left, y: e.clientY - r.top })
-  else { S.x -= e.deltaX; S.y -= e.deltaY; cx.draw() }
+  else { S.x -= e.deltaX; S.y -= e.deltaY; shift(cx); restSoon(cx) }
 }
 function key(cx, e, free = false) {
   if ((!free && e.target.closest('input, textarea, [data-ui]')) || S.was) return
@@ -728,13 +730,32 @@ function nextWaiting(cx, opening = false) {
 
 const TOOLBAR = 62 // the column of tools at the left stays free
 const SIZES = [22, 19, 16, 14]
-/** Long words on a note or a shape get smaller until they fit: what is cut off nobody knows of. Measured again only when something of it changed. */
-function fitWords(n) {
-  const t = n.querySelector('p, span'), of = `${n.style.width} ${n.style.height} ${t.textContent}`
-  if (n.dataset.fit === of || t.querySelector('.wbed')) return
-  n.dataset.fit = of; t.style.fontSize = ''
-  const full = n.classList.contains('wbnote') ? () => t.scrollHeight > t.clientHeight + 1 : () => t.offsetHeight > n.clientHeight - 12
-  for (const s of SIZES.slice(1)) { if (!full()) return; t.style.fontSize = `${s}px` }
+/** Long words on a note or a shape get smaller until they fit: what is cut off nobody knows of. Measured again only when something of it
+ *  changed, and all of one size together: measuring between two changes makes the browser lay out everything anew each time. */
+function fitWords(all) {
+  let left = []
+  for (const n of all) {
+    const t = n.querySelector('p, span'), of = `${n.style.width} ${n.style.height} ${t.textContent}`
+    if (n.dataset.fit === of || t.querySelector('.wbed')) continue
+    n.dataset.fit = of; t.style.fontSize = ''; left.push([n, t])
+  }
+  const full = ([n, t]) => (n.classList.contains('wbnote') ? t.scrollHeight > t.clientHeight + 1 : t.offsetHeight > n.clientHeight - 12)
+  for (const s of SIZES.slice(1)) { if (!left.length) return; left = left.filter(full); for (const [, t] of left) t.style.fontSize = `${s}px` }
+}
+const restSoon = (cx) => { clearTimeout(S.rest); S.rest = setTimeout(() => cx.draw(), 140) }
+/** While the whiteboard is moved or made larger under the fingers only its place changes: what lies on it is not drawn anew until
+ *  they let go, which with hundreds of things would be felt. */
+function shift(cx) {
+  const el = surf(cx), w = el?.querySelector('.wbw'), a = S.drawnAt
+  if (!w || !a) return cx.draw()
+  const grid = 28 * S.z * (S.z < 0.5 ? 4 : 1)
+  w.style.transform = `translate(${S.x}px,${S.y}px) scale(${S.z})`
+  el.style.backgroundSize = `${grid}px ${grid}px`; el.style.backgroundPosition = `${S.x}px ${S.y}px`
+  S.shifted = true
+  for (const k of el.children) {
+    const x = Number.parseFloat(k.style.left), y = Number.parseFloat(k.style.top)
+    if (k !== w && !Number.isNaN(x) && !Number.isNaN(y)) k.style.translate = `${(x - a.x) / a.z * S.z + S.x - x}px ${(y - a.y) / a.z * S.z + S.y - y}px`
+  }
 }
 
 export function drawn(cx) {
@@ -744,7 +765,9 @@ export function drawn(cx) {
     el.addEventListener('scroll', () => { const { scrollLeft: x, scrollTop: y } = el; if (!x && !y) return; el.scrollLeft = el.scrollTop = 0; S.x -= x; S.y -= y; cx.draw() })
   }
   S.w = el.clientWidth; S.h = el.clientHeight
-  for (const n of el.querySelectorAll('.wbnote, .wbshape')) fitWords(n)
+  if (S.shifted) { shift(cx); for (const k of el.children) k.style.translate = ''; S.shifted = false }
+  S.drawnAt = { x: S.x, y: S.y, z: S.z }
+  fitWords(el.querySelectorAll('.wbnote, .wbshape'))
   // what can be done with a thing at the edge stays inside
   const bar = el.querySelector('.wbctx')
   if (bar && !isPhone()) { const half = bar.offsetWidth / 2 + 8, x = Number.parseFloat(bar.style.left); bar.style.left = `${Math.max(half + TOOLBAR, Math.min(S.w - half, x))}px` }

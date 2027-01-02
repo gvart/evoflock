@@ -1,5 +1,7 @@
 // A day on a phone: real touch, and a keyboard that lies over the page, as on iOS and in Chrome (only what is seen gets smaller).
+import { join } from 'node:path'
 import { devices, expect, test, type Page } from '@playwright/test'
+import { Whiteboards } from '../src/whiteboards.ts'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { api, open } from './fixtures/team-pages.ts'
 
@@ -71,4 +73,23 @@ test('the way back closes a menu that was open; on its side the phone keeps room
   await expect(box).toBeInViewport({ ratio: 1 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(wrong).toEqual([])
+})
+test('a whiteboard that is pushed with a finger: things keep their distances on the way and after it', async ({ page }) => {
+  const w = new Whiteboards(join(house.keeperData, 'board', 'whiteboards.db'), Date.now, { ids: () => [1], name: () => 'Alba', life: () => ({ id: 1, bornAt: 0, alone: false }) })
+  const id = w.create({ title: 'Pushed', team: [1] }, null).id
+  w.put(id, null, { kind: 'note', text: 'One', x: 0, y: 0 }); w.put(id, null, { kind: 'note', text: 'Two', x: 0, y: 300 })
+  const wrong = await enter(page, `#/whiteboards/${id}`), cdp = await page.context().newCDPSession(page)
+  const at = async (t: string) => { const b = (await page.getByRole('group', { name: `Note: ${t}, by You` }).boundingBox())!; return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: b.height } }
+  await expect(page.getByRole('group', { name: 'Note: Two, by You' })).toBeVisible()
+  await page.waitForTimeout(400)
+  const one = await at('One'), two = await at('Two'), from = { x: one.x + one.w + 20, y: Math.round((one.y + one.h + two.y) / 2) }
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] })
+  const moved = async () => { const a = await at('One'), b = await at('Two'); return [a.x - one.x, a.y - one.y, b.x - two.x, b.y - two.y] }
+  await touch('touchStart', from)
+  for (let i = 1; i <= 5; i++) await touch('touchMove', { x: from.x - 8 * i, y: from.y + 10 * i })
+  await expect.poll(moved).toEqual([-40, 50, -40, 50])
+  await touch('touchEnd')
+  await page.waitForTimeout(300)
+  expect(await moved()).toEqual([-40, 50, -40, 50])
+  expect(wrong).toEqual([]); w.close()
 })
