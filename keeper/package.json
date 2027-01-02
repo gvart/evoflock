@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
+    "check-extension": "node --disable-warning=ExperimentalWarning src/extension-check.ts",
     "test:ui": "playwright test",
     "demo": "node --disable-warning=ExperimentalWarning test/fixtures/demo.ts",
     "test:docker": "node --disable-warning=ExperimentalWarning --test test/docker.it.ts",

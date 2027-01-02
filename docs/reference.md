@@ -2341,7 +2341,7 @@ They are fetched in a container where nobody lives, so a home without containers
 An extension can change Evoflock itself, not only add a service. The first kind is built: a look, which gives the app other
 colours and corners. Pages of the app's blocks, whole screens and screens with code of their own in a closed frame follow.
 
-The page **Extensions** in the settings has three tabs: "Your app" (what changes the app itself), "Services" (what is connected) and "Find more" (an extension from somebody's repository, or a service the app knows). **Your app** (`#/changes`) lists the looks this home keeps. "Add a look from a file" takes an
+The page **Extensions** in the settings has three tabs: "Your app" (what changes the app itself), "Services" (what is connected) and "Find more" (an extension from somebody's repository, or a service the app knows). **Your app** (`#/changes`) lists the looks this home keeps. "Add from a file" takes an
 extension's file (`evoflock-extension.json`) that has a `look`:
 
 ```json

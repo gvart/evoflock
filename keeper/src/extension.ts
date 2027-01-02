@@ -118,8 +118,8 @@ const web = (v: unknown): URL | null => { try { const u = new URL(String(v)); re
 export function problems(v: unknown, from: 'app' | 'repository' = 'repository', base?: Required<Look>): Problem[] {
   const out: Problem[] = [], bad = (at: string, says: string) => void out.push({ at, says })
   if (!isObj(v)) return [{ at: '', says: 'the file must hold one object' }]
-  const keys = (o: Record<string, unknown>, at: string, known: readonly string[]) => { for (const k of Object.keys(o)) if (!known.includes(k)) bad(`${at}${at && '.'}${k}`, 'this is not known. Is it misspelled?') }
-  const text = (o: Record<string, unknown>, k: string, at: string, max: number, needed = true): string => { const x = o[k]; if (x === undefined && !needed) return ''; if (typeof x !== 'string' || !x.trim() || x.length > max) { bad(`${at}${at && '.'}${k}`, `a text of up to ${max} letters is needed`); return '' } return x }
+  const keys = (o: Record<string, unknown>, at: string, known: readonly string[]) => { for (const k of Object.keys(o)) if (!known.includes(k)) bad(`${at}${at && '.'}${k}`, `this is not known. Is it misspelled? What can stand here: ${known.join(', ')}`) }
+  const text = (o: Record<string, unknown>, k: string, at: string, max: number, needed = true): string => { const x = o[k]; if (x === undefined && !needed) return ''; if (typeof x !== 'string' || !x.trim() || x.length > max) { bad(`${at}${at && '.'}${k}`, typeof x === 'string' && x.length > max ? `a text of up to ${max} letters is needed, and this one has ${x.length}` : `a text of up to ${max} letters is needed`); return '' } return x }
   const list = (x: unknown, at: string, max: number): unknown[] => { if (x === undefined) return []; if (!Array.isArray(x) || x.length > max) { bad(at, `a list of up to ${max} is needed`); return [] } return x }
   keys(v, '', ['extension', 'id', 'name', 'version', 'maker', 'about', 'connect', 'reaches', 'guide', 'program', 'reads', 'cards', 'mentions', 'panel', 'widget', 'starts', 'choose', 'busy', 'pins', 'save', 'news', 'first', 'leave', 'look', 'arrange', 'screens', 'frame'])
   if (v.extension !== 1) bad('extension', 'it must be 1, the number of this format')
@@ -160,7 +160,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
   const byTools = (isObj(c) && (c.sign === 'mcp' || c.sign === 'app')) || isObj(g), pinned = isObj(v.pins), own = isObj(c) && c.sign === 'app', chosen = isObj(v.choose) ? Object.keys(v.choose) : [], free = [...FREE, ...(pinned ? ['pinned'] : []), ...chosen]
 
   /** of each read: what it picks, what it wants to be given, and whether it is asked by itself */
-  const reads = new Map<string, { picks: string[]; wants: string[]; alone: boolean; timed: boolean; many: boolean }>()
+  const reads = new Map<string, { picks: string[]; wants: string[]; /** the home's own things, with the fields the app knows */ homes: boolean; alone: boolean; timed: boolean; many: boolean }>()
   const input = (x: unknown, at: string): string[] => {
     if (x === undefined) return []
     if (!isObj(x) || JSON.stringify(x).length > 4000) { bad(at, 'names with a value each, up to 4,000 letters in all'); return [] }
@@ -187,7 +187,9 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (asked.includes('pinned') && !pinned) bad(`${at}.input`, '{pinned} needs pins')
     if (r.items !== undefined && r.items !== '.' && (typeof r.items !== 'string' || !PATH.test(r.items))) bad(`${at}.items`, 'a path such as issues or data.items, or "." when the answer is the list')
     const pick = isObj(r.pick) ? Object.entries(r.pick) : []
-    if (!pick.length || pick.length > LIMITS.fields) bad(`${at}.pick`, `1 to ${LIMITS.fields} fields are needed`)
+    // the home's own agents, work, what waits and projects have fields the app knows: such a read picks nothing and is there at any time
+    const homes = r.own !== undefined && r.own !== 'calls' && r.pick === undefined
+    if (!homes && (!pick.length || pick.length > LIMITS.fields)) bad(`${at}.pick`, r.pick === undefined ? `say which fields of each item you use: "pick": { "title": "name" } gives the item's "name" as {title}. 1 to ${LIMITS.fields} fields` : `1 to ${LIMITS.fields} fields are needed`)
     for (const [k, p] of pick) if (!WORD.test(k) || typeof p !== 'string' || !PATH.test(p)) bad(`${at}.pick.${k}`, 'a name with a path such as assignee.name')
     if (r.lists !== undefined) { if (!isObj(r.lists) || Object.keys(r.lists).length > 3) bad(`${at}.lists`, 'up to 3 names with from and pick'); else for (const [k, l] of Object.entries(r.lists)) { const inner = isObj(l) && isObj(l.pick) ? Object.entries(l.pick) : []; if (!WORD.test(k) || pick.some(([f]) => f === k) || !isObj(l) || typeof l.from !== 'string' || !PATH.test(l.from) || !inner.length || inner.length > 8 || !inner.every(([f, q]) => WORD.test(f) && typeof q === 'string' && PATH.test(q))) bad(`${at}.lists.${k}`, 'a name of its own, with from (a path to the list) and pick (up to 8 names with a path each)'); else pick.push([k, l.from]) } }
     for (const k of ['every', 'look'] as const) {
@@ -199,15 +201,15 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (r.not !== undefined) { if (!isObj(r.not)) bad(`${at}.not`, 'fields with the values that are left out'); else for (const [f, l] of Object.entries(r.not)) if (!pick.some(([k]) => k === f) || !Array.isArray(l) || !l.length || l.length > 20 || !l.every((x) => typeof x === 'string' && x.length <= 80)) bad(`${at}.not.${f}`, 'a field that is picked, with up to 20 values') }
     if (r.words !== undefined) { if (!isObj(r.words)) bad(`${at}.words`, 'fields with what their values are called'); else for (const [f, m] of Object.entries(r.words)) if (!pick.some(([k]) => k === f) || !isObj(m) || Object.keys(m).length > 30 || !Object.values(m).every((w) => (typeof w === 'string' && w.length <= 40) || (Array.isArray(w) && w.length === 2 && typeof w[0] === 'string' && w[0].length <= 40 && (TONES as readonly unknown[]).includes(w[1])))) bad(`${at}.words.${f}`, `a field that is picked, with a word for each value, or a word and one of ${TONES.join(', ')}`) }
     const first = reads.get(name), now = pick.map(([k]) => k)
-    if (i > 0) { if (first && (first.picks.length !== now.length || now.some((k) => !first.picks.includes(k)) || first.alone !== ((r.every !== undefined || r.look !== undefined) && !wants.length) || first.many !== (r.items !== undefined) || wants.some((w) => !first.wants.includes(w)) || first.wants.length !== wants.length)) bad(at, 'every way picks the same fields, wants the same and is asked as often'); continue }
-    reads.set(name, { picks: now, wants, alone: (r.every !== undefined || r.look !== undefined) && !wants.length, timed: r.every !== undefined && !wants.length, many: r.items !== undefined })
+    if (i > 0) { if (first && (first.picks.length !== now.length || now.some((k) => !first.picks.includes(k)) || first.alone !== ((r.every !== undefined || r.look !== undefined || homes) && !wants.length) || first.many !== (r.items !== undefined) || wants.some((w) => !first.wants.includes(w)) || first.wants.length !== wants.length)) bad(at, 'every way picks the same fields, wants the same and is asked as often'); continue }
+    reads.set(name, { picks: now, wants, homes, alone: (r.every !== undefined || r.look !== undefined || homes) && !wants.length, timed: r.every !== undefined && !wants.length, many: r.items !== undefined })
     }
   }
   /** the read that something names. `need`: what it must be like. */
   const read = (x: unknown, at: string, need: 'alone' | 'timed' | 'any' = 'any') => {
     const r = typeof x === 'string' ? reads.get(x) : undefined
     if (!r) { bad(at, 'there is no such read'); return undefined }
-    if (need === 'alone' && !r.alone) bad(at, 'this needs a read with every or look, which wants nothing in braces')
+    if (need === 'alone' && !r.alone) bad(at, 'this is shown without anybody asking, so its read says how often it is asked ("every": "15m") and wants nothing in braces')
     if (need === 'timed' && !r.timed) bad(at, 'this needs a read with every, which wants nothing in braces')
     return r
   }
@@ -278,8 +280,8 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (typeof p.show !== 'string' || !shows.includes(p.show)) bad(`${k}.show`, `one of ${shows.join(', ')}`)
     if (p.show === 'gallery' && r && !r.picks.includes('picture') && !r.picks.includes('film')) bad(`${k}.read`, 'a gallery needs a read that picks picture or film')
     if (p.show === 'spend' && r && typeof p.read === 'string' && !(Array.isArray((v.reads as Record<string, unknown>)[p.read]) ? [] : [(v.reads as Record<string, any>)[p.read]]).some((x) => x?.own === 'calls')) bad(`${k}.read`, 'spend needs a read of the home’s own record: "own": "calls"')
-    const needsBy = p.show === 'board' || p.show === 'count'
-    if (needsBy !== (p.by !== undefined)) bad(`${k}.by`, needsBy ? 'say by which field' : 'only board and count take it')
+    const needsBy = (p.show === 'board' || p.show === 'count') && !r?.homes
+    if (needsBy !== (p.by !== undefined)) bad(`${k}.by`, needsBy ? 'a board has a column per value of one field: say which, as "by": "state"' : r?.homes ? 'the home’s own things are laid out by how they stand: leave "by" out' : 'only board and count take it')
     else if (needsBy && r && !r.picks.includes(String(p.by))) bad(`${k}.by`, 'the read does not pick this field')
     if (p.names !== undefined) { if (!isObj(p.names)) bad(`${k}.names`, 'fields with what each is called'); else for (const [f, n] of Object.entries(p.names)) if ((r && !r.picks.includes(f)) || typeof n !== 'string' || !n.trim() || n.length > 30) bad(`${k}.names.${f}`, 'a field that the read picks, with a name of up to 30 letters') }
   }

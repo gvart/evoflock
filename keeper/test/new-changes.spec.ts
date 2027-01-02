@@ -1,5 +1,6 @@
 // Looks that extensions give the app: adding one from a file, trying it for half a minute, keeping it, and the app without extensions.
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
@@ -113,7 +114,7 @@ test('Extensions has three tabs: your app, the services, and where more come fro
   await expect(tabs.locator('[aria-current=page]')).toHaveText('Services')
   await tabs.getByRole('link', { name: 'Your app' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Extensions' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Add a look from a file' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add from a file' })).toBeVisible()
   await expect(tabs.locator('[aria-current=page]')).toHaveText('Your app')
   // it is one of the settings' Extensions: marked there, and no way back stands over the title
   await expect(settings.locator('[aria-current]')).toContainText('Extensions')
@@ -463,4 +464,27 @@ test('an arrangement an agent proposes is a card in Talk: what moves, tried for 
   await expect(card.getByText('On', { exact: true })).toBeVisible()
   await page.evaluate(() => { location.hash = '#/changes' })
   await expect(page.locator('.xcc').filter({ hasText: 'Work first' })).toContainText('Arranges the menu, Home, the first page')
+})
+
+test('the example to copy (docs/examples/morning-round) is added from its two files and works: its screen of parts, and its own page after a yes', async ({ page }) => {
+  const at = join(import.meta.dirname, '../../docs/examples/morning-round')
+  await enter(page, '#/changes')
+  await page.locator('#page input[type=file]').setInputFiles([join(at, 'evoflock-extension.json'), join(at, 'round.html')])
+  await expect(page.locator('.xcc').filter({ hasText: 'Morning round' }).last()).toContainText('Arranges Home')
+  await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await menu.getByRole('link', { name: /^Morning ?, a screen by Morning round/ }).click()
+  await expect(page.getByRole('region', { name: 'Waits for you' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Running' })).toBeVisible()
+  await menu.getByRole('link', { name: /^Who is awake ?, a screen by Morning round/ }).click()
+  const region = page.getByRole('region', { name: 'Who is awake' })
+  const closes = await page.evaluate(() => import('/pages/canvas-live.js' as string).then(async (m) => { await m.closes.ask(); return m.closes.in as boolean }))
+  if (!closes) return
+  await expect(region.frameLocator('iframe').locator('#none')).toContainText('say yes to “Let it see them”')
+  await page.getByRole('group', { name: 'Morning round asks' }).getByRole('button', { name: 'Let it see them' }).click()
+  await expect(region.frameLocator('iframe').locator('#agents li')).toHaveText([/Alba/, /Moss/, /Pip/])
+  await looks(page, 'example-own-page')
+  await page.evaluate(() => { location.hash = '#/changes' })
+  page.once('dialog', (d) => void d.accept())
+  await page.locator('.xcc').filter({ hasText: 'Morning round' }).last().getByRole('button', { name: 'Switch off' }).click()
 })
