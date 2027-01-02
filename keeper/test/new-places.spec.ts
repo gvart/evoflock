@@ -236,6 +236,10 @@ test('on a phone Talks is a view of Everything', async ({ page }) => {
   await page.locator('.pjr').getByRole('link', { name: /Tide clock/ }).click()
   await page.getByRole('link', { name: 'All talks' }).click()
   await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  // who comes in is chosen first: no keyboard over the faces
+  await page.locator('.body:not([inert])').getByRole('button', { name: 'Open a room' }).click()
+  await expect(page.getByRole('dialog', { name: 'Open a room' }).getByRole('button', { name: 'Alba' })).toBeFocused()
+  await page.keyboard.press('Escape')
   expect(wrong).toEqual([])
 })
 
