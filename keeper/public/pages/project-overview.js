@@ -25,7 +25,7 @@ const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 /** A number with what it is held against: [value, comparison, tone]. More done is good, more sent back is not. */
 function against(x) {
   const v = x.value, t = x.than, than = (good) => (t === null || v === null ? ['', ''] : v === t ? ['as in the 7 days before', ''] : [`${Math.abs(v - t)} ${v > t ? 'more' : 'fewer'} than the 7 days before`, good === null ? '' : (v > t) === good ? 'ok' : 'need'])
-  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [long(v), t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
+  if (x.id === 'pace') return v === null ? ['None yet', t === null ? 'no ticket was finished in 14 days' : `${long(t)} in the 7 days before`, ''] : [v < 60_000 ? 'Under a minute' : long(v), t === null ? 'none in the 7 days before' : v === t ? 'as in the 7 days before' : `${long(Math.abs(v - t))} ${v < t ? 'faster' : 'slower'} than before`, t === null || v === t ? '' : v < t ? 'ok' : 'need']
   if (x.id === 'plan') return [pc(v), t === null ? 'no limit is set' : `of ${pc(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'spent') return [usd(v), t === null ? 'no limit is set' : `of ${usd(t)} it may use`, t !== null && v >= t * 0.8 ? 'need' : '']
   if (x.id === 'waiting') return [String(v), `${n_(t, 'ticket is', 'tickets are')} open`, v ? 'need' : '']
