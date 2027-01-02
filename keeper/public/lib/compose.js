@@ -61,6 +61,8 @@ function marks(text) {
   return html`<div class="cmk" key="marks" aria-hidden="true"><div>${text.split(some).map((t, i) => (i % 2 ? html`<mark>${t}</mark>` : t))}${'\n'}</div></div>`
 }
 const along = (t) => { const m = t.previousElementSibling?.firstElementChild; if (m) m.style.transform = `translateY(${-t.scrollTop}px)` }
+/** A name short enough to stand whole in an empty box, which cuts off what is longer without a sign. */
+export const briefly = (s, n = 34) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 /** The box itself. `S.form`: its row of forms is open, `S.seen`: how it will look is shown instead. */
 export function field({ S, id, room, label, holds, draw, key, send }) {
   const d = draftOf(room)
