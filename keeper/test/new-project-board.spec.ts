@@ -699,6 +699,7 @@ test('two devices arrange the Overview at once: the second is told and chooses, 
   await bar.getByRole('button', { name: 'Keep it' }).click()
   await bar.getByRole('button', { name: 'Look at that one' }).click()
   await expect(page.locator('.k-fig > span')).toHaveText(['Open tickets'])
+})
 
 test('a board is saved as a file for a spreadsheet: every ticket on a line, and what would run as a formula is text', async ({ page }) => {
   const P = work.projects
