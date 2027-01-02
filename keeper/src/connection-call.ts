@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { heldIn, oneLine, type AskRow, type Asks, type AskShown, type Does } from './connection-asks.ts'
+import { heldIn, oneLine, type Before, type AskRow, type Asks, type AskShown, type Does } from './connection-asks.ts'
 import { baseOf, HEADERS, isSecret, onlyLooks, shownBase, type May } from './connection-kinds.ts'
 import { closedFor, creatureWith, kindFor, markOf, mayNow, readStore, readTokens, type Connection } from './connection-store.ts'
 import type { NewUse, Uses } from './connection-uses.ts'
 import { fileOf, hasTools, isToolCall, readyTool, toolPlace, tryTools } from './connection-tools.ts'
 import { heardAs, seenAs } from './file-types.ts'
+import { shownTime } from './ical.ts'
 import { Refused } from './formats.ts'
 import type { Held, HeldFiles } from './held-files.ts'
 import { api, appSecrets, botOf, lookAgain, lookAt, mailsOf, ownersOf, projectsOf } from './github-app.ts'
@@ -119,6 +120,12 @@ function deliveryFrom(v: Record<string, unknown>): Delivery {
   const who = (x: Record<string, unknown>) => x !== null && typeof x === 'object' && int(x.creature) && int(x.life), place = (x: Record<string, unknown>) => who(x) && typeof x.repo === 'string' && /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(x.repo), at = (x: Record<string, unknown>) => place(x) && int(x.number)
   return { passes: list(v.passes).filter((x) => at(x) && typeof x.commit === 'string' && /^[0-9a-f]{40}$/.test(x.commit)) as Delivery['passes'], undo: list(v.undo).filter(at) as Delivery['undo'], operators: list(v.operators).filter(who) as Delivery['operators'], handed: list(v.handed).filter(place) as Delivery['handed'] }
 }
+const minuteOf = (t: number, zone: string) => shownTime(t, zone).slice(0, 16).replace('T', ', ')
+/** The first thing the person reads of a call that went out before, or may have: a second yes puts it there twice. */
+const beforeLine = (b: Before, zone: string): { name: string; value: string } => b.how === 'done' ? { name: 'Was done before', value: `After your yes, ${minuteOf(b.at, zone)}${b.say ? `: ${b.say}` : ''}. A yes now does it once more` }
+  : b.how === 'maybe' ? { name: 'May be done already', value: `You said yes before, and it was cut off ${minuteOf(b.at, zone)}. Look there first: a yes now can do it twice` } : { name: 'Asked twice', value: `The same waits for your yes since ${minuteOf(b.at, zone)}. One yes is enough` }
+/** The same for whoever asks. */
+const beforeWord = (b: Before, zone: string): string => b.how === 'waits' ? '' : ` But the same ${b.how === 'done' ? `was done after a yes, ${minuteOf(b.at, zone)}${b.say ? `: ${b.say}` : ''}` : `was asked for before and cut off ${minuteOf(b.at, zone)}, so it may be there already`}. Look there now. If this is not meant to be done a second time, tell your person to say no to it.`
 type Count = (looks: boolean, path: string, does?: Does) => (status: number | null) => void
 const NEVER_THERE = /^(ENOTFOUND|ECONNREFUSED|EAI_AGAIN)$/
 type How = { /** an extension reads for the person's own screen, never for an agent: at GitHub it may then get a path, not only use a tool */ reads?: boolean; /** the signed-in person pressed a button of a card and said yes there: done in their name, whatever agents may do with this connection */ person?: boolean; gone?: AbortSignal; ms?: number; free?: boolean; /** programs of a stranger may make this call: every one needs a yes, also one that only looks, as an address can carry something out */ each?: boolean; may?: May; count?: Count; /** by which clock times are meant */ zone?: string; /** who calls; what a tool server remembers of one is not for another */ who?: string; /** a large file that whoever calls handed over */ held?: (id: string) => Held | null; /** whether a branch is one that whoever calls pushed */ mine?: (repo: number, branch: string) => boolean; delivery?: Delivers; /** the person's answer to what the service asked when this call was made before */ back?: { asked: Back; choice: string } }
@@ -413,9 +420,10 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
         json(res, { status: a.status, headers: a.headers, body: a.body.toString('base64') })
       } catch (err) {
         if (!(err instanceof NeedsYes)) throw err
-        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: err.tool?.shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call, back: err.back })
+        const was = err.back ? null : askable().before({ connection: now.id, call: err.call }), shown = err.tool?.shown
+        const ask = askable().put({ creature: me, life: lifeOf(now, me), mark: markOf(token!), connection: now.id, name: now.name, kind: kindFor(now)!.name, does: err.tool?.does ?? doesOf(now, err.call.method), shown: shown && was ? { ...shown, lines: [beforeLine(was, zone()), ...shown.lines] } : shown, to: placeOf(now), why: oneLine(v.why, 500), call: err.call, back: err.back })
         how = `waits for a yes (${ask})`
-        json(res, { status: 202, headers: {}, waits: ask, body: Buffer.from(`This waits for a yes from your person, as ${ask}. ${err.back ? 'The service itself asks for it, and nothing was done yet' : 'Nothing was sent'}. Do not send it again: when they say yes it is made just as you gave it, and you are told what came of it.`).toString('base64') })
+        json(res, { status: 202, headers: {}, waits: ask, body: Buffer.from(`This waits for a yes from your person, as ${ask}. ${err.back ? 'The service itself asks for it, and nothing was done yet' : 'Nothing was sent'}. Do not send it again: when they say yes it is made just as you gave it, and you are told what came of it.${was ? beforeWord(was, zone()) : ''}`).toString('base64') })
       }
     } finally {
       const left = open.get(me)! - 1

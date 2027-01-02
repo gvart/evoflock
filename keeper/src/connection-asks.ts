@@ -31,6 +31,16 @@ const visible = (s: string) => s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u00
 const textOf = (b: Uint8Array): string | null => { try { const s = new TextDecoder('utf-8', { fatal: true }).decode(b); return s.includes('\u0000') ? null : s } catch { return null } }
 const same = (a: Pick<NewAsk, 'connection' | 'call'>) => createHash('sha256').update(JSON.stringify([a.connection, a.call.method, a.call.path, a.call.headers ?? {}])).update('\n').update(a.call.body ?? '').digest('hex')
 
+/** What goes out with it and where to, whatever is said beside it: the same film for the same account is known again by these, also under another title. Without files it is the whole call. */
+const goodsOf = (a: Pick<NewAsk, 'connection' | 'call'>): string => {
+  try {
+    const v = JSON.parse(a.call.body?.toString('utf8') ?? '') as { account?: unknown; $files?: { held?: string; data?: string }[] }
+    if (a.call.path.startsWith('/tools/') && v.$files?.length) return createHash('sha256').update(JSON.stringify([a.connection, a.call.path, v.account ?? null, v.$files.map((f) => f.held ?? createHash('sha256').update(f.data ?? '').digest('hex')).sort()])).digest('hex')
+  } catch { /* no tool with files */ }
+  return same(a)
+}
+export type Before = { at: number; how: 'waits' | 'done' | 'maybe'; say: string | null }
+
 /** The large files a call names. In a text of its own the quotes would be escaped. */
 export const heldIn = (body: Buffer | undefined): string[] => [...(body?.toString('latin1') ?? '').matchAll(/"held":"(f[0-9a-f]{24})"/g)].map((m) => m[1]!)
 
@@ -44,8 +54,10 @@ export function openAsks(file: string, now: () => number) {
   if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'shown')) db.exec('ALTER TABLE asks ADD COLUMN shown TEXT')
   // and before a service could ask something back
   if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'back')) db.exec('ALTER TABLE asks ADD COLUMN back TEXT')
+  // and before the same was known again
+  if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'goods')) db.exec('ALTER TABLE asks ADD COLUMN goods TEXT')
   // whether it reached the service cannot be told, so it is not made again
-  db.prepare("UPDATE asks SET state = 'failed', answered_at = ?, say = 'the relay stopped in the middle of it: it may have been done, or not', body = NULL WHERE state = 'running'").run(now())
+  db.prepare("UPDATE asks SET state = 'failed', answered_at = ?, say = 'the relay stopped in the middle of it: it may have been done, or not: look before you do it again', body = NULL WHERE state = 'running'").run(now())
   const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as Row[]
   const rowOf = (r: Row): AskRow => ({ id: r.id as string, creature: r.creature as number, life: r.life as number, mark: r.mark as string, connection: r.connection as string, name: r.name as string, kind: r.kind as string, does: r.does as Does, to: r.dest as string, why: r.why as string | null,
     call: { method: r.method as string, path: r.path as string, headers: JSON.parse(r.headers as string) as Record<string, string>, ...(r.body ? { body: Buffer.from(r.body as Uint8Array) } : {}) },
@@ -63,6 +75,13 @@ export function openAsks(file: string, now: () => number) {
   const get = (id: string): AskRow | null => { const r = db.prepare('SELECT * FROM asks WHERE id = ?').get(id) as Row | undefined; return r ? rowOf(r) : null }
 
   return {
+    /** The last time the same went out after a yes, or may have, or waits: whoever asks can have forgotten it when its wake was cut off. */
+    before(a: Pick<NewAsk, 'connection' | 'call'>): Before | null {
+      const r = all("SELECT at, answered_at, state, say FROM asks WHERE goods = ? AND (state IN ('waiting', 'running', 'done') OR (state = 'failed' AND say LIKE '%may have been done%')) ORDER BY at DESC, rowid DESC LIMIT 1", goodsOf(a))[0]
+      if (!r) return null
+      const how = r.state === 'done' ? 'done' : r.state === 'failed' ? 'maybe' : 'waits'
+      return { at: (r.answered_at ?? r.at) as number, how, say: how === 'done' ? r.say as string | null : null }
+    },
     /** Keeps a call until somebody answers; the id of the same one when that waits already. */
     put(a: NewAsk): string {
       sweep()
@@ -74,8 +93,8 @@ export function openAsks(file: string, now: () => number) {
       const { n, size } = db.prepare("SELECT count(*) AS n, coalesce(sum(length(body)), 0) AS size FROM asks WHERE creature = ? AND state = 'waiting'").get(a.creature) as { n: number; size: number }
       if (n >= MAX_WAITING || size + (a.call.body?.length ?? 0) > MAX_BYTES) throw new Refused(429, 'too much waits for a yes from your person already; ask again when they have answered')
       const id = `c${randomBytes(6).toString('hex')}`
-      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
-        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null)
+      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, goods, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
+        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null, goodsOf(a))
       return id
     },
     /** All that wait and all that were answered lately, the newest first. `still`: whether one that waits can still be made. */
