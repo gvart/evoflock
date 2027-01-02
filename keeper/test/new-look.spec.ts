@@ -390,7 +390,13 @@ test('a menu longer than the window keeps the settings in reach', async ({ page 
   expect(ends.y + ends.height).toBeLessThanOrEqual(row.y)
   // the mark is on the open page, also after the menu was scrolled; the settings show by themselves that they are open
   const agents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Agents/ })
+  // it lies under the words of the open entry, never over them: of one that stands by itself, and of a heading
+  const readable = (l: typeof agents) => l.evaluate((e) => { const mark = [...document.querySelectorAll<HTMLElement>('nav.side .lq, nav.side .lq > span')]; for (const m of mark) m.style.pointerEvents = 'auto'; const r = e.querySelector('.sdtx')!.getBoundingClientRect(), top = document.elementFromPoint(r.x + 8, r.y + r.height / 2); for (const m of mark) m.style.pointerEvents = ''; return e.contains(top) })
+  const home = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home', exact: true })
+  await expect(page.locator('nav.side')).toHaveClass(/\bon\b/)
+  expect(await readable(home), 'the words of Home can be read').toBe(true)
   await agents.click(); await expect(agents).toHaveAttribute('aria-current', 'page')
+  expect(await readable(agents), 'the words of Agents can be read').toBe(true)
   await rest.evaluate((e) => { e.scrollTop = 40 })
   await expect.poll(async () => Math.abs((await page.locator('nav.side .lq > span').first().boundingBox())!.y - (await agents.boundingBox())!.y)).toBeLessThan(2)
   await settings.click(); await expect(settings).toHaveAttribute('aria-current', 'page')
