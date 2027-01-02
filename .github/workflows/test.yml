@@ -72,6 +72,23 @@ jobs:
         run: npm test
         working-directory: mirror
 
+  films:
+    name: Films with what agents have
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # the ffmpeg of Debian in deploy/container/Containerfile is older than the one of this runner, and does not know all of its words
+      - name: Tests of films in the agents' container
+        run: |
+          base=$(sed -n 's/^FROM //p' deploy/container/Containerfile | head -1)
+          docker run --rm -v "$PWD/engine:/engine" -w /engine "$base" sh -ec '
+            apt-get -qq update && apt-get -qq install -y --no-install-recommends ffmpeg fonts-inter chromium >/dev/null
+            npm ci --no-audit --no-fund
+            TEST_BROWSER=/usr/bin/chromium node --test test/film-check.test.ts test/page-film.test.ts test/edit-file.test.ts'
+
   # The pages in a real browser, against a house with made-up creatures. Cut into parts that run side by side.
   pages:
     name: Pages in the browser, part ${{ matrix.part }} of 3
