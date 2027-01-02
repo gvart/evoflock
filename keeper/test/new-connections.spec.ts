@@ -528,9 +528,35 @@ test('an extension from a repository: the sheet says what it reaches before your
   await expect(dlg).toContainText('It changes the app itself: another order of Home; the screen “Letters” in the menu, which shows what waits for you. That part is off until you try it under “Your app”')
   await expect(dlg).toContainText('“Scans”: pages it wrote itself stay off.')
   await dlg.screenshot({ path: '/tmp/install-sheet.png' })
+  // by keyboard: the focus is in the sheet, Tab stays in it, Escape closes it and gives the focus back, Enter in the field opens it again
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog], dialog')), 'the focus is in the sheet').toBe(true)
+  for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); expect(await page.evaluate(() => !!document.activeElement?.closest('[role=dialog], dialog')), `Tab ${i + 1} stays in the sheet`).toBe(true) }
+  await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.cnrf')), { message: 'the focus is back at the repository' }).toBe(true)
+  await part.getByLabel('Repository at GitHub').press('Enter'); await expect(dlg).toContainText('Not checked by Evoflock')
+  await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0)
+  // on a phone: the sheet fits the screen, all of it can be reached, and its buttons are high enough to press
+  await page.setViewportSize({ width: 390, height: 700 })
+  await part.getByRole('button', { name: 'Look at it' }).click(); await expect(dlg).toContainText('Not checked by Evoflock')
+  const sheet = (await dlg.boundingBox())!
+  expect(sheet.x, 'the sheet begins on the screen').toBeGreaterThanOrEqual(0); expect(sheet.x + sheet.width, 'and ends on it').toBeLessThanOrEqual(390); expect(sheet.y + sheet.height, 'and is not taller than it').toBeLessThanOrEqual(700)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+  for (const name of ['Add it', 'Not now']) { const b = dlg.getByRole('button', { name }).first(); await b.scrollIntoViewIfNeeded(); const r = (await b.boundingBox())!; expect(r.height, `${name} is high enough`).toBeGreaterThanOrEqual(43.5); expect(r.y + r.height, `${name} can be reached`).toBeLessThanOrEqual(700); expect(r.x + r.width, `${name} is on the screen`).toBeLessThanOrEqual(390) }
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/install-sheet-phone.png` })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await dlg.getByRole('button', { name: 'Add it' }).click()
   await expect(part).toContainText('github.com/mira-k/evoflock-paperless at c0ffee1, nothing connected for it yet')
   expect(sent).toEqual([{ from: 'mira-k/evoflock-paperless', commit: from.commit }])
+  // removing by keyboard: the question has the focus on the answer that keeps it, Escape removes nothing, and on a phone it fits
+  await part.getByRole('button', { name: 'Remove Paperless' }).press('Enter')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role=dialog], [role=alertdialog]') ? document.activeElement.textContent?.trim() : null)).toBe('Keep it')
+  await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); expect(gone).toEqual([])
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Remove Paperless')
+  await page.setViewportSize({ width: 390, height: 700 })
+  await part.getByRole('button', { name: 'Remove Paperless' }).click()
+  for (const name of ['Remove it', 'Keep it']) { const r = (await page.getByRole('dialog').getByRole('button', { name }).boundingBox())!; expect(r.x + r.width, name).toBeLessThanOrEqual(390); expect(r.y + r.height, name).toBeLessThanOrEqual(700) }
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
   await part.getByRole('button', { name: 'Remove Paperless' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove it' }).click()
   await expect(part.getByRole('button', { name: 'Remove Paperless' })).toHaveCount(0)

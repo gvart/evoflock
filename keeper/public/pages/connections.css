@@ -92,3 +92,5 @@
 .cnneed { color: var(--warn) }
 /* on a phone the repository's field has the whole width, and its button stands under it */
 @media (max-width: 520px) { .cnrf { flex-wrap: wrap } .cnrf > .fd { flex: 1 0 100% } }
+/* on a phone a row of the sheet has its name over its value, so the value has the whole width */
+@media (max-width: 520px) { .cnrr { grid-template-columns: minmax(0, 1fr); gap: 2px } }
