@@ -13,6 +13,7 @@ import { pauses, useOf } from './project-card.js'
 import { boardTo, inColumn, soonMark } from './project-board.js'
 import { sign } from './connections-brands.js'
 import { partOf, stripsNow } from '../lib/extension-strip.js'
+import { says } from '../lib/extension-tiles.js'
 import { at, happened, here, look, purse, something, strip, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
@@ -31,7 +32,24 @@ function against(x) {
   if (x.id === 'open') return [String(v), `of ${t} in all`, '']
   return [String(v), ...than(x.id === 'done' ? true : x.id === 'sentBack' ? false : null)]
 }
-const numberOf = (p, id) => { const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x); return num(NUMBERS[id], v, than, tone) }
+const extOf = (id) => { const m = /^extension:([^:]+):(.+)$/.exec(id); return m ? { extension: m[1], part: m[2] } : null }
+/** What a number is called. */
+const numName = (p, id) => { const e = extOf(id); return e ? `${e.part}, ${extName(p, e.extension)}` : NUMBERS[id] }
+/** A number of an extension: how many there are in one part of its panel, and how they divide. */
+function extNumber(cx, p, id) {
+  const e = extOf(id), h = stripsOf(cx, p), s = h.strips.find((y) => y.extension === e.extension), t = s?.parts?.find((y) => y.name === e.part), name = numName(p, id)
+  if (!h.at) return num(name, '…', `asking ${extName(p, e.extension)}`)
+  if (!s) return num(name, 'Gone', `${extName(p, e.extension)} is not connected any more`)
+  if (s.needs?.length || !t) return num(name, 'Not yet', s.needs?.length ? 'choose its project in the card of extensions below' : `${s.name} shows no such part any more`)
+  if (t.show === 'list' || t.show === 'board' || t.show === 'count') {
+    const by = new Map(); if (t.by) for (const x of t.items) { const k = String(x[t.by] ?? '').trim().slice(0, 40) || 'other'; by.set(k, (by.get(k) ?? 0) + 1) }
+    const line = [...by].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, c]) => `${c} ${t.names?.[k] ?? k}`).join(', ')
+    return num(name, `${t.items.length}${t.more ? '+' : ''}`, t.old && !t.items.length ? `${s.name} did not answer` : line || `in ${s.name}${t.old ? ', as it was' : ''}`)
+  }
+  const a = says({ extension: s.extension, widget: t, items: t.items, more: t.more })
+  return a ? num(name, a.answer, a.line || `in ${s.name}`) : num(name, 'Not yet', `${s.name} has nothing to show`)
+}
+const numberOf = (cx, p, id) => { if (extOf(id)) return extNumber(cx, p, id); const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x); return num(NUMBERS[id], v, than, tone) }
 
 // ---- the panels
 const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happened', team: 'The team', runs: 'At work now', limits: 'What it may use', files: 'What is there', tickets: 'Tickets', bars: 'Day by day', note: 'A note' }
@@ -86,7 +104,7 @@ function toAdd(cx, p, a) {
   return [...l.filter((x) => !has.some((y) => k(y) === k(x))), { kind: 'note', text: '' }]
 }
 function arranging(cx, p) {
-  const a = cx.state.arr, draw = () => cx.draw(), free = Object.keys(NUMBERS).filter((id) => !a.numbers.includes(id))
+  const a = cx.state.arr, draw = () => cx.draw(), free = [...Object.keys(NUMBERS), ...partsOf(cx, p).map((x) => `extension:${x.extension}:${x.part}`)].filter((id) => !a.numbers.includes(id))
   const swap = (l, i, j) => { if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; draw() }
   // by hand too, on a desk: a number among the numbers, a panel onto another (it comes before that one) or into a column (at its end)
   const st = cx.state, can = !isPhone(), clear = () => { st.dg = null; cx.el.querySelectorAll('.poa ~ * .ov').forEach((x) => x.classList.remove('ov')) }
@@ -103,7 +121,7 @@ function arranging(cx, p) {
   const b = (name, pic, go, off = false) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} ?disabled=${off} onclick=${go}>${typeof pic === 'string' ? icon(pic, 16) : pic}</button>`
   const left = html`<span class="flp">${icon('next', 16)}</span>`, up = html`<span class="trn">${icon('next', 16)}</span>`, down = html`<span class="trd">${icon('next', 16)}</span>`
   return html`<div class="poa k-card" role="group" aria-label="Arrange the Overview"><div><b>Arrange this page</b><p class="sm">Take numbers and panels away, add others, and put them where you want them${isPhone() ? '' : ', by the arrows or by dragging'}. Nothing changes before you keep it.</p></div><span class="gap"></span>${p.overview.own ? html`<button type="button" class="btn" onclick=${back}>${p.overview.all ? 'Back to the layout of all projects' : 'Back to Evoflock’s layout'}</button>` : ''}${p.overview.own || p.overview.all ? html`<button type="button" class="btn" ?disabled=${!same(a, p.overview)} data-tip=${same(a, p.overview) ? null : 'Keep your changes first'} onclick=${() => forAll(p.overview.own ? 'all' : 'all-off')}>${p.overview.own ? 'Use for all my projects' : 'Evoflock’s layout for all again'}</button>` : ''}<button type="button" class="btn qt" onclick=${() => cx.set({ arr: null })}>Never mind</button><button type="button" class="btn pri" ?disabled=${same(a, p.overview)} onclick=${keep}>Keep it</button></div>
-<div class="pon_ ed">${a.numbers.map((id, i) => html`<div key=${id} class="poe" draggable=${can ? 'true' : null} ondragstart=${grab({ kind: 'n', i, name: NUMBERS[id] })} ondragend=${can ? clear : null} ondragover=${over('n')} ondragleave=${out} ondrop=${dropN(i)}>${numberOf(p, id)}<span class="pot_">${b(`${NUMBERS[id]}: to the left`, left, () => swap(a.numbers, i, i - 1), i === 0)}${b(`${NUMBERS[id]}: to the right`, 'next', () => swap(a.numbers, i, i + 1), i === a.numbers.length - 1)}${b(`${NUMBERS[id]}: take away`, 'close', () => { a.numbers.splice(i, 1); draw() })}</span></div>`)}${free.length && a.numbers.length < MAX_NUMBERS ? html`<div class="poe add">${pick({ value: '', label: 'Add a number', options: [{ value: '', label: 'Add a number' }, ...free.map((id) => ({ value: id, label: NUMBERS[id] }))], onchange: (v) => { if (v) { a.numbers.push(v); draw() } } })}</div>` : ''}</div>
+<div class="pon_ ed">${a.numbers.map((id, i) => html`<div key=${id} class="poe" draggable=${can ? 'true' : null} ondragstart=${grab({ kind: 'n', i, name: numName(p, id) })} ondragend=${can ? clear : null} ondragover=${over('n')} ondragleave=${out} ondrop=${dropN(i)}>${numberOf(cx, p, id)}<span class="pot_">${b(`${numName(p, id)}: to the left`, left, () => swap(a.numbers, i, i - 1), i === 0)}${b(`${numName(p, id)}: to the right`, 'next', () => swap(a.numbers, i, i + 1), i === a.numbers.length - 1)}${b(`${numName(p, id)}: take away`, 'close', () => { a.numbers.splice(i, 1); draw() })}</span></div>`)}${free.length && a.numbers.length < MAX_NUMBERS ? html`<div class="poe add">${pick({ value: '', label: 'Add a number', options: [{ value: '', label: 'Add a number' }, ...free.map((id) => ({ value: id, label: numName(p, id) }))], onchange: (v) => { if (v) { a.numbers.push(v); draw() } } })}</div>` : ''}</div>
 <div class="poc ed">${a.panels.map((col, c) => { const l = toAdd(cx, p, a)
     return html`<div key=${c} class="pod" role="group" aria-label=${`Column ${c + 1} of 3`} ondragover=${over('p')} ondragleave=${out} ondrop=${dropP(c, null)}>${col.map((x, i) => html`<div class="pox" ondragover=${over('p')} ondragleave=${out} ondrop=${dropP(c, i)}><div class="pot_" draggable=${can ? 'true' : null} ondragstart=${grab({ kind: 'p', c, i, name: panelName(p, x) })} ondragend=${can ? clear : null}><b class="el">${panelName(p, x)}</b><span class="gap"></span>${b(`${panelName(p, x)}: one column to the left`, left, () => to(c, i, -1), c === 0)}${b(`${panelName(p, x)}: up`, up, () => swap(col, i, i - 1), i === 0)}${b(`${panelName(p, x)}: down`, down, () => swap(col, i, i + 1), i === col.length - 1)}${b(`${panelName(p, x)}: one column to the right`, 'next', () => to(c, i, 1), c === 2)}${b(`${panelName(p, x)}: take away`, 'close', () => { col.splice(i, 1); draw() })}</div>${x.kind === 'note' ? html`<label class="vh" for=${`pon${c}${i}`}>The words of the note</label><textarea id=${`pon${c}${i}`} class="fd" rows="3" maxlength="600" placeholder="What everybody should see here" value=${x.text} oninput=${(_e, t) => { x.text = t.value }}></textarea>` : ''}</div>`)}
 ${col.length < MAX_PANELS ? pick({ value: '', label: `Add a panel to column ${c + 1}`, options: [{ value: '', label: 'Add a panel' }, ...l.map((x, i) => ({ value: String(i), label: panelName(p, x) }))], onchange: (v) => { if (v !== '') { col.push({ ...l[Number(v)] }); draw() } } }) : ''}</div>` })}</div>`
@@ -137,6 +155,6 @@ export function overview(cx, p, w) {
   const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
-  return html`${head}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(p, id))}</div>` : ''}
+  return html`${head}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
 ${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}${open ? strip(cx, p) : ''}`
 }

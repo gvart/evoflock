@@ -97,6 +97,8 @@ export const NEWS: readonly New[] = [
     text: "When something of a step goes out to people, such as a video, say with project_step in how many days you want to look at it: you are woken then to see how it did, also when the project is done. A step you put aside comes back to you in the same way. And if all of a step was a call your person said yes to, give the id of that call when you hand it in, and they are not asked twice." },
   { id: "extension-panels", from: [489], when: (h) => h.inProject, tools: ["project_board"],
     text: "When you are in charge of a project, project_board can also put one part of what a connected service shows in projects on its first page, such as the issues of Linear: a panel { kind: \"extension\", extension, part }. Use it when your person follows the project there too." },
+  { id: "extension-numbers", from: [500], when: (h) => h.inProject, tools: ["project_board"],
+    text: "Among the numbers at the top of a project's first page, project_board can also show how many there are in one part of what a connected service shows in projects: name it extension:<its id>:<the part>, such as extension:linear:Issues." },
 ];
 
 /** state: the ids of what it was told, as a list */

@@ -84,7 +84,9 @@ export const PANELS = ['waits', 'board', 'lately', 'team', 'runs', 'tickets', 'b
 export type PanelKind = typeof PANELS[number]
 /** `tickets`: those of one column or one of the team. `bars`: one number, day by day. `note`: words. `extension`: one part of the panel a connected extension brings to a project, by the extension's id and the part's name. */
 export type Panel = { kind: PanelKind; column?: string; who?: number; number?: NumberId; text?: string; extension?: string; part?: string }
-export type Overview = { numbers: NumberId[]; panels: Panel[][] }
+/** A number of an extension: how many there are in one part of its panel, as `extension:<id>:<part>`. */
+export const EXT_NUMBER = /^extension:[a-z0-9][a-z0-9-]{0,39}:[^\u0000-\u001f]{1,60}$/
+export type Overview = { numbers: (NumberId | string)[]; panels: Panel[][] }
 const MAX_NUMBERS = 6, COLS = 3, MAX_PANELS = 8, MAX_NOTE = 600, MAX_PART = 60
 export const OVERVIEW: Overview = { numbers: ['done', 'pace', 'sentBack', 'plan'], panels: [[{ kind: 'waits' }], [{ kind: 'board' }, { kind: 'lately' }], [{ kind: 'team' }, { kind: 'runs' }]] }
 export const overviewOf = (own: string | null): Overview => (own === null ? OVERVIEW : JSON.parse(own) as Overview)
@@ -99,8 +101,8 @@ export function overviewFrom(v: unknown, had: Overview, cols: Column[], team: nu
   if (Object.keys(more).length) throw new No(`unexpected fields: ${Object.keys(more).join(', ')}`)
   let n = had.numbers, p = had.panels
   if (numbers !== undefined) {
-    if (!Array.isArray(numbers) || numbers.length > MAX_NUMBERS || numbers.some((x) => !NUMBERS.includes(x as NumberId)) || new Set(numbers).size !== numbers.length) throw new No(`numbers are up to ${MAX_NUMBERS} different ones of ${NUMBERS.join(', ')}`)
-    n = numbers as NumberId[]
+    if (!Array.isArray(numbers) || numbers.length > MAX_NUMBERS || numbers.some((x) => !NUMBERS.includes(x as NumberId) && !(typeof x === 'string' && EXT_NUMBER.test(x) && x.trim() === x)) || new Set(numbers).size !== numbers.length) throw new No(`numbers are up to ${MAX_NUMBERS} different ones of ${NUMBERS.join(', ')}, or of a connected extension as extension:<its id>:<a part of its panel>`)
+    n = numbers as string[]
   }
   if (panels !== undefined) {
     if (!Array.isArray(panels) || panels.length !== COLS || panels.some((c) => !Array.isArray(c) || c.length > MAX_PANELS)) throw new No(`panels are ${COLS} columns with up to ${MAX_PANELS} panels each`)
