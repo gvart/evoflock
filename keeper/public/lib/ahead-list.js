@@ -4,7 +4,7 @@ const OWN_WORK = ['/today', '/settings', '/evolution', '/creature/model']
  *  asks for all the time (lib/house.js) is known anyway; what takes the house long stays out. */
 export const ASKS = {
   agents: ['/chat/ties', '/society/works', '/roles', '/family', '/drafts'], untried: ['/drafts', '/training'], 'lab-now': ['/drafts', '/training', '/trials', '/experiments'], work: ['/jobs', '/team-projects', '/starts', '/costs'], needs: ['/telegram'],
-  whiteboards: ['/whiteboards?closed=1'], lab: ['/trials', '/models'], family: ['/family'], experiments: ['/experiments', '/models'],
+  whiteboards: ['/whiteboards?closed=1'], sent: ['/chat/files?limit=60'], lab: ['/trials', '/models'], family: ['/family'], experiments: ['/experiments', '/models'],
   house: ['/models', '/connections', '/costs'], app: ['/telegram', '/evoflock'], models: ['/models', '/plans/chatgpt'],
   connections: ['/connections', '/connection-kinds'], access: ['/access/grid', '/roles'], computers: ['/house-file', '/environments', '/hosts'], temporary: ['/temporary'], new: ['/models', '/temporary'],
   home: [...OWN_WORK, '/brain/topics'].map((p) => `/c/:c${p}`), own: ['/c/:c/settings', '/c/:c/creature/model', '/c/:c/steady'], story: ['/c/:c/projects', '/team-projects'],

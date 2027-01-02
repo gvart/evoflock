@@ -112,7 +112,7 @@ export function projectRoutes(c: ProjectContext) {
   return {
     async route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
       if (path !== '/api/team-projects' && !path.startsWith('/api/team-projects/')) return false
-      try { c.json(res, 200, await answer(req, path.slice('/api/team-projects'.length), new URL(req.url ?? '', 'http://x').searchParams)) } catch (err) {
+      try { c.json(res, 200, c.chat().asNow(await answer(req, path.slice('/api/team-projects'.length), new URL(req.url ?? '', 'http://x').searchParams))) } catch (err) {
         if (!(err instanceof No)) { console.error('web: projects', err); c.json(res, 500, { ok: false, error: 'the projects failed; the log has the details' }) } else c.json(res, err.status, { ok: false, error: err.message, ...err.more })
       }
       return true

@@ -30,6 +30,7 @@ export function wordOf(it) {
   const w = it.wait, says = (part, words, tone) => ({ part, says: words, tone })
   if (!w) return it.kind === 'wrote' ? says('question', 'Wrote', 'acc') : says('wrong', it.kind === 'failed' ? 'Failed' : it.kind === 'odd' ? 'Looks odd' : 'Spends a lot', it.tone)
   if (w.from === 'temp') return says('yes', w.what === 'erase' ? 'Asks' : 'Suggests', w.what === 'erase' ? 'warn' : 'acc')
+  if (w.from === 'files') return says('wrong', 'Little room', 'warn')
   if (w.answer === 'look') return says('wrong', 'Stands still', 'warn')
   if (w.answer === 'done') return says('look', 'Yours to do', 'acc')
   if (w.answer === 'words') return says('question', w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : 'Asks', 'warn')
@@ -46,6 +47,7 @@ function placeOf(cx, it) {
   const w = it.wait
   if (!w) return it.kind === 'wrote' ? (roomWith(it.id) ? ['Open Talk', cx.href('talk', { sub: roomWith(it.id).id })] : null) : it.id === null ? null : it.kind === 'odd' ? ['See what it did', cx.href('said', { c: it.id })] : it.kind === 'spends' ? [it.reason.what.startsWith('plan') ? 'See what it may use' : 'See what it costs', cx.href('limits', { c: it.id })] : ['See the agent', cx.href('home', { c: it.id })]
   if (w.temp) return byId(w.temp.creature)?.alive ? [`Look at ${w.temp.name}`, cx.href('home', { c: w.temp.creature })] : ['Open Past agents', cx.href('agents', { sub: 'past' })]
+  if (w.from === 'files') return ['See its largest', whereOf(cx, w)]
   if (w.whiteboard) return ['Open the whiteboard', whereOf(cx, w)]
   if (w.project) return ['Open the project', whereOf(cx, w)]
   if (w.job) return ['Open the job', whereOf(cx, w)]
@@ -175,7 +177,7 @@ ${q.file ? html`<div class="ncd">${x.file ? html`<span class="ncg">${icon('check
     if (!plain) field = { label: w.needsWhy ? 'What should change' : 'Add a word', wrong: 'Say what should change, so that it can do better.' }
     // what was handed in stands on the card: it is looked at and heard here, without a way to the project first
     if (w.result) body = html`<div class="ncr">${w.result.text ? html`<div class="tbg">${rich(w.result.text)}</div>` : ''}${w.result.files.length ? media(w.result.files) : ''}</div>`
-  } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>See to it</a>`
+  } else if (w) acts = html`<a class="btn pri" href=${place?.[1] ?? whereOf(cx, w)}>${w.from === 'files' ? place[0] : 'See to it'}</a>${w.from === 'files' && it.id !== null ? b('Give it more room', async () => { if (await settle(cx, it, () => post('/chat/files/room', { creature: it.id }), { back })) past(`${it.name} has more room now.`) }) : ''}`
   else if (it.kind === 'wrote') {
     const room = roomWith(it.id)
     acts = it.reason.id ? b('Put aside', () => tell({ aside: true }, `You put aside what ${it.name} wrote.`)) : ''

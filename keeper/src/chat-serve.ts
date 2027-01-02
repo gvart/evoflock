@@ -159,7 +159,7 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
     } else if (what === 'POST /files') { await need('files'); send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name'))) }
     else if (what.startsWith('GET /files/')) {
       const f = chat.file(path.slice('/chat/files/'.length), me)
-      if (!f) throw new No('no such file', 404)
+      if (!f) throw chat.wasErased(path.slice('/chat/files/'.length)) ? new No('your person erased this file; ask for it again if you need it', 410) : new No('no such file', 404)
       sendFile(chat, req, res, f)
     } else if (what === 'POST /say') { const b = await readBody(req); await need('write', b.room); send(res, 200, chat.sayAs(me, b)) }
     else if (what === 'POST /face') { const b = await readBody(req); await need('write'); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }

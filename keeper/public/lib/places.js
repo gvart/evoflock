@@ -45,7 +45,7 @@ export function placeAt(name, sub = [], room = null) {
   if (name === 'talk') return room
   if (name === 'work' || name === 'whiteboards') return sub[0] === 'in' ? sub[1] ?? 'all' : name === 'work' || !sub[0] ? 'all' : null
   // on a phone the list of talks is a view of Everything; else the menu leads to it
-  if (name === 'boards' || (name === 'talks' && isPhone())) return 'all'
+  if (name === 'boards' || name === 'sent' || (name === 'talks' && isPhone())) return 'all'
   // what one agent does alone is a page further in, with a title of its own
   return name === 'projects' && sub[0] ? (house.projects ?? []).find((p) => same(p.id, sub[0]) && !p.alone)?.room ?? null : null
 }
@@ -96,6 +96,7 @@ export function viewsOf(room) {
   else if (p.project && !pr) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
   if (all && isPhone() && has('talk') && living().length > 1) out.push({ id: 'talks', name: 'Talks', to: href('talks'), n: talks().length })
   if (has('white')) out.push({ id: 'whiteboards', name: 'Whiteboards', to: href('whiteboards', all ? {} : { sub: ['in', room] }), n: (all ? boards : boardsIn(boards, room)).length })
+  if (all && has('talk')) out.push({ id: 'sent', name: 'Files', to: href('sent'), n: 0 })
   // where the agents write to each other
   if (all && has('talk') && living().length > 1) out.push({ id: 'boards', name: 'Without you', to: href('boards'), n: 0 })
   return out
