@@ -378,3 +378,30 @@ test('the app brings its own letters and its name, and takes nothing from the in
   expect(await sideways(page)).toBe(false)
   expect(wrong).toEqual([])
 })
+
+test('a menu longer than the window keeps the settings in reach', async ({ page }) => {
+  await enter(page, '#/front'); await page.setViewportSize({ width: 1280, height: 330 })
+  const settings = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'App settings' })
+  expect(await page.locator('nav.side').evaluate((e) => e.scrollHeight > e.clientHeight), 'the menu is longer').toBe(true)
+  await expect(settings).toBeInViewport({ ratio: 1 })
+  await settings.click({ trial: true })
+})
+
+test('the app that opens before its house answers goes on by itself once it does', async ({ page }) => {
+  await enter(page, '#/agents')
+  let away = true
+  await page.route('**/api/setup', (r) => (away ? r.abort() : r.continue()))
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Evoflock can’t be reached')
+  away = false
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible({ timeout: 15_000 })
+})
+
+test('an address of something that is gone leads to where such things are, and offers no second try', async ({ page }) => {
+  await enter(page, '#/agents'); await page.evaluate(() => { location.hash = '#/train/aaaaaaaaaaaa' })
+  const gone = page.locator('#page').getByRole('heading', { name: 'This isn’t here any more' })
+  await expect(gone).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Go to Train' }).click()
+  await expect(page.getByRole('heading', { name: 'What should Alba get better at?' })).toBeVisible()
+})
