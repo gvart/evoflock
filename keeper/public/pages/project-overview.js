@@ -25,12 +25,12 @@ const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 /** Younger than two weeks, there is no whole week before to hold its numbers against: then they say since when it runs. */
 /** Under the board's numbers: the tickets whose day cannot move and is three days away or less, the nearest first. Nothing where there is none. */
 /** The person's own money in the project: paid, promised and what is left of what it may cost them. Only where something costs them. */
-const yourMoney = (cx, p) => {
-  const m = p.money; if (!m) return ''
+const yourMoney = (cx, p, own = false) => {
+  const m = p.money; if (!m || (!own && p.overview.panels.some((c) => c.some((x) => x.kind === 'money')))) return ''
   const f = cx.state.budget, all = Math.max(m.budget ?? 0, m.paid + m.promised) || 1, over = m.left !== null && m.left < 0
   const keep = async (e) => { e.preventDefault(); const n = Number(String(f.n).replace(',', '.')); if (n > 0 && await change(cx, (b) => patch(at(p), b), { body: { budget: n, ...(f.coin.trim() ? { coin: f.coin.trim() } : {}) }, words: 'Kept.' })) cx.set({ budget: null }) }
   const says = [`${coins(p, m.paid)} paid`, `${coins(p, m.promised)} promised`, m.budget === null ? '' : over ? `${coins(p, -m.left)} over ${coins(p, m.budget)}` : `${coins(p, m.left)} left of ${coins(p, m.budget)}`].filter(Boolean).join(', ')
-  return html`<div class="pom"><h3>Your money</h3><div class="pomb" role="img" aria-label=${says}><i class="pd" style=${`flex:${m.paid}`}></i><i class="pr" style=${`flex:${m.promised}`}></i><i style=${`flex:${Math.max(0, all - m.paid - m.promised)}`}></i></div><p class=${over ? 'bad' : ''}>${says}${over ? html` ${chip('Over', 'bad')}` : ''}</p>
+  return html`<div class=${own ? 'pom own' : 'pom'}>${own ? '' : html`<h3>Your money</h3>`}<div class="pomb" role="img" aria-label=${says}><i class="pd" style=${`flex:${m.paid}`}></i><i class="pr" style=${`flex:${m.promised}`}></i><i style=${`flex:${Math.max(0, all - m.paid - m.promised)}`}></i></div><p class=${over ? 'bad' : ''}>${says}${over ? html` ${chip('Over', 'bad')}` : ''}</p>
 ${f ? html`<form class="pomf" onsubmit=${keep}><label for="pomn">What it may cost you</label><input id="pomn" inputmode="decimal" maxlength="12" value=${f.n} placeholder="5000" oninput=${(e) => { f.n = e.target.value }} required><label for="pomc">In</label><input id="pomc" maxlength="4" value=${f.coin} placeholder="$" oninput=${(e) => { f.coin = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button><button type="button" class="btn xs qt" onclick=${() => cx.set({ budget: null })}>Never mind</button></div></form>`
     : html`<button type="button" class="tx" onclick=${() => cx.set({ budget: { n: m.budget === null ? '' : String(m.budget), coin: m.coin } })}>${m.budget === null ? 'Say what it may cost you' : 'Change what it may cost you'}</button>`}</div>`
 }
@@ -66,7 +66,7 @@ function extNumber(cx, p, id) {
 const numberOf = (cx, p, id) => { if (extOf(id)) return extNumber(cx, p, id); const x = p.numbers.find((y) => y.id === id); if (!x) return ''; const [v, than, tone] = against(x, youngOf(p)); return num(NUMBERS[id], v, than, tone) }
 
 // ---- the panels
-const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happened', team: 'The team', runs: 'At work now', limits: 'What it may use', files: 'What is there', tickets: 'Tickets', bars: 'Day by day', note: 'A note' }
+const PANELS = { waits: 'Waits for you', board: 'The board', lately: 'What happened', team: 'The team', runs: 'At work now', limits: 'What it may use', files: 'What is there', money: 'Your money', tickets: 'Tickets', bars: 'Day by day', note: 'A note' }
 const colOf = (p, id) => p.columns.find((c) => c.id === id)
 const memberOf = (p, id) => p.team.find((x) => String(x.id) === String(id))
 /** What a panel is called, with what it is of. */
@@ -115,6 +115,7 @@ function panel(cx, p, x, w) {
   if (x.kind === 'bars') { const l = p.days[x.number] ?? [], sum = l.reduce((a, b) => a + b, 0), y = p.numbers.find((k) => k.id === x.number), was = y?.than; return card(panelName(p, x), sum ? html`${bars(l.map((v) => ({ value: v, state: v ? 'ok' : 'calm' })), { height: 56, label: `${x.number === 'came' ? 'Came in' : 'Done'} on each of the last 7 days: ${l.join(', ')}` })}<p class="sm">${n_(sum, 'ticket', 'tickets')} in 7 days${was === null || was === undefined ? '' : `, ${was} in the 7 days before`}. The last bar is today.</p>` : html`<p class="sm">${x.number === 'came' ? 'Nothing came in from outside in 7 days.' : 'No ticket was finished in 7 days.'} A bar for each day stands here once there is one.</p>`) }
   if (x.kind === 'note') return html`<section class="k-card pov pon" aria-label="Note"><div class="rch">${rich(x.text)}</div></section>`
   if (x.kind === 'extension') return fromExtension(cx, p, x)
+  if (x.kind === 'money') return card(PANELS.money, p.money ? yourMoney(cx, p, true) : html`<p class="sm">What this project costs you of your own money stands here once a ticket says what it costs you.</p>`)
   if (x.kind === 'limits') { const u = useOf(p); return card(open ? PANELS.limits : 'What it used', html`<p class="sm">${u ? u.words : 'Nothing used yet'}</p>${open ? html`<div class="jmp">${purse(cx, p)}</div>` : ''}`) }
   if (x.kind === 'files') { const l = all.filter(something).slice(-5).reverse(); return card(PANELS.files, l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a><small>${s.state === 'done' ? when(s.handedAt ?? s.since) : 'not finished'}</small></li>`)}</ul>` : html`<p class="sm">Nothing is made yet. Results and files of the tickets stand here.</p>`, l.length ? { right: html`<button type="button" class="btn xs" onclick=${() => look(cx, p)}>See all</button>` } : {}) }
   return ''
@@ -123,7 +124,7 @@ function panel(cx, p, x, w) {
 // ---- arranging
 const copyOf = (o) => ({ numbers: [...o.numbers], panels: o.panels.map((c) => c.map((x) => ({ ...x }))) })
 const same = (a, b) => JSON.stringify([a.numbers, a.panels]) === JSON.stringify([b.numbers, b.panels])
-const ONCE = ['waits', 'board', 'lately', 'team', 'runs', 'limits', 'files']
+const ONCE = ['waits', 'board', 'lately', 'team', 'runs', 'limits', 'files', 'money']
 /** What can still be added: every panel once, and those of a column, of one of the team, of a number, and a note. */
 function toAdd(cx, p, a) {
   const has = a.panels.flat(), k = (x) => JSON.stringify([x.kind, x.column ?? null, x.who ?? null, x.number ?? null, x.extension ?? null, x.part ?? null])

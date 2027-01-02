@@ -607,8 +607,31 @@ test('what a ticket costs its person is one quiet line until it costs something;
   await money.getByLabel('What it may cost you').fill('2000')
   await money.getByRole('button', { name: 'Keep it' }).click()
   await expect(money).toContainText('$300 paid, $1,200 promised, $500 left of $2,000')
+  // as a panel of its own it stands once, not under the board's numbers too
+  P.change(id, { overview: { panels: [[{ kind: 'waits' }], [{ kind: 'board' }], [{ kind: 'money' }]] } })
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Your money' })).toContainText('$500 left of $2,000')
+  await expect(page.locator('.pom')).toHaveCount(1)
   // the board's card says what is still to pay, and nothing on the one that is paid
   await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
   await expect(page.locator('.pbc').filter({ hasText: 'Book the hall' })).toContainText('$1,200 to pay')
   await expect(page.locator('.pbc').filter({ hasText: 'Order the cake' })).not.toContainText('to pay')
+})
+
+test('a new ticket says its day, that it comes back and what it costs behind one quiet More; between its rounds a ticket rests as a line under what is to do', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour flat', about: 'A flat', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Water the plants', who: 2, after: [] }, { title: 'Read the meter', who: 3, after: [] }] }).id
+  P.start(id)
+  await enter(house, page, `#/projects/${id}/board/new`, { width: 1440, height: 900 })
+  await expect(page.getByLabel('Costs you')).toHaveCount(0)
+  await page.getByLabel('What is to do').fill('Pay the rent')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByLabel('Costs you').fill('900')
+  await choose(page, 'Comes back', 'Every month, on the 1st')
+  await page.getByRole('button', { name: 'Add it' }).click()
+  await expect(page.locator('.pbc').filter({ hasText: 'Pay the rent' })).toContainText('$900 to pay')
+  const made = P.get(id).steps.at(-1)!
+  expect([made.cost, made.again?.every, made.again?.on]).toEqual([{ amount: 900, paid: false }, 'month', 1])
+  // no ticket rests yet: nothing says so
+  await expect(page.locator('.pbrs')).toHaveCount(0)
 })
