@@ -48,9 +48,15 @@ export async function loadWords(id, { older = false } = {}) {
 }
 export async function sawRoom(id) {
   const r = roomOf(id), last = (chat.words.get(id) ?? []).at(-1)
-  if (!r || !last || !r.unread) return
+  if (!r || !last || !r.unread || marked === id) return
   r.unread = 0; changed()
   await post(`/chat/rooms/${id}/read`, { message: last.id }).catch(() => {})
+}
+/** The room that was marked as new again and is still open: it counts as read when it is opened the next time. */
+let marked = null
+export async function newFrom(m) {
+  await post(`/chat/rooms/${m.room}/again`, { message: m.id }); marked = m.room
+  const r = roomOf(m.room); if (r) { r.unread = (chat.words.get(m.room) ?? []).filter((x) => x.id >= m.id && x.kind === 'said' && x.creature !== null).length; changed() }
 }
 /** draft: {text, files: [file ids], about, answers, aside, ask, only}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
@@ -248,7 +254,7 @@ export const takeBack = (room, grant) => del(`/access/grants/${grant}`).finally(
 
 let timer = null, watching = null
 /** The room whose words are on the screen: asked for more often. null: none. */
-export const watch = (id) => { watching = id; if (id !== null) void loadWords(id).then(() => watching === id && sawRoom(id)).catch(() => {}) }
+export const watch = (id) => { if (marked !== id) marked = null; watching = id; if (id !== null) void loadWords(id).then(() => watching === id && sawRoom(id)).catch(() => {}) }
 export function startChat() {
   clearInterval(timer)
   let n = 0

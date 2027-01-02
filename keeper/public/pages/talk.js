@@ -7,7 +7,7 @@
 // #/talk/evoflock (what belongs to no agent). On a phone #/talk lists the chats. Over it stands the head of its place
 // (lib/place-head.js), with what `tools` gives.
 import { get } from '../lib/api.js'
-import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, loadChat, loadCommands, loadWords, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
+import { answerTo, changed, chat, bringFiles, draftOf, editIn, endEdit, loadChat, loadCommands, loadWords, newFrom, onChat, pickFiles, roomName, roomOf, roomWith, send, sendDraft, watch, words } from '../lib/chat.js'
 import { opened, showBeside, shutText, view as textView } from '../lib/artifact.js'
 import { chatState } from '../lib/chat-state.js'
 import { aloud, answering, choices, didCard, firstSeen, freshFrom, fromFirst, goesOn, newLine, others, quote, votes } from '../lib/chat-parts.js'
@@ -158,6 +158,7 @@ const besides = (cx, m) => { go(cx, m.id); cx.state.asideOf = m.id; cx.draw(); s
 const more = (cx, m) => [
   { icon: 'talk', text: 'Say something aside', key: 'd', do: () => besides(cx, m) }, { icon: 'next', text: 'Pass it on', key: 'p', do: () => { cx.state.menu = ''; cx.draw(); void passOn(m) } },
   ...(m.text && takesTicket(m.room) ? [{ icon: 'jobs', text: 'Make it a ticket', key: 'm', do: () => { cx.state.menu = ''; makeTicket(takesTicket(m.room), m) } }] : []),
+  ...(m.creature !== null && !isNew(cx.state, m) && roomOf(m.room)?.again !== undefined ? [{ icon: 'inbox', text: 'New from here', key: 'n', do: () => { cx.state.menu = ''; void did(() => newFrom(m), 'It counts as new until you open this chat again.').then((ok) => { if (ok) { cx.state.fresh = m.id; cx.state.missed = roomOf(m.room)?.unread ?? 1 } cx.draw() }) } }] : []),
   ...(m.creature === null ? [{ icon: 'pen', text: 'Say it better', key: 'b', do: () => better(cx, m) }, { icon: 'undo', text: 'Take it back', key: 't', bad: true, do: () => { cx.state.menu = ''; cx.draw(); void take(m) } }] : []),
 ]
 const open = (cx, k) => { cx.state.menu = cx.state.menu === k ? '' : k; cx.draw(); if (cx.state.menu) cx.el.querySelector('.flo button')?.focus({ preventScroll: true }) }
