@@ -488,7 +488,12 @@ test('results that somebody else checked get one yes on the Overview, and the pr
   await card.getByRole('button', { name: 'Ask me again' }).click()
   await expect(card).toHaveCount(0)
   expect(P.get(id).checkedOk).toBe(false)
-  // on a phone the rows stay inside the card
+  // the same choice stands under "Plan and settings", so that whoever switched it on finds the way back
+  await page.evaluate((x) => { location.hash = `#/projects/${x}/plan` }, id)
+  await expect(async () => { await page.getByRole('combobox', { name: 'What somebody else checked' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  await page.getByRole('option', { name: 'is done without your yes' }).click()
+  await expect.poll(() => P.get(id).checkedOk).toBe(true)
+  await page.evaluate((x) => { location.hash = `#/projects/${x}` }, id)
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
