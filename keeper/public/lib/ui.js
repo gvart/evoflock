@@ -6,7 +6,8 @@ export const top = () => document.getElementById('top')
 export const isPhone = () => document.documentElement.classList.contains('m')
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const FOCUS = 'a[href],button:not(:disabled),input:not(:disabled),textarea:not(:disabled),[tabindex="0"]'
-export const canFocus = (box) => [...box.querySelectorAll(FOCUS)].filter((e) => e.offsetParent && getComputedStyle(e).visibility !== 'hidden')
+const seen = (e) => e.offsetParent && getComputedStyle(e).visibility !== 'hidden'
+export const canFocus = (box) => [...box.querySelectorAll(FOCUS)].filter(seen)
 
 export const ICONS = {
   check: 'M4 10.5l4 4 8-9', warn: 'M10 3l8 14H2zM10 8v4M10 14.4v.2', next: 'M8 5l5 5-5 5', back: 'M12 5l-5 5 5 5', plus: 'M10 4v12M4 10h12', up: 'M10 15V5M5.5 9.5L10 5l4.500 4.500', close: 'M5 5l10 10M15 5L5 15',
@@ -184,10 +185,11 @@ export function initUi() {
 export function keepFocus(root, change) {
   const had = document.activeElement
   if (!root.contains(had)) return change()
-  const list = canFocus(root), i = list.indexOf(had)
+  // asking each whether it can be seen is slow on a long page: only when a neighbour is needed
+  const list = [...root.querySelectorAll(FOCUS)], i = list.indexOf(had), there = (x) => document.contains(x) && seen(x)
   change()
   if (document.contains(had) && document.activeElement === had) return
-  const next = list.slice(i + 1).find((x) => document.contains(x)) ?? list.slice(0, i).reverse().find((x) => document.contains(x)) ?? root.querySelector('h1')
+  const next = list.slice(i + 1).find(there) ?? list.slice(0, Math.max(0, i)).reverse().find(there) ?? root.querySelector('h1')
   if (next) { if (!next.matches(FOCUS)) next.tabIndex = -1; next.focus({ preventScroll: true }) }
 }
 /** The keys of the app, for a page that lists them: [[key, what it does]] */
