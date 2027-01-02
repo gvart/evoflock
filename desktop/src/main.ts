@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from './address.ts'
+import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin, whoIn } from './address.ts'
 import { canStartWithComputer, startedByComputer, startStill, startWithComputer } from './autostart.ts'
 import { AgentBrowser, browserChanges, browserWhat } from './agent-browser.ts'
 import { Doors, whyNot } from './doors.ts'
@@ -72,6 +72,7 @@ function state() {
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
     others: homes.known(s.origin),
+    opened: whoIn(wanted),
     old, home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
     place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
@@ -152,7 +153,7 @@ function makeMain(): BrowserWindow {
     // the one on this computer is started again, or brought up to date, and the page shows how far that is
     if (homes.isHere(settings.now.origin)) { void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'here' }); void openHere() } else void w.loadFile(join(ROOT, 'ui', 'connect.html'), { hash: 'gone' })
   })
-  const arrived = (_e: unknown, url: string) => { if (wanted && sameOrigin(url, settings.now.origin) && url.endsWith(wanted)) wanted = '' }
+  const arrived = (_e: unknown, url: string) => { if (wanted && sameOrigin(url, settings.now.origin) && url.endsWith(wanted)) { wanted = ''; if (settings.now.opened) settings.set({ opened: null }) } }
   w.webContents.on('did-navigate', arrived)
   w.webContents.on('did-navigate-in-page', arrived)
   w.on('close', (e) => {
@@ -276,9 +277,11 @@ function showMain(place = wanted): void {
 /** A link of the app that was pressed somewhere, on evoflock.com for example. */
 function followLink(link: string | undefined): void {
   const place = link === undefined ? null : placeFromLink(link)
-  if (place) wanted = place
-  if (house) showMain()
+  if (place) { wanted = place; if (house) keepOpened() }
+  if (house) { changed(); showMain() }
 }
+/** Before there is a house, what was opened outlives the app: getting Docker can mean to start the computer anew. */
+function keepOpened(): void { if (wanted && settings.now.origin === null) settings.set({ opened: wanted }) }
 const linkIn = (argv: string[]) => argv.find((a) => /^evoflock:/i.test(a))
 /** The house on this computer is from an older version than this app, and is not up to date yet. */
 let outdated = false
@@ -735,6 +738,8 @@ function appMenu(): Menu {
 // ---------------------------------------------------------------- the start and the end
 async function start(): Promise<void> {
   settings = new Settings(join(app.getPath('userData'), 'app.json'))
+  wanted ||= settings.now.opened ?? ''
+  keepOpened()
   nativeTheme.themeSource = settings.now.theme
   publish = new Publish({
     file: join(app.getPath('userData'), 'publishing.key'), fetcher: (url, init) => internet.fetch(url, init),
