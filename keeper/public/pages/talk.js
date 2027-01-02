@@ -28,7 +28,7 @@ import { placeOf } from '../lib/places.js'
 import { stays } from '../lib/stay.js'
 import { clock, date, dayKey, DAY, weekday, when } from '../lib/time.js'
 import { did, icon, isPhone, say } from '../lib/ui.js'
-import { html } from '../lib/view.js'
+import { html, still } from '../lib/view.js'
 import { href } from '../routes.js'
 import { catchUp, holds, lens, missed } from './talk-lens.js'
 import { askCard, isWork, jobCard, jobsIn, loadJobs, workCards } from './talk-cards.js'
@@ -235,7 +235,7 @@ function list(cx, S, M) {
   if (!M) return html`<div class="tno"><span class="vh" role="status">Loading</span><div class="sk" style="height:26px;width:60%"></div><div class="sk" style="height:26px;width:80%"></div><div class="sk" style="height:60px"></div></div>`
   if (!M.said.length) return html`<div class="tno">${M.list.map((x) => (x.done ? didCard(x.done) : x.was ? html`<p class="sm">${events(x.was)}</p>` : ''))}${hello(S)}<ol class="tnl">${M.list.filter((x) => x.it || x.job).map((x) => moment(cx, S, M, x, false, false))}</ol></div>`
   const f = M.said.indexOf(front(S, M)), n = M.said.length
-  return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m) })}</ol>`
+  return html`<ol class="tl">${M.list.map((x, k) => { const i = M.said.indexOf(x); return still(moment(cx, S, M, x, i === f, i >= n - 2 && n > 3, M.list[k - 1]?.m)) })}</ol>`
 }
 
 /** A command that was done just now, for those who hear the page. */

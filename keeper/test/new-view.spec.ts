@@ -54,3 +54,21 @@ test('what is in use stays where it is when something before it goes: the focus,
   })
   expect(out).toEqual({ focused: true, left: 0, loads: 0, order: ['divtextarea', 'diviframe'] })
 })
+
+test('a still one is left alone while it is the same, does the newest thing when pressed, and changes and moves like any other', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html, still } = await import('/lib/view.js' as string), el = document.createElement('div'), got: string[] = []
+    const view = (l: [string, string][], n: number) => html`<ol>${l.map(([k, t]) => still(html`<li key=${k} title=${t}><button onclick=${() => got.push(`${k}${n}`)}>${t}</button></li>`))}</ol><p>${n}</p>`
+    const seen = () => [...el.querySelectorAll('li')].map((x) => `${x.title}:${x.textContent}`), press = (i: number) => el.querySelectorAll('button')[i]!.click()
+    draw(el, view([['a', 'A'], ['b', 'B<i>']], 1))
+    const a = el.querySelector('li')!, first = seen()
+    // what code did to it stays while nothing of it changes
+    a.dataset.by = 'code'; press(0)
+    draw(el, view([['b', 'B<i>'], ['a', 'A'], ['c', 'C']], 2))
+    const second = seen(), same = el.querySelectorAll('li')[1] === a && a.dataset.by === 'code'; press(1); press(2)
+    draw(el, view([['a', 'A2'], ['c', 'C']], 3))
+    const third = seen(), kept = el.querySelector('li') === a; press(0)
+    return { first, second, same, third, kept, got, n: el.querySelector('p')!.textContent }
+  })
+  expect(out).toEqual({ first: ['A:A', 'B<i>:B<i>'], second: ['B<i>:B<i>', 'A:A', 'C:C'], same: true, third: ['A2:A2', 'C:C'], kept: true, got: ['a1', 'a2', 'c2', 'a3'], n: '3' })
+})
