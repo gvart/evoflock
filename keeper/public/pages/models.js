@@ -190,7 +190,7 @@ function summary(cx) {
 function coming(cx) {
   const f = cx.data.free
   if (!f || f.phase === 'none' || f.phase === 'ready') return ''
-  return html`<article class="bx mdc" key="free"><div class="mdh">${sign('spark')}<div><h2 class="h2 el">${f.name}</h2><p class="sm">Small and free, on the computer Evoflock runs on</p></div></div>${mark(f.phase === 'failed' ? { word: 'It did not get here', is: 'bad' } : { word: 'It is on its way', is: '' })}${f.phase === 'failed' ? html`<p class="mdw">${sentence(f.error)}</p>` : bar(f.have / f.bytes, 'How much is here')}<div class="mdf"><span></span><a class="tx" href=${cx.href('models', { sub: ['new', 'free'] })}>See how far it is</a></div></article>`
+  return html`<article class="bx mdc" key="free"><div class="mdh">${sign('spark')}<div><h2 class="h2 el">${f.name}</h2><p class="sm">Small and free, on the computer Evoflock runs on</p></div></div>${mark(f.phase === 'failed' ? f.goes ? { word: 'Waits for the internet', is: '' } : { word: 'It did not get here', is: 'bad' } : { word: 'It is on its way', is: '' })}${f.phase === 'failed' ? html`<p class="mdw">${sentence(f.error)}</p>` : bar(f.have / f.bytes, 'How much is here')}<div class="mdf"><span></span><a class="tx" href=${cx.href('models', { sub: ['new', 'free'] })}>See how far it is</a></div></article>`
 }
 const list = (cx) => frame(cx, {
   title: 'What they think with', line: summary(cx), right: html`<a class="btn pri" href=${cx.href('models', { sub: 'new' })}>Connect a model</a>`,

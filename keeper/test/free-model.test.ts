@@ -85,6 +85,24 @@ test('a server that says nothing more is left and asked again', async (t) => {
   assert.equal(f.view().phase, 'ready')
 })
 
+test('without the internet it waits, and goes on by itself where it was', async (t) => {
+  const w = await world(t), f = w.make(), now = Date.now
+  w.net.cut = 100_000
+  f.begin('qwen4b')
+  await until(() => f.view().have >= 100_000)
+  w.net.cut = 0; w.net.status = 503
+  await f.done
+  assert.deepEqual([f.view().phase, f.view().goes], ['failed', true])
+  w.net.status = 0
+  await f.keep()
+  assert.equal(f.view().phase, 'failed', 'not at once')
+  t.mock.method(Date, 'now', () => now() + 61_000)
+  await f.keep()
+  await f.done
+  assert.deepEqual([f.view().phase, f.view().goes, f.view().error], ['ready', false, null])
+  assert.match(w.net.ranges.at(-1)!, /^bytes=[12]00000-$/)
+})
+
 test('other bytes than those are deleted, and never started', async (t) => {
   const w = await world(t), f = w.make()
   w.net.wrong = true
@@ -95,6 +113,7 @@ test('other bytes than those are deleted, and never started', async (t) => {
   assert.deepEqual(readdirSync(w.dir), ['wanted.json'])
   assert.ok(!w.calls.some((c) => c.args[0] === 'run'))
   // nothing goes on by itself: someone has to say so
+  assert.equal(f.view().goes, false)
   await f.keep()
   assert.equal(f.view().phase, 'failed')
   w.net.wrong = false

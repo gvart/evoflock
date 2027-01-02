@@ -251,6 +251,15 @@ test('a small free one shows how far it is, and can be stopped', async ({ page }
     await press(page, 'Download 3.0 GB')
     await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
     await expect(page.getByText('1.4 GB of 2.7 GB is here.')).toBeVisible()
+    // without the internet it waits, and the page sees by itself that it goes on
+    f = { ...f, phase: 'failed', goes: true, error: 'The download does not go on.' }
+    await expect(page.getByRole('heading', { name: 'Small 4B waits for the internet' })).toBeVisible()
+    await expect(page.getByText('It is tried again by itself every few minutes, and goes on where it was.')).toBeVisible()
+    f = { ...f, phase: 'model', goes: false, error: null }
+    await expect(page.getByRole('heading', { name: 'Small 4B is on its way' })).toBeVisible()
+    f = { ...f, phase: 'failed', error: 'There is too little room on the disk.' }
+    await expect(page.getByText('What is here already stays, and it goes on from there.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await press(page, 'Stop and delete it')
     await expect(page.getByRole('radio', { name: /Small 4B/ })).toBeVisible()
   } finally { await x.close() }
