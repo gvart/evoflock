@@ -19,13 +19,15 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const data = mkdtempSync(join(tmpdir(), 'desk-cond-'))
 let w: World, app: ElectronApplication, line: Server, base = ''
 const open = new Set<Socket>()
+/** while this is open, what the app sends waits on the line: a slow line, or a house that is busy */
+let slow: Promise<void> = Promise.resolve()
 /** what was asked of the house over the line, in order */
 const asked: string[] = []
 let port = 0
 /** The line between the app and its house: up, or cut with everything on it. */
 async function up() {
   const to = Number(new URL(w.base).port)
-  line = createServer((s) => { const t = connect(to, '127.0.0.1'); s.on('data', (d: Buffer) => { const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) asked.push(m[1]!) }); open.add(s); open.add(t); s.pipe(t); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
+  line = createServer((s) => { const t = connect(to, '127.0.0.1'); s.on('data', (d: Buffer) => { const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) asked.push(m[1]!) }); open.add(s); open.add(t); s.on('data', (d: Buffer) => { void slow.then(() => { if (!t.destroyed) t.write(d) }) }); s.on('end', () => { void slow.then(() => t.end()) }); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
   line.listen(port, '127.0.0.1'); await once(line, 'listening'); port = (line.address() as { port: number }).port
 }
 async function cut() { for (const s of open) s.destroy(); await new Promise((r) => line.close(r)) }
@@ -81,6 +83,27 @@ test('when the computer wakes up the app looks at its house at once, not at the 
   assert.ok(asked.length - before - quiet >= 1, `asked after waking: ${asked.slice(before).join(', ')} (in the two quiet seconds before: ${quiet})`)
   await app.evaluate(({ BrowserWindow }) => { for (const b of BrowserWindow.getAllWindows()) b.show() })
   await p.waitForSelector('#page h1')
+})
+
+test('the window is closed while something is on its way to the house: it still arrives, and the answer is there when the window is opened again', async () => {
+  const p = await page(base)
+  let go = () => {}
+  slow = new Promise((r) => { go = r })
+  // something the page sends, held on the line
+  await p.evaluate(() => { (window as unknown as { sent: Promise<number> }).sent = fetch('/api/creatures?sent-while-closing', { cache: 'no-store' }).then((r) => r.status) })
+  await new Promise((r) => setTimeout(r, 300))
+  const before = asked.filter((a) => a.includes('sent-while-closing')).length
+  // the person closes the window, as with the cross in its corner
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((b) => b.isVisible())?.close() })
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((b) => b.isVisible())), false)
+  go(); slow = Promise.resolve()
+  assert.equal(await p.evaluate(() => (window as unknown as { sent: Promise<number> }).sent), 200, 'it arrived and was answered, with the window closed')
+  assert.equal(asked.filter((a) => a.includes('sent-while-closing')).length, before, 'and it was sent once')
+  assert.equal(before, 1)
+  await app.evaluate(({ app: a }) => { a.emit('second-instance', {}, ['evoflock']) })
+  for (let i = 0; i < 50 && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((b) => b.isVisible()))); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(await p.textContent('#page h1') !== null, true)
 })
 
 test('started a second time, the app does not run twice: the second one ends and the first shows its window', async () => {
