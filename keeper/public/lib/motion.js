@@ -10,13 +10,15 @@ const spring = (i) => `transform ${[0.34, 0.62, 0.95][i]}s cubic-bezier(.3,${[1.
 /** The mark behind the entry that is open, or pointed at in the phone's tabs. Call `settle()` after the menu was drawn again. */
 export function liquid(nav) {
   const blobs = () => [...nav.querySelectorAll('.lq>span')]
-  const home = () => [...nav.querySelectorAll('a[aria-current]')].find((a) => a.offsetWidth) ?? null
+  // the mark lies in the part of the menu that scrolls; the settings stand below that part and show by themselves that they are open
+  const home = () => [...nav.querySelectorAll('a[aria-current]:not(.sdst)')].find((a) => a.offsetWidth) ?? null
   let last = null, moved = 0
   const put = (a, fast) => {
     const w = a.offsetWidth, h = a.offsetHeight, m = isPhone()
     let x = 0, y = 0
+    const ground = nav.querySelector('.sdsc') ?? nav
     // an entry may stand in a box of its own, as the heading of the agents does
-    for (let e = a; e && e !== nav; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop }
+    for (let e = a; e && e !== ground; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop }
     const at = m ? [[Math.max(0, w / 2 - 30), 0, 60, 48], [w / 2 - 16, 26, 32, 32], [w / 2 - 6, -4, 12, 12]] : [[0, 0, w, h], [w * 0.18, 7, w * 0.64, h - 6], [w / 2 - 9, h - 16, 18, 18]]
     blobs().forEach((b, i) => {
       const [dx, dy, bw, bh] = at[i]

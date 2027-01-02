@@ -382,9 +382,20 @@ test('the app brings its own letters and its name, and takes nothing from the in
 test('a menu longer than the window keeps the settings in reach', async ({ page }) => {
   await enter(page, '#/front'); await page.setViewportSize({ width: 1280, height: 330 })
   const settings = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'App settings' })
-  expect(await page.locator('nav.side').evaluate((e) => e.scrollHeight > e.clientHeight), 'the menu is longer').toBe(true)
+  const rest = page.locator('nav.side > .sdsc')
+  expect(await rest.evaluate((e) => e.scrollHeight > e.clientHeight), 'the menu is longer').toBe(true)
   await expect(settings).toBeInViewport({ ratio: 1 })
-  await settings.click({ trial: true })
+  // nothing of the menu lies under them, so they need no ground of their own, which would be a slab on the Mac's glass
+  const ends = (await rest.boundingBox())!, row = (await settings.boundingBox())!
+  expect(ends.y + ends.height).toBeLessThanOrEqual(row.y)
+  // the mark is on the open page, also after the menu was scrolled; the settings show by themselves that they are open
+  const agents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Agents/ })
+  await agents.click(); await expect(agents).toHaveAttribute('aria-current', 'page')
+  await rest.evaluate((e) => { e.scrollTop = 40 })
+  await expect.poll(async () => Math.abs((await page.locator('nav.side .lq > span').first().boundingBox())!.y - (await agents.boundingBox())!.y)).toBeLessThan(2)
+  await settings.click(); await expect(settings).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('nav.side')).not.toHaveClass(/\bon\b/)
+  expect(await settings.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
 })
 
 test('the app that opens before its house answers goes on by itself once it does', async ({ page }) => {

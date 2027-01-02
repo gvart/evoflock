@@ -201,7 +201,9 @@ test('an extension that arranges the app: the menu, Home and the first page chan
   await expect(page).toHaveURL(/#\/work/)
   // the way back: the app as it is by itself in this window, and nothing is removed
   await page.evaluate(() => { location.hash = '#/front' })
-  await page.locator('#page').getByRole('button', { name: 'Show the normal one' }).click()
+  // Home was left a moment ago, and that one may still be sliding away
+  const normal = page.locator('#page').getByRole('button', { name: 'Show the normal one' })
+  await expect(normal).toHaveCount(1); await normal.click()
   await expect(page.locator('#olb')).toContainText('Evoflock is open without extensions')
   await expect.poll(words).toEqual(own)
   await expect(page.getByText('Changed by Agents first')).toHaveCount(0)
