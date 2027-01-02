@@ -1454,6 +1454,8 @@ test('results that somebody else checked get one yes together, and a project can
   // the checker's own work went on without a check: it is among the results, and not among those that were checked
   assert.deepEqual(results(), [[1, 'Pip'], [2, 'Pip'], [3, null]])
   assert.equal(all.get(p.id).checkedOk, false, 'off until its person says so')
+  const told = () => (all.seenBy({ creature: 3, life: 1 })!.projects as { name: string; checkedOk?: boolean }[]).find((x) => x.name === SHOP.name)!.checkedOk
+  assert.equal(told(), undefined)
   assert.throws(() => all.yesAll(p.id, { steps: [] }), /say which results/)
   assert.throws(() => all.yesAll(p.id, { steps: [id(3)] }), /none of them waits for a yes any more/, 'what nobody else checked is not answered with the others')
   // one yes covers what the page listed and leaves the rest where it is
@@ -1463,6 +1465,7 @@ test('results that somebody else checked get one yes together, and a project can
   assert.throws(() => all.yesAll(p.id, { steps: [id(1)] }), /none of them waits/)
   // switched on, the next one that passes a check is done; the checker's own still waits
   assert.equal(all.change(p.id, { checkedOk: true }).checkedOk, true)
+  assert.equal(told(), true, 'the team hears that its check is the last look')
   assert.throws(() => all.change(p.id, { checkedOk: 'yes' }), /true or false/)
   act(2, 'take', { step: 4 }); act(2, 'hand_in', { step: 4, text: 'Built.' }); act(3, 'take', { step: 4 })
   assert.match(String((act(3, 'pass', { step: 4, text: 'Tried.' }) as { say: string }).say), /It passed, and is done/)
