@@ -72,8 +72,14 @@ room=$(bash "$stage/deploy/enough-room.sh" "$stage") || { [[ -z $taken ]] || rm 
 say() { printf '\n== %s\n' "$*"; }
 say "tools"
 export DEBIAN_FRONTEND=noninteractive
+# one that begins in between is waited for by apt itself
+apt_conf=$(mktemp); trap 'rm -f "$apt_conf"' EXIT
+echo 'DPkg::Lock::Timeout "600";' > "$apt_conf"; chmod 644 "$apt_conf"; export APT_CONFIG=$apt_conf
+bash "$stage/deploy/apt-free.sh"
 dpkg --configure -a   # what broke off half way the last time
-apt-get update -q
+# one dead source that somebody added years ago is no reason to stop: what is needed and missing stops the line after it
+apt-get update -q || echo "Not every source of programs on this computer answered as it should. It goes on with the others." >&2
+bash "$stage/deploy/apt-free.sh"
 apt-get install -y -q ca-certificates curl git rsync
 say "engine export"
 install -d -m 0700 "$(dirname "$kept")"

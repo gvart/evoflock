@@ -132,6 +132,14 @@ if [[ -n $(g status --porcelain) ]]; then
   g -c user.name=creature -c user.email=creature@localhost commit -q -m "uncommitted changes before update"
 fi
 
+# what to go back to when the packages can't be had: its own changes are in it
+own=$(g rev-parse HEAD)
+# npm throws its packages away before it fetches the new ones. They stand here until those are there, out of git's sight; when they
+# still do, the last update was cut off in the middle, and the packages are fetched again even when the code is the newest
+aside=$engine/.git/packages-before
+cut=''
+[[ ! -d $aside ]] || cut=yes
+
 if ! g merge --no-edit -m "update from maker" refs/maker/main; then
   g merge --abort 2>/dev/null || true
   echo "CONFLICT: the merge was aborted and the engine is unchanged." >&2
@@ -139,31 +147,47 @@ if ! g merge --no-edit -m "update from maker" refs/maker/main; then
   exit 1
 fi
 
-if [[ $(g rev-parse HEAD) == "$before" ]]; then
+if [[ -z $cut && $(g rev-parse HEAD) == "$before" ]]; then
   echo "already up to date"
   resume; trap - EXIT
   others
   exit
 fi
 
-if ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
+put_aside() { [[ -n $cut || ! -d $engine/node_modules ]] || as_creature mv "$engine/node_modules" "$aside"; }
+no_packages() {
+  as_creature rm -rf "$engine/node_modules"
+  # after one that was cut off the code may be the newer one already: then they are only lent, and it is tried again the next time
+  if [[ -n $cut ]]; then as_creature cp -a "$aside" "$engine/node_modules"
+  elif [[ -d $aside ]]; then as_creature mv "$aside" "$engine/node_modules"; fi
+  g reset -q --hard "$own"
+  echo "The packages for the new version could not be fetched, so creature $creature is as it was. Is this computer online? Try again." >&2
+  exit 1
+}
+if [[ -n $cut ]] || ! g diff --quiet "$before" HEAD -- package.json package-lock.json; then
   # Without the internet it cannot fetch them itself. They are fetched in a container on another network, where nothing of
   # its own may run: only when they are the maker's list, and without their scripts.
   if without_internet; then
     if ! g diff --quiet refs/maker/main HEAD -- package.json package-lock.json .npmrc; then
-      g reset -q --hard "$before"
+      g reset -q --hard "$own"
       echo "Creature $creature has no internet and has its own list of packages, so the new ones cannot be fetched for it. Let it use the internet, update, and switch it off again." >&2
       exit 1
     fi
+    put_aside
     "$runtime" network inspect creature-0 >/dev/null 2>&1 || "$runtime" network create --subnet 10.90.0.0/24 --gateway 10.90.0.1 creature-0 >/dev/null
     owner=$(stat -c '%u:%g' "$engine")
     "$runtime" run --rm --user "$owner" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network creature-0 -e HOME=/tmp -e NPM_CONFIG_PREFIX=/tmp/npm -w /engine -v "$engine:/engine" localhost/creature \
-      npm ci --omit=dev --ignore-scripts --no-audit --no-fund || { g reset -q --hard "$before"; echo "the packages could not be fetched; the engine is as it was" >&2; exit 1; }
-  elif [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund)
-  # with the node its container has, in a container of its own
-  else "$runtime" run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
-    sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund'
+      npm ci --omit=dev --ignore-scripts --no-audit --no-fund || no_packages
+  else
+    put_aside
+    if [[ $creature == 1 ]]; then (cd "$engine" && as_creature npm ci --omit=dev --no-audit --no-fund) || no_packages
+    # with the node its container has, in a container of its own
+    else "$runtime" run --rm --user "$uid:$uid" --pids-limit 512 --cap-drop=ALL --security-opt no-new-privileges --network "creature-$creature" -e HOME=/home/creature -v "/var/lib/creatures/$creature/home:/home/creature" localhost/creature \
+      sh -c 'cd /home/creature/engine && npm ci --omit=dev --no-audit --no-fund' || no_packages
+    fi
   fi
+  # out of the way in one step: half of them must not look like an update that was cut off
+  [[ ! -d $aside ]] || { as_creature mv "$aside" "$aside-old"; as_creature rm -rf "$aside-old"; }
 fi
 
 if (( ! born )); then
