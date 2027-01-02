@@ -99,6 +99,8 @@ export const NEWS: readonly New[] = [
     text: "When you are in charge of a project, project_board can also put one part of what a connected service shows in projects on its first page, such as the issues of Linear: a panel { kind: \"extension\", extension, part }. Use it when your person follows the project there too." },
   { id: "extension-numbers", from: [500], when: (h) => h.inProject, tools: ["project_board"],
     text: "Among the numbers at the top of a project's first page, project_board can also show how many there are in one part of what a connected service shows in projects: name it extension:<its id>:<the part>, such as extension:linear:Issues." },
+  { id: "numbers-of-what-went-out", from: [0], when: (h) => h.inProject, tools: ["project_check.look_in"],
+    text: "When you send things out in a team, such as videos, say with project_check, when you let it pass, in how many days it can be seen how they did. In a project without an end you are woken then: look at the numbers and keep with project_next whether it helped and what to learn from it. Whoever is in charge is told." },
 ];
 
 /** state: the ids of what it was told, as a list */
