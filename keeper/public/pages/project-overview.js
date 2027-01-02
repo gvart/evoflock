@@ -59,7 +59,7 @@ const memberOf = (p, id) => p.team.find((x) => String(x.id) === String(id))
 export const panelName = (p, x) => (x.kind === 'tickets' ? (x.column ? colOf(p, x.column)?.name ?? 'A column that is gone' : x.who === null ? 'Your tickets' : `Tickets of ${nameIn(memberOf(p, x.who) ?? { id: x.who, name: null })}`) : x.kind === 'bars' ? (x.number === 'came' ? 'Came in, day by day' : 'Done, day by day') : x.kind === 'note' ? 'Note' : x.kind === 'extension' ? `${x.part}, ${extName(p, x.extension)}` : PANELS[x.kind])
 const rows = (cx, p, l, none) => (l.length ? html`<ul class="k-rows">${l.map((s) => html`<li key=${s.id}><span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>${soonMark(s)}<small>${s.who ? nameIn(s.who) : 'You'}</small></li>`)}</ul>` : html`<p class="sm">${none}</p>`)
 const card = (title, body, { right = '', to = null, says = '' } = {}) => html`<section class="k-card pov" aria-label=${title}><div class="k-who"><h2>${title}</h2><span></span>${right}</div>${body}${to ? html`<div class="k-acts"><span></span><a class="k-out" href=${to.href}>${to.name} ${icon('next', 14)}</a></div>` : ''}</section>`
-const LATELY = 6, ROWS = 6
+const LATELY = 6, ROWS = 6, WAITS = 3
 // ---- what a connected extension brings: one part of its panel as a panel here
 const stripsOf = (cx, p) => stripsNow(p.id, p.page?.repo ?? null, () => cx?.draw())
 const extName = (p, id) => stripsNow(p.id, p.page?.repo ?? null).strips.find((s) => s.extension === id)?.name ?? id.charAt(0).toUpperCase() + id.slice(1)
@@ -75,7 +75,12 @@ function fromExtension(cx, p, x) {
 }
 function panel(cx, p, x, w) {
   const open = !OVER.includes(p.state), all = here(p)
-  if (x.kind === 'waits') return w.length ? html`<div class="pow" role="group" aria-label="Waits for you">${w.map((y) => wants(cx, p, y))}</div>` : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
+  if (x.kind === 'waits' && w.length) {
+    // cards are for a few: what the team asks comes first, and past three the rest are lines that lead to their tickets
+    const l = [...w.filter((y) => y.kind !== 'yours'), ...w.filter((y) => y.kind === 'yours')], few = cx.state.allWaits ? l : l.slice(0, WAITS), rest = l.slice(few.length)
+    return html`<div class="pow" role="group" aria-label="Waits for you">${few.map((y) => wants(cx, p, y))}${rest.length ? html`<section class="k-card pov" aria-label=${`${rest.length} more wait for you`}><div class="k-who"><h2>${rest.length} more wait for you</h2><span></span></div><ul class="k-rows">${rest.slice(0, ROWS).map((y) => { const s = y.step && p.steps.find((t) => t.id === y.step.id); return html`<li key=${`${y.kind}${y.id}`}>${s ? html`<span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>` : html`<span>${y.question ?? y.text ?? 'Something of the project'}</span>`}<small>${y.kind === 'yours' ? 'Your turn' : `${nameIn(byId(y.creature) ?? { id: y.creature, name: null })} asks`}</small></li>` })}</ul><div class="k-acts"><button type="button" class="btn sm" onclick=${() => cx.set({ allWaits: true })}>Show all ${l.length}</button></div></section>` : ''}</div>`
+  }
+  if (x.kind === 'waits') return w.length ? '' : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
   if (x.kind === 'board') {
     const l = p.columns.map((c) => [c, inColumn(p, c).length]), n = all.length
     return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
