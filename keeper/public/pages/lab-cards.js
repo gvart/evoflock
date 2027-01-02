@@ -78,6 +78,19 @@ ${on ? r.step.say ? html`<p class="lcx-u"><span>${r.step.say}</span></p>` : '' :
 <div class="k-acts"><a class="btn xs" href=${cx.href('train', { sub: r.id })}>${on ? 'Watch it' : 'Look, and decide'}</a></div>`, on ? '' : 'need')
 }
 
+// ---- tests
+/** From so many points on somebody can do what a test asks, as on the page Tests. */
+const CAN = 80
+export function testCard(cx, r) {
+  const on = r.state === 'running', rows = r.who.map((w, i) => ({ w, got: (r.cells[i] ?? []).filter(Boolean) })), n = r.tests.length, all = rows.filter((x) => x.got.length === n), names = rows.map((x) => x.w.name ?? 'No name')
+  const more = names.length - 3, title = more > 0 ? `${names.slice(0, 3).join(', ')} and ${more} more` : names.join(', '), at = rows.findIndex((x) => x.got.length < n), what = n === 1 ? r.tests[0].name : `${n} tests`
+  return card(r.id, `Tests: ${title}`, html`${whose({ sign: sign('check'), name: 'Tests', from: what, right: on ? live(r.step.total ? `${r.step.done} of ${r.step.total}` : 'Begins') : html`<small class="lcx-w">${ago(r.at)}</small>` })}
+<h3 class="lcx-t">${title}</h3>
+${all.length ? nums(all.slice(0, 3).map((x) => { const can = x.got.filter((c) => c.points >= CAN).length; return n === 1 ? num(x.w.name ?? 'No name', `${x.got[0].points} of 100`, can ? 'it can do this' : 'not good enough yet', can ? 'ok' : '') : num(x.w.name ?? 'No name', `${can} of ${n}`, 'tests it is good at') })) : ''}
+${on ? html`<div>${segs(rows.map((x, i) => (x.got.length === n ? 'ok' : i === at ? 'go' : '')), `${all.length} of ${rows.length} are done`)}${under(`${all.length} of ${rows.length} are done`, 'copies take them')}</div>` : r.state === 'done' ? '' : html`<p class="lcx-u"><span>${r.why ?? 'It stopped before all were done.'}</span></p>`}
+<div class="k-acts"><a class="btn xs" href=${cx.href('tests')}>${on ? 'Watch it' : 'Test by test'}</a></div>`)
+}
+
 // ---- a benchmark
 const SAYS = { better: (a) => `${a.adds} points over the model alone, give or take ${Math.max(a.high - a.adds, a.adds - a.low)}`, worse: (a) => `${-a.adds} points under the model alone, give or take ${Math.max(a.high - a.adds, a.adds - a.low)}`, 'about the same': (a) => `No clear difference to the model alone, between ${a.low} and ${a.high} points` }
 export function benchCard(cx, r) {

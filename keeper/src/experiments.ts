@@ -153,7 +153,11 @@ export function makeExperiments(file: string, h: ExperimentHost) {
       together: togetherWork(first, runs.filter((x) => x.state === 'done').map((x) => { const dx = workOf(x.id); return { check: x.chk === 1, better: verdict(x, taskOf(x)!, dx)!.better, missed: dx.filter((y) => y.kind === 'late' || y.kind === 'missed').length } })) }
   }
   function lineFor(r: Run): string {
-    if (r.state === 'waiting') return 'It waits for the one before it.'
+    if (r.state === 'waiting') {
+      if (one("SELECT 1 FROM runs WHERE state IN ('making', 'running', 'checking') OR (state = 'waiting' AND id < ?) LIMIT 1", r.id)) return 'Another experiment goes first. This one begins by itself after it.'
+      const some = headsOf(setupOf(r)), room = h.room()
+      return some > room ? `It waits for memory: it needs ${some} copies, and this computer has room for ${Math.max(0, room)} now.` : 'It begins in a moment.'
+    }
     if (r.state === 'failed') return r.why ?? 'It could not go on.'
     if (r.held) return r.held
     const task = taskOf(r)
