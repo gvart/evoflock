@@ -10,6 +10,7 @@ const TOLD_MS = 3_000;
 const ACT_MS = 30_000;
 const MAX_SHOWN = 20; // steps of one project told in a wake; project_look shows the rest
 const MAX_TEXT = 600;
+const MAX_TAUGHT = 5; // of those, told to whoever makes or checks the next
 const MAX_TRIED = 12; // of what was tried in a project without an end, told in a wake
 
 type File = { id: string; name: string; size: number };
@@ -107,10 +108,10 @@ const filesText = (f: File[] | undefined) => (f?.length ? ` [files, get_file bri
 const person = (s: string) => (s === "you" || s === "your person" ? s : quoted(s));
 /** Of a long project: all that is not done, the latest done steps, and the done ones that a step still to do rests on. */
 export const DONE_SHOWN = 20;
-export function shortOf<S extends { step: number; state: string; after?: number[] }>(steps: S[]): { steps: S[]; left: number } {
+export function shortOf<S extends { step: number; state: string; after?: number[] }>(steps: S[], /** as those of a project without an end come */ newestFirst = false): { steps: S[]; left: number } {
   const done = steps.filter((s) => s.state === "done");
   if (done.length <= DONE_SHOWN) return { steps, left: 0 };
-  const keep = new Set(done.slice(-DONE_SHOWN).map((s) => s.step));
+  const keep = new Set((newestFirst ? done.slice(0, DONE_SHOWN) : done.slice(-DONE_SHOWN)).map((s) => s.step));
   for (const s of steps) if (s.state !== "done") for (const n of s.after ?? []) keep.add(n);
   const out = steps.filter((s) => s.state !== "done" || keep.has(s.step));
   return { steps: out, left: steps.length - out.length };
@@ -121,6 +122,13 @@ const day = (at: string | null | undefined) => (at ? at.slice(0, 10) : "later");
 const hoped = (s: Step) => (s.hope ? ` Hoped for: ${quoted(s.hope)}` : "");
 
 const MEASURE = " Measure it, and keep it with project_next, do outcome.";
+
+const came = (s: Step) => `${quoted(s.title)}: ${s.helped === "yes" ? "helped" : s.helped === "no" ? "did not help" : s.helped === "unclear" ? "it was not clear" : `look again ${day(s.lookAt)}`}${s.learned ? `, ${quoted(s.learned)}` : ""}`;
+/** What those who make and check the next thing are told of how the last ones did: whoever is in charge may not have said it. */
+function taught(p: TeamProject): string[] {
+  const known = p.steps.filter((s) => s.state === "done" && !s.due && s.learned).slice(0, MAX_TAUGHT);
+  return known.length ? [`  How the last ones did, the newest first: ${known.map(came).join("; ")}. Go by it where the step says nothing else.`] : [];
+}
 
 /** What whoever is in charge of a project without an end is told: what is due first, then what is open, then what was tried. */
 function endlessLines(p: TeamProject, e: Endless): string[] {
@@ -135,7 +143,7 @@ function endlessLines(p: TeamProject, e: Endless): string[] {
   if (list.length) out.push(`  To try next, in this order: ${list.slice(0, MAX_SHOWN).map((s) => `${s.step}, ${quoted(s.title)}${s.who === "you" ? "" : ` (${person(s.who)})`}${s.about ? `: ${quoted(s.about)}` : ""}${hoped(s)}`).join("; ")}.`);
   else out.push("  Nothing is left on the list: think of what is worth trying next, from what you learned, and add it with project_lead.");
   const known = tried.filter((s) => !s.due).slice(0, MAX_TRIED);
-  if (known.length) out.push(`  Tried already, the newest first: ${known.map((s) => `${quoted(s.title)}: ${s.helped === "yes" ? "helped" : s.helped === "no" ? "did not help" : s.helped === "unclear" ? "it was not clear" : `look again ${day(s.lookAt)}`}${s.learned ? `, ${quoted(s.learned)}` : ""}`).join("; ")}.`);
+  if (known.length) out.push(`  Tried already, the newest first: ${known.map(came).join("; ")}.`);
   out.push(`  This project has no end. ${Math.round(e.used * 100)}% of what it may use until the next report on ${day(e.nextReport)} is used${e.used >= 0.8 ? ": choose something small, or rest" : ""}. Try one thing at a time and change only that, so you can tell what helped. When you hand it in with project_step, say in helped and learned whether it did, or in look_in in how many days that can be seen. Do not try again what did not help, unless something is different now. Then add what it made you think of, or rest: you are woken for the next one.`);
   return out;
 }
@@ -197,10 +205,11 @@ export function projectLines(m: Mine | null | undefined): string | undefined {
     if (p.page) out.push(`  How it works is written down, and project_look shows all of it.${p.page.repo ? ` Its code: github.com/${p.page.repo}.` : ""}${p.page.places.length ? ` It runs at: ${p.page.places.map((x) => `${quoted(x.name)}${x.url ? ` ${x.url}` : ""}`).join(", ")}.` : ""}${p.page.errors ? ` Its errors: ${quoted(p.page.errors)}` : ""} Go by it, and when you find that something in it is not so any more, tell whoever is in charge.`);
     out.push(...asked(p), ...rolesOf(p));
     const mine = p.steps.filter((s) => s.who === "you" && (s.state === "ready" || s.state === "working"));
+    if (p.endless && !lead && mine.some((s) => s.station !== "out")) out.push(...taught(p));
     for (const s of mine.slice(0, MAX_SHOWN)) {
       if (s.station === "check") { out.push(`  Yours to check ${then(s)}: step ${s.step}, ${quoted(s.title)}, built by ${person(s.builtBy ?? "someone")}.${s.about ? ` It was to be: ${quoted(s.about)}` : ""}${s.result ? ` They say: ${quoted(s.result)}` : ""}${filesText(s.files)}${s.rounds ? ` It was sent back ${s.rounds} time${s.rounds === 1 ? "" : "s"} already.` : ""}${s.pullRequest ? ` Its work is the pull request ${s.pullRequest}: get that branch with git and look at exactly what it holds. When you let it pass, give in commit the commit you checked (git rev-parse HEAD, all 40 characters): only that one is sent out.` : ""} ${CHECK}`); continue; }
       if (s.station === "out") { out.push(`  Yours to send out ${then(s)}: step ${s.step}, ${quoted(s.title)}, built by ${person(s.builtBy ?? "someone")} and checked.${s.about ? ` It was to be: ${quoted(s.about)}` : ""}${s.result ? ` They say: ${quoted(s.result)}` : ""}${filesText(s.files)}${s.pullRequest ? ` Its work is the pull request ${s.pullRequest}, checked at ${(s.checkedAt ?? "").slice(0, 12)}: merge it with merge_pull_request of your GitHub connection, which takes exactly that commit, then deploy it the way this project does (start_workflow, or it deploys by itself) and look whether it holds.` : ""} ${OUT}`); continue; }
-      out.push(`  ${s.state === "working" ? "You are at" : `Yours to do ${then(s)}`}: step ${s.step}, ${quoted(s.title)}.${s.priority === "high" ? " Your person wants it soon." : ""}${s.undone ? ` It was out as the pull request ${s.undone} and was taken back, so that one is over: begin from what the main branch holds now, and hand in a new pull request.` : s.passedBefore && s.pullRequest ? ` Its pull request ${s.pullRequest} passed the check before: if it was merged already, that one is over, and what you build now takes a new one.` : ""}${s.about ? ` ${quoted(s.about)}` : ""}${s.said ? ` Said about it: ${quoted(s.said)}` : ""}`);
+      out.push(`  ${s.state === "working" ? "You are at" : `Yours to do ${then(s)}`}: step ${s.step}, ${quoted(s.title)}.${s.priority === "high" ? " Your person wants it soon." : ""}${s.undone ? ` It was out as the pull request ${s.undone} and was taken back, so that one is over: begin from what the main branch holds now, and hand in a new pull request.` : s.passedBefore && s.pullRequest ? ` Its pull request ${s.pullRequest} passed the check before: if it was merged already, that one is over, and what you build now takes a new one.` : ""}${s.about ? ` ${quoted(s.about)}` : ""}${p.endless ? hoped(s) : ""}${s.said ? ` Said about it: ${quoted(s.said)}` : ""}`);
       for (const c of (s.comments ?? []).slice(-5)) out.push(`    ${c.by === "you" ? "You wrote" : `${person(c.by)} wrote`} on its ticket: ${quoted(c.text)}`);
       if (s.calls && s.notThere) out.push(`    ${s.calls} was to come for this step and cannot be called any more, so nobody is at it. Find another one with find_agents and call it with call_agent, or do the step yourself if you can. If neither goes, ask your person.`);
       else if (s.calls) out.push(`    ${s.calls} comes only for this step and was called for it${s.takes?.length ? ` with ${s.takes.map(quoted).join(", ")}` : ""}: do not make it yourself. Its result comes to you as a message. Check that against what was asked and against the example your person gave, and that it says where everything that is not its own work is from, and its licence: without that, call it again and ask for it. If something is wrong, call it again with call_agent and say exactly what should be different, at most twice; after that, ask your person. If it is right, hand the step in with project_step and its files, and say in short what it is: an agent that is called for the next step gets its words whole besides.`);
@@ -347,7 +356,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if (!found.length) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}${over.includes(x) ? " (handed over)" : ""}`).join(", ")}`);
     if (a.step !== undefined && !found.some((p) => p.steps.some((s) => s.step === a.step))) throw new Error(`there is no step ${a.step} in it`);
     return found.map((p) => {
-      const { steps, left } = a.step !== undefined ? { steps: p.steps.filter((s) => s.step === a.step), left: 0 } : shortOf(p.steps);
+      const { steps, left } = a.step !== undefined ? { steps: p.steps.filter((s) => s.step === a.step), left: 0 } : shortOf(p.steps, !!p.endless);
       return JSON.stringify({ ...(over.includes(p) ? { handedOver: "its team does this one, and you only read it" } : {}), ...p, steps: steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })), ...(left ? { doneBefore: `${left} more ${left === 1 ? "step is" : "steps are"} done and left out here: see one with step, by its number` } : {}) });
     }).join("\n");
   });

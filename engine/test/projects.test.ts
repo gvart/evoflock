@@ -90,6 +90,17 @@ test("a project without an end: what is due comes first, then what to try, then 
   assert.match(projectLines(mine({ state: "planning", inCharge: "you", endless }))!, /no end.*measure where the goal stands.*project_plan/);
 });
 
+test("in a project without an end whoever makes or checks the next thing is told how the last ones did", () => {
+  const of = (x: object) => projectLines(mine({ inCharge: "Alba", endless, steps: [step(4, { who: "you", state: "ready", title: "Third film", hope: "more than 1,450 views", ...x }), step(3, { who: "you", state: "done", title: "Second", helped: "yes", learned: "1,450 views" }), step(2, { who: "you", state: "done", title: "First", helped: "no", learned: "many leave in the \"title\" card" }), step(1, { who: "you", state: "done", title: "Older" })] }))!;
+  const made = of({});
+  assert.ok(made.includes(String.raw`How the last ones did, the newest first: "Second": helped, "1,450 views"; "First": did not help, "many leave in the \"title\" card". Go by it`), made);
+  assert.match(made, /Yours to do now: step 4, "Third film"\. Hoped for: "more than 1,450 views"/);
+  assert.match(of({ station: "check", builtBy: "Moss" }), /How the last ones did/);
+  // who sends it out, or has nothing to do in it, needs none of this
+  assert.doesNotMatch(of({ station: "out", builtBy: "Moss" }), /How the last ones did/);
+  assert.doesNotMatch(of({ who: "Moss" }), /How the last ones did/);
+});
+
 test("news of a project without an end", () => {
   assert.match(workNews({ what: "turn", name: "G", endless: true })!, /time to go on with the project "G"/);
   assert.match(workNews({ what: "report", name: "G", endless: true })!, /week of the project "G" is over.*report/);
@@ -187,6 +198,9 @@ test("a long project is shown without its older done steps, and any one of them 
   // a short one is shown whole
   const few: any = { read: async () => ({ working: true, projects: [mine({ project: 1, steps: steps.slice(0, 20) } as any).projects[0]!] }), handed: async () => [] };
   assert.equal(JSON.parse(await toolsOf((s) => projectTools(s, { state: () => null } as any, few, async () => []))("project_look", {})).steps.length, 20);
+  // one without an end comes with the newest first, and it is the newest ones that stay
+  const on: any = { read: async () => ({ working: true, projects: [mine({ project: 1, endless, steps: [steps[61], ...steps.slice(0, 60).reverse()] } as any).projects[0]!] }), handed: async () => [] };
+  assert.deepEqual(JSON.parse(await toolsOf((s) => projectTools(s, { state: () => null } as any, on, async () => []))("project_look", {})).steps.map((x: { step: number }) => x.step), [62, ...Array.from({ length: 20 }, (_, i) => 60 - i)]);
 });
 
 test("before a project is handed over, it sees which ones are there", async () => {
