@@ -86,7 +86,14 @@ async function many(p, items, steps) {
   if (bad.length === steps.length) p.words = ''
   return r.undo?.length ? () => many(p, items, r.undo).then(() => null) : null
 }
-const saveDays = (cx, p, items, ids, words) => send(cx, p, words, () => many(p, items, ids.map((id) => ({ creature: id, do: 'day', schedule: partsOf(p.edits.get(id)), onCall: null }))))
+/** `whole`: exactly this day. Else only the quarters that were painted here go onto the day as it is now: another window may have changed the others. */
+function saveDays(cx, p, items, ids, words, whole = false) {
+  const days = ids.map((id) => { const to = p.edits.get(id), seen = slotsOf(items.find((i) => i.c.id === id).settings.schedule); return { id, to, mine: to.map((s, q) => s.kind !== seen[q].kind || s.profile !== seen[q].profile) } })
+  send(cx, p, words, async () => many(p, items, await Promise.all(days.map(async ({ id, to, mine }) => {
+    const now = whole ? to : slotsOf((await of(id).get('/settings')).settings.schedule)
+    return { creature: id, do: 'day', schedule: partsOf(to.map((s, q) => (mine[q] ? s : now[q]))), onCall: null }
+  }))))
+}
 const changed = (it) => `${nameOf(it.c)}’s day is changed.`
 
 /** Paints whole hours of one row; true when something is different now. */
@@ -144,7 +151,7 @@ menuFor('slot', (el) => {
       { icon: 'copy', text: `Everyone lives like ${nameOf(it.c)}`, key: 'l', do: () => {
         const day = slotsNow(p, it).map((s) => ({ kind: kindOf(s) })), ids = all.filter((x) => x !== it).map((x) => x.c.id)
         for (const id of ids) p.edits.set(id, day)
-        saveDays(cx, p, items, ids, `Everyone lives like ${nameOf(it.c)} now.`)
+        saveDays(cx, p, items, ids, `Everyone lives like ${nameOf(it.c)} now.`, true)
       } }] : []),
   ] }
 })

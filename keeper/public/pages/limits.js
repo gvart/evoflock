@@ -2,6 +2,7 @@
 // long it is awake at a time.
 import { get, of } from '../lib/api.js'
 import { house, living, nameOf } from '../lib/house.js'
+import { inTurn } from '../lib/in-turn.js'
 import { bar, empty } from '../lib/parts.js'
 import { clock, long, weekday } from '../lib/time.js'
 import { did, pick } from '../lib/ui.js'
@@ -13,7 +14,7 @@ import { give } from './models.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const pc = (v) => `${Math.round(v * 100)}%`
-const change = async (cx, set, words) => { if (await did(() => of(cx.id).post('/command', { do: 'settings', set }), words)) await cx.reload() }
+const change = async (cx, set, words) => { if (await did(() => inTurn(async () => of(cx.id).post('/command', { do: 'settings', set: typeof set === 'function' ? await set() : set })), words)) await cx.reload() }
 
 // ---- its part of the Claude plan, in steps of 5%
 const PARTS = [0.25, 0.5, 0.75, 1]
@@ -67,7 +68,7 @@ function awakeFor(cx) {
   const s = cx.data.settings, now = atATime(s)
   if (!now) return ''
   const label = (v) => (v === null ? 'as long as it likes' : long(v * 60_000)), list = [...new Set([...TIMES, ...(now.mixed || now.min === null ? [] : [now.min])])].sort((a, b) => a - b)
-  return html`<section class="lms tg lma"><span>It is awake for at most</span>${pick({ label: 'Awake at a time', value: now.mixed ? 'mixed' : now.min ?? 'free', options: [...(now.mixed ? [{ value: 'mixed', label: 'not the same all day', disabled: true }] : []), ...list.map((v) => ({ value: v, label: label(v) })), { value: 'free', label: label(null) }], onchange: (v) => change(cx, withTime(s, v === 'free' ? null : Number(v)), 'It counts from its next wake.') })}<span>at a time.</span></section>`
+  return html`<section class="lms tg lma"><span>It is awake for at most</span>${pick({ label: 'Awake at a time', value: now.mixed ? 'mixed' : now.min ?? 'free', options: [...(now.mixed ? [{ value: 'mixed', label: 'not the same all day', disabled: true }] : []), ...list.map((v) => ({ value: v, label: label(v) })), { value: 'free', label: label(null) }], onchange: (v) => change(cx, async () => withTime((await of(cx.id).get('/settings')).settings, v === 'free' ? null : Number(v)), 'It counts from its next wake.') })}<span>at a time.</span></section>`
 }
 
 export default {

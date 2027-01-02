@@ -4,6 +4,7 @@
 import { del, get, patch, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
+import { inTurn } from '../lib/in-turn.js'
 import { did } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { views } from '../lib/parts.js'
@@ -95,7 +96,7 @@ function panel(cx, d, { row, col }) {
     const whom = over === 'made' ? 'For the agents it made itself' : over === 'all' ? 'For the others' : `For the group ${groups.find((g) => g.id === over.group)?.name ?? ''}`
     const say = v === 'no' ? `${row.name} has no say over other agents.` : `${whom}, ${row.name} ${shortOf(parts)}.${parts.end === 'ask' ? ' Ending a life asks you first.' : ''}`
     const pick = (k, n) => save({ level: k, ...(over === 'all' ? {} : { over }) }, `${row.name}: ${n}.`)
-    const level = async (id, set, words) => { if (await did(() => patch(`/access/levels/${id}`, set), words)) await cx.reload() }
+    const level = async (id, set, words) => { if (await did(() => inTurn(async () => patch(`/access/levels/${id}`, typeof set === 'function' ? await set() : set)), words)) await cx.reload() }
     const make = async () => {
       const taken = new Set(d.levels.map((l) => l.name.toLowerCase()))
       let n = 1
@@ -108,7 +109,7 @@ function panel(cx, d, { row, col }) {
 <div class="acv" role="group" aria-label="What it may do for the others">${all.map(([k, n]) => html`<button type="button" class=${`acy s-${kindOf(k)}${v === k ? ' on' : ''}`} key=${k} ?disabled=${!!row.alone && k !== 'no'} aria-pressed=${String(v === k)} onclick=${() => pick(k, n)}>${pic(PICS[kindOf(k)], 22)}<b>${n}</b></button>`)}
 <button type="button" class="acz" ?disabled=${!!row.alone || d.levels.length >= 20} onclick=${make}>${pic(PICS.plus, 18)}Make your own level</button></div>
 ${own ? html`<div class="acu" role="group" aria-label=${`The level ${own.name}`}><label class="vh" for="acname">Name of this level</label><input id="acname" class="acnm" maxlength="30" autocomplete="off" value=${own.name} onchange=${(_e, i) => { const name = i.value.trim(); if (name && name !== own.name) void level(own.id, { name }, 'Renamed.') }}>
-<ul class="aco">${FIVE.map(([k, n, t]) => html`<li key=${k}><div class="acpt"><b>${n}</b><small>${t}.</small></div><div class="acm" role="group" aria-label=${n}>${TRI.map((x) => html`<button type="button" class=${`s-${x}${own.parts[k] === x ? ' on' : ''}`} key=${x} aria-pressed=${String(own.parts[k] === x)} aria-label=${`${n}: ${WORD[x]}`} onclick=${() => level(own.id, { parts: { ...own.parts, [k]: x } }, 'Saved.')}>${pic(PICS[x], 18)}</button>`)}</div></li>`)}</ul>
+<ul class="aco">${FIVE.map(([k, n, t]) => html`<li key=${k}><div class="acpt"><b>${n}</b><small>${t}.</small></div><div class="acm" role="group" aria-label=${n}>${TRI.map((x) => html`<button type="button" class=${`s-${x}${own.parts[k] === x ? ' on' : ''}`} key=${x} aria-pressed=${String(own.parts[k] === x)} aria-label=${`${n}: ${WORD[x]}`} onclick=${() => level(own.id, async () => { const now = (await get('/access/grid')).levels.find((l) => l.id === own.id) ?? own; return { parts: { ...now.parts, [k]: x } } }, 'Saved.')}>${pic(PICS[x], 18)}</button>`)}</div></li>`)}</ul>
 <p class="sm">A change counts for everyone who has this level.</p>
 <div class="tg"><button type="button" class="btn" onclick=${async () => { if (await did(() => del(`/access/levels/${own.id}`), `${own.name} is gone. Who had it follows again.`)) await cx.reload() }}>${pic(PICS.bin, 18)}Delete this level</button></div></div>` : ''}
 ${v !== 'no' ? html`<label class="acov"><span>Over whom</span><select onchange=${(_e, i) => save({ level: v, ...(i.value === 'all' ? {} : { over: i.value === 'made' ? 'made' : { group: i.value.slice(2) } }) }, 'Saved.')}><option value="all" ?selected=${over === 'all'}>All others</option><option value="made" ?selected=${over === 'made'}>Only the ones it made itself</option>${groups.map((g) => html`<option key=${g.id} value=${`g:${g.id}`} ?selected=${over?.group === g.id}>Only the group ${g.name}</option>`)}</select></label>` : ''}

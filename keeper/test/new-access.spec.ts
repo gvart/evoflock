@@ -95,6 +95,12 @@ test('Full makes and breeds, a level of one\'s own is made and set, and it can c
   expect((await api(page, '/access/check', { creature: 1, act: 'agent:end', thing: 'agent:2' })).decision).toMatchObject({ effect: 'none' })
   expect((await api(page, '/access/check', { creature: 1, act: 'agent:copy', thing: 'agent:2' })).decision).toMatchObject({ effect: 'allow', by: { name: 'Breeder' } })
 
+  // two fast presses: the second does not undo the first
+  await panel.evaluate((el) => { for (const n of ['End a life: Asks first', 'Run: Asks first']) el.querySelector<HTMLElement>(`[aria-label^="${n}"]`)!.click() })
+  await expect.poll(async () => (await api(page, '/access/grid')).levels[0].parts).toMatchObject({ end: 'ask', run: 'ask' })
+  await panel.getByRole('button', { name: 'End a life: Never' }).click(); await panel.getByRole('button', { name: 'Run: Never' }).click()
+  await expect(panel.getByRole('button', { name: 'Run: Never' })).toHaveAttribute('aria-pressed', 'true')
+
   // only over the ones she made herself: nobody yet
   await panel.getByLabel('Over whom').selectOption('made')
   await expect(panel.getByText('For the agents it made itself, Alba')).toBeVisible()

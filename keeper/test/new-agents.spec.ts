@@ -95,6 +95,14 @@ test('groups: one is made, each has its place in the crowd, and one can be shown
   await expect(side.getByRole('button', { name: /^Writers/ })).toContainText('3')
   await side.getByRole('button', { name: /^Writers/ }).click()
   await page.getByRole('button', { name: 'Change this group' }).click()
+  // in another window somebody else comes in while this is open: a new name here does not put them out
+  const members = () => page.evaluate(async () => (await (await fetch('/api/roles')).json()).groups[0] as { id: string; members: { id: number }[] })
+  const was = await members(), ids = was.members.map((m) => m.id), other = [1, 2, 3, 4].find((id) => !ids.includes(id))!
+  await page.evaluate(([id, l]) => fetch(`/api/groups/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ members: l }) }), [was.id, [...ids, other]] as const)
+  await page.getByLabel('Name of the group').fill('Authors')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(side.getByRole('button', { name: /^Authors/ })).toContainText('4')
+  await page.getByRole('button', { name: 'Change this group' }).click()
   await page.getByRole('button', { name: 'Remove the group' }).click()
   await expect(rows).toHaveCount(12)
   expect(wrong).toEqual([])
