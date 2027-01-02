@@ -888,3 +888,15 @@ test('Find shows the line where it was said, with the word marked, beside the fa
   const [face, words] = await Promise.all([row.locator('button > :first-child').boundingBox(), row.locator('.el').boundingBox()])
   expect(words!.x).toBeGreaterThanOrEqual(face!.x + face!.width)
 })
+
+test('what was sent counts as sent, also when the chat can’t be read right after it', async ({ page }) => {
+  await enter(page); const r = await room(page)
+  await page.route(`**/api/chat/rooms/${r.id}/messages?*`, (x) => x.abort())
+  await words(page).fill('Only once, please')
+  await words(page).press('Enter')
+  await expect(words(page)).toHaveValue('')
+  await expect(page.getByRole('alert').filter({ hasText: /reached|broke|fail/i })).toHaveCount(0)
+  await page.unroute(`**/api/chat/rooms/${r.id}/messages?*`)
+  const { messages } = await api<{ messages: { text: string }[] }>(page, 'GET', `/chat/rooms/${r.id}/messages?limit=5`)
+  expect(messages.filter((m) => m.text === 'Only once, please')).toHaveLength(1)
+})

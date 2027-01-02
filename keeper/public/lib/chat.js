@@ -28,10 +28,14 @@ export function loadChat() {
   return (busy ??= get('/chat').then((c) => { Object.assign(chat, { rooms: c.rooms, creatures: c.creatures, known: c.known ?? [], loaded: true }); changed() }, () => {}).finally(() => { busy = null }))
 }
 const SOME = 60
+/** room id -> which question for its newest words was answered last: an answer that was overtaken by a later one is old */
+const heard = new Map()
+let asks = 0
 /** The newest words of a room; `older` adds those before. Resolves true when there are more before. */
 export async function loadWords(id, { older = false } = {}) {
-  const first = chat.words.get(id)?.[0]?.id
+  const first = chat.words.get(id)?.[0]?.id, turn = ++asks
   const { messages } = await get(`/chat/rooms/${id}/messages?limit=${SOME}${older && first ? `&before=${first}` : ''}`)
+  if (!older) { if (turn < (heard.get(id) ?? 0)) return messages.length === SOME; heard.set(id, turn) }
   // the newest come again whole, as one may have been edited, taken back or given a face
   let have = chat.words.get(id) ?? []
   const from = messages[0]?.id ?? Infinity
@@ -50,12 +54,18 @@ export async function sawRoom(id) {
 }
 /** draft: {text, files: [file ids], about, answers, aside, ask, only}. Resolves what the server said, or null when it was not sent. */
 export async function send(id, draft) {
-  try { const said = await post(`/chat/rooms/${id}/messages`, draft); await loadWords(id); void loadChat(); return said } catch (err) {
+  let said
+  try { said = await post(`/chat/rooms/${id}/messages`, draft) } catch (err) {
     if (needsNames(err)) return (await mayName(err)) ? send(id, { ...draft, namesOk: true }) : null
     if (err.status !== 401) tell(err.message, { bad: true })
     return null
   }
+  await again(id); void loadChat()
+  return said
 }
+/** What a room has now, after something was done there. That it can't be read at this moment doesn't undo what was done: the words
+ *  come with the next news, and nobody is told to send them a second time. */
+const again = (room) => loadWords(room).catch(() => {})
 /** Somebody there would hear a name they don't know. */
 const needsNames = (err) => err instanceof Failed && err.body?.needs === 'names'
 const mayName = (err) => { const n = err.body.names.join(' and '); return ask({ title: `Say ${n} in there?`, text: `Somebody in this room doesn’t know ${n} yet. After this they do.`, yes: 'Send it', no: 'Change it' }) }
@@ -82,7 +92,7 @@ export async function jsonIn(id, waits = [1500, 6000, 20_000]) {
     try { return JSON.parse(text) } catch { return null }
   }
 }
-const word = (fn) => async (room, id, ...a) => { await fn(id, ...a); await loadWords(room) }
+const word = (fn) => async (room, id, ...a) => { await fn(id, ...a); await again(room) }
 /** What can be done with something that was said: words.pin(room, message, true) */
 export const words = {
   edit: word((id, text, namesOk) => patch(`/chat/messages/${id}`, { text, ...(namesOk ? { namesOk } : {}) })), takeBack: word((id) => del(`/chat/messages/${id}`)), bringBack: word((id) => post(`/chat/messages/${id}/undo`)),
@@ -194,7 +204,7 @@ export const commandIn = (text) => { const w = /^\/(\w+)/.exec(text)?.[1]; retur
 export const commandsLike = (text) => (/^\/\w*$/.test(text) ? chat.commands.filter((c) => c.word.startsWith(text.slice(1))) : [])
 async function command(room, text) {
   try { await post('/commands', { text, room }) } catch (err) { if (err.status !== 401) tell(err.message, { bad: true }); return false }
-  await loadWords(room).catch(() => {}); void refresh()
+  await again(room); void refresh()
   return true
 }
 export const undoCommand = (room, log) => post(`/roles/log/${log}/undo`).then(() => { void refresh(); return loadWords(room) })
