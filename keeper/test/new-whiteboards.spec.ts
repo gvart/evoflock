@@ -218,11 +218,42 @@ test('press twice where a note should be', async ({ page }) => {
   await page.keyboard.type('Sow'); await page.keyboard.press('Escape')
   await expect(page.getByRole('group', { name: 'Note: Sow, by You' })).toBeVisible()
   expect(w.get(id, null)!.items).toHaveLength(1)
+  // pressed twice, what lies there is opened to write in it, and no new one is put over it
+  await page.getByText('Sow', { exact: true }).dblclick()
+  await expect(page.locator('.wbed')).toHaveValue('Sow')
+  await page.keyboard.press('End'); await page.keyboard.type(' beans'); await page.keyboard.press('Escape')
+  await expect(page.getByRole('group', { name: 'Note: Sow beans, by You' })).toBeVisible()
+  expect(w.get(id, null)!.items).toHaveLength(1)
   // pictures pulled onto it from a folder; what is no picture stays out, and is said
   const files = await page.evaluateHandle((b) => { const d = new DataTransfer(); for (const n of ['one.png', 'two.png']) d.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], n, { type: 'image/png' })); d.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' })); return d }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
   await page.locator('.wbs').dispatchEvent('drop', { dataTransfer: files, clientX: 600, clientY: 600 })
   await expect(page.getByText('Only the pictures were put here.')).toBeVisible()
   await expect.poll(() => w.get(id, null)!.items.filter((i) => i.kind === 'picture').map((i) => i.data.name)).toEqual(['one.png', 'two.png'])
+  w.close()
+})
+
+test('what is moved and written while the home cannot be reached stays, and is saved once it answers', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Away', team: [1] }, null).id
+  const put = (text: string, x: number) => w.put(id, null, { kind: 'note', text, x, y: 0 }).id
+  const a = put('Sow', 0), b = put('Pots', 300), c = put('Water', 600), one = (n: number) => w.get(id, null)!.items.find((i) => i.id === n)!
+  await enter(house, page, `#/whiteboards/${id}`)
+  const write = async (was: string, more: string) => { await page.getByText(was, { exact: true }).dblclick(); await expect(page.locator('.wbed')).toHaveValue(was); await page.keyboard.press('End'); await page.keyboard.type(more); await page.keyboard.press('Escape') }
+  await expect(page.getByText('Pots', { exact: true })).toBeVisible()
+  await page.context().setOffline(true)
+  await write('Sow', ' beans')
+  await expect(page.getByText('What you change stays here')).toBeVisible()
+  await write('Water', ' at nine')
+  const at = (await page.getByText('Pots', { exact: true }).boundingBox())!
+  await page.mouse.move(at.x + 10, at.y + 5); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y + 155, { steps: 4 }); await page.mouse.up()
+  // an agent writes in one of them meanwhile
+  w.alter(id, me(1), c, { text: 'Water at ten' })
+  expect(one(a).data.text).toBe('Sow'); expect(one(b).y).toBe(0)
+  await page.context().setOffline(false)
+  await expect.poll(() => one(a).data.text).toBe('Sow beans')
+  await expect.poll(() => one(b).y).toBeGreaterThan(50)
+  await expect(page.getByText('your words lie beside it')).toBeVisible()
+  expect(one(c).data.text).toBe('Water at ten')
+  expect(w.get(id, null)!.items.filter((i) => i.data.text === 'Water at nine')).toHaveLength(1)
   w.close()
 })
 

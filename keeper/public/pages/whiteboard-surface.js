@@ -47,11 +47,50 @@ export async function load(cx) {
   if (leaving.has(id) && cx.data?.whiteboard?.id === id) return cx.data
   if (S.id !== id) { S = fresh(); S.id = id }
   const r = await get(`/whiteboards/${id}${S.cursor === undefined ? '' : `?cursor=${S.cursor}`}`, cx.signal)
+  if (late.get(id)?.size) setTimeout(() => void sendLate(cx, id))
   if (r.same) return cx.data
   S.cursor = r.whiteboard.cursor
+  for (const [item, l] of late.get(id) ?? []) { const i = r.whiteboard.items.find((x) => x.id === item); if (i) { l.meanwhile = Object.keys(l.was).some((k) => !alike(valueOf(i, k), l.was[k])); if (!l.meanwhile) lay(i, l.now) } }
   // what is being dragged or typed stays as the person has it
   if (S.drag?.moved && cx.data?.whiteboard) for (const i of r.whiteboard.items) { const mine = S.drag.ids?.includes(i.id) && itemOf(cx, i.id); if (mine) Object.assign(i, { x: mine.x, y: mine.y, w: mine.w, h: mine.h }) }
   return r
+}
+// ---- what was moved or written while the home could not be reached: it stays as the person left it, and goes out once the home answers
+/** By whiteboard and by thing: how it was for the home, and how it is to be. Only in this window. */
+const late = new Map()
+const PLACE = ['x', 'y', 'w', 'h'], valueOf = (i, k) => (PLACE.includes(k) ? i[k] : i.data[k])
+const alike = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null)
+const lay = (i, now) => { for (const [k, v] of Object.entries(now)) if (PLACE.includes(k)) i[k] = v; else i.data[k] = v }
+/** The home gave no answer at all, or what stands before it says that it is away. */
+const noAnswer = (err) => !err.status || [502, 503, 504].includes(err.status)
+function keepLate(board, { id, was = {}, now }) {
+  const all = late.get(board) ?? new Map(), had = all.get(id)
+  all.set(id, { was: { ...was, ...had?.was }, now: { ...had?.now, ...now }, meanwhile: false }); late.set(board, all)
+}
+/** It reached the home after all, or something newer did. */
+function notLate(board, id, now) {
+  const all = late.get(board), l = all?.get(id); if (!l) return
+  for (const [k, v] of Object.entries(now)) if (!sending || alike(l.now[k], v)) { delete l.now[k]; delete l.was[k] }
+  if (!Object.keys(l.now).length) all.delete(id)
+}
+let sending = false
+async function sendLate(cx, board) {
+  const all = late.get(board); if (sending || !all?.size || S.id !== board) return
+  sending = true
+  let lost = 0, beside = 0
+  try {
+    for (const [id, l] of [...all]) {
+      const now = { ...l.now }, i = itemOf(cx, id), words = now.text
+      try {
+        // somebody else changed it meanwhile: theirs stays, and words of the person are put beside it
+        if (l.meanwhile && i && words) { await post(`/whiteboards/${board}/items`, { kind: 'note', text: words, x: i.x + i.w + 30, y: i.y }); beside++ } else if (l.meanwhile) lost++
+        else await patch(`/whiteboards/${board}/items/${id}`, now)
+      } catch (err) { if (noAnswer(err) || err.status === 401) return; lost++ }
+      notLate(board, id, now)
+    }
+    say(lost ? 'Evoflock is back. Something you changed had been changed or taken away meanwhile, so it stays as it is now.' : beside ? 'Evoflock is back. Somebody changed a note you wrote in, so your words lie beside it.' : 'Evoflock is back, and what you changed is saved.', { bad: lost > 0 })
+  } finally { sending = false }
+  if (S.id === board) await again(cx)
 }
 const again = async (cx) => { S.cursor = undefined; await cx.reload() }
 /** Does something on the server, says so when it fails, and shows how it is then. */
@@ -166,7 +205,11 @@ async function turn(cx, ahead = false) {
       choose(here)
     }
     ;(ahead ? S.past : S.ahead).push(step)
-  } catch (err) { if (err.status !== 401) say(err.message || 'That did not work.', { bad: true }) } finally { turning = false }
+  } catch (err) {
+    // what could not be taken back for want of an answer can be once there is one
+    if (err.status === 0) (ahead ? S.ahead : S.past).push(step)
+    if (err.status !== 401) say(err.message || 'That did not work.', { bad: true })
+  } finally { turning = false }
   await again(cx); cx.draw()
 }
 async function sendPicture(cx, file, p) {
@@ -192,8 +235,16 @@ const remove = (cx, list) => {
   })
 }
 /** `was`: how it was before, for Undo. */
-const saveAll = async (cx, steps) => { const ok = await go(cx, async () => { for (const x of steps) await patch(`/whiteboards/${S.id}/items/${x.id}`, x.now) }); if (ok) did(cx, steps.length > 1 ? { all: steps } : steps[0]); return ok }
-const save = async (cx, id, body, was) => { const ok = await go(cx, () => patch(`/whiteboards/${S.id}/items/${id}`, body)); if (ok && was) did(cx, { id, was, now: body }); return ok }
+async function saveAll(cx, steps) {
+  const board = S.id; let away = false
+  const ok = await go(cx, async () => {
+    for (const x of steps) try { await patch(`/whiteboards/${board}/items/${x.id}`, x.now); notLate(board, x.id, x.now) } catch (err) { if (!noAnswer(err)) throw err; away = true; keepLate(board, x) }
+    if (away) say('Evoflock can’t be reached. What you change stays here, and is saved once it answers.', { bad: true })
+  })
+  if (ok && steps.every((x) => x.was)) did(cx, steps.length > 1 ? { all: steps } : steps[0])
+  return ok
+}
+const save = (cx, id, body, was) => saveAll(cx, [{ id, was, now: body }])
 // ---- copies and what is brought: here, and on another whiteboard
 const COPY = { note: ['text', 'color'], text: ['text', 'size'], shape: ['text', 'shape', 'color'], section: ['title'], doc: ['title', 'text'], table: ['title', 'cols', 'rows'], picture: ['file', 'name', 'caption'] }
 /** What can be made again from them: with what lies in a chosen section, and the arrows between them. */
@@ -328,6 +379,15 @@ function open(cx, i) {
 const HOLD = 450; let held = 0
 /** What is chosen, without the arrows, which go along by themselves. */
 const things = (cx) => chosen(cx).filter((o) => o.kind !== 'line').map((o) => o.id)
+/** Pressed twice: opens what lies there, and where nothing does, also in a part with a title, a new note is put. The press is held by the
+ *  surface, so it is the surface that hears of it, wherever it was. */
+function twice(cx, e) {
+  if (e.target.closest('[data-item], [data-ui]')) return
+  const at = document.elementFromPoint(e.clientX, e.clientY), hit = at?.closest('[data-item]'), i = hit ? itemOf(cx, Number(hit.dataset.item)) : null
+  if (at?.closest('[data-ui], .wbed')) return
+  if (i && (i.kind !== 'section' || at.closest('.wbst'))) return open(cx, i)
+  if (!still(cx) && !board(cx)?.watched && S.tool === 'move' && !S.placing) void putAt(cx, 'note', toWorld(cx, e))
+}
 function down(cx, e) {
   if (e.target.closest('[data-ui]') || e.target.closest('.wbed')) return
   const el = surf(cx)
@@ -618,7 +678,7 @@ export function view(cx) {
   const grid = 28 * S.z * (S.z < 0.5 ? 4 : 1), here = b.here.filter((h) => h.creature !== null)
   const waits = b.closed ? 0 : b.waiting, fixed = still(cx), asks = namesIn('wbask', b.members, () => cx.draw(), ALL_ANSWER)
   return html`<div class=${`wb${now ? '' : ' was'}${S.drag ? ' drg' : ''}`}>
-<div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)} ondragover=${(e) => { if (drops(cx, e)) e.preventDefault() }} ondrop=${(e) => dropped(cx, e)} ondblclick=${(e) => { if (!still(cx) && !b.watched && S.tool === 'move' && !S.placing && !e.target.closest('[data-item], [data-ui]')) void putAt(cx, 'note', toWorld(cx, e)) }}>
+<div tabindex="-1" class=${`wbs t-${S.tool}${S.drag?.kind === 'pan' ? ' pan' : ''}`} style=${`background-size:${grid}px ${grid}px;background-position:${S.x}px ${S.y}px`} onpointerdown=${(e) => down(cx, e)} onpointermove=${(e) => move(cx, e)} onpointerup=${(e) => up(cx, e)} onpointercancel=${(e) => up(cx, e)} onkeydown=${(e) => key(cx, e)} ondragover=${(e) => { if (drops(cx, e)) e.preventDefault() }} ondrop=${(e) => dropped(cx, e)} ondblclick=${(e) => twice(cx, e)}>
 <div class="wbw" style=${`transform:translate(${S.x}px,${S.y}px) scale(${S.z})`}>
 ${all.filter((i) => i.kind === 'section').map((i) => calm(thing(cx, i)))}${arrows(cx)}${all.filter((i) => i.kind !== 'section' && i.kind !== 'line').map((i) => calm(thing(cx, i)))}
 </div>
