@@ -27,7 +27,10 @@ export async function world(t: TestContext, kind: string, values: Record<string,
   await new Promise((r) => s.close(r))
   const w = accountsWorld({ relayPort })
   saveDesk(w.m.models, { timeZone: 'Europe/Berlin', ask: WORD })
-  const relay = await startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), github: join(w.m.root, 'github.sealed'), ...relayMore })
+  const startIt = () => startRelay({ dir: w.m.models, connections: w.m.connections, port: relayPort, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(w.m.root, 'asks.db'), files: join(w.m.root, 'files'), uses: join(w.m.root, 'uses.db'), github: join(w.m.root, 'github.sealed'), ...relayMore })
+  let relay = await startIt()
+  /** the relay ends and begins again, as when the home restarts */
+  const again = async () => { await relay.close(); relay = await startIt() }
   t.after(() => relay.close())
   const send = async (c: Record<string, unknown>) => { const r = await w.m.s.handle(c); plain(r); return r }
   let id = 'c1a2b3c4d5e6'
@@ -50,5 +53,5 @@ export async function world(t: TestContext, kind: string, values: Record<string,
   const person = async (path: string, body?: object) => { const r = await fetch(`http://127.0.0.1:${relay.port}/asks${path}`, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${WORD}` }, ...(body ? { body: JSON.stringify(body) } : {}) }); const v = await r.json() as { asks: AskView[]; ask: AskView }; plain(v); return v }
   const test = async () => (await send({ do: 'connection-test', id })).connect!.test!
   const uses = async () => (await send({ do: 'connection-uses', id })).connect!.uses!.map((u) => [u.does, u.path, u.status])
-  return { w, relay, id, its, send, free, raw, use, person, test, uses, view: dir, dir: w.m.connections }
+  return { w, get relay() { return relay }, again, id, its, send, free, raw, use, person, test, uses, view: dir, dir: w.m.connections }
 }

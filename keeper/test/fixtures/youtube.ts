@@ -27,7 +27,7 @@ export async function server(t: TestContext, answer: (req: IncomingMessage, res:
 export const fail = (res: ServerResponse, status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)) }
 
 export async function google(t: TestContext) {
-  const g = { tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, days: [] as unknown[][], seen: 'private', /** further videos: how many days old, how long, and their views */ more: [] as { id: string; days: number; length: string; views: number }[], young: false, old: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
+  const g = { /** what the next film is called there */ id: 'vid1234', tokens: [] as Record<string, string>[], meta: null as any, got: Buffer.alloc(0), pieces: [] as string[], cover: null as Buffer | null, scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', reports: [] as Record<string, string>[], noNumbers: null as unknown, days: [] as unknown[][], seen: 'private', /** further videos: how many days old, how long, and their views */ more: [] as { id: string; days: number; length: string; views: number }[], young: false, old: false, broken: 0, slow: 0, ended: false, mute: false, made: 'asked', elsewhere: false }
   const at = await server(t, async (req, res, u) => {
     const body = await all(req), bearer = req.headers.authorization
     if (u.pathname === '/token') {
@@ -57,7 +57,7 @@ export async function google(t: TestContext) {
     if (u.pathname === '/upload/videos') {
       if (g.slow) await new Promise((r) => setTimeout(r, g.slow))
       const range = String(req.headers['content-range']); g.pieces.push(range)
-      const done = () => { if (g.mute) { res.destroy(); return undefined } return { id: 'vid1234', status: { privacyStatus: g.made === 'asked' ? g.meta.status.privacyStatus : g.made, ...(g.made === 'asked' && g.meta.status.publishAt ? { publishAt: g.meta.status.publishAt } : {}) } } }
+      const done = () => { if (g.mute) { res.destroy(); return undefined } return { id: g.id, status: { privacyStatus: g.made === 'asked' ? g.meta.status.privacyStatus : g.made, ...(g.made === 'asked' && g.meta.status.publishAt ? { publishAt: g.meta.status.publishAt } : {}) } } }
       if (range.startsWith('bytes */')) { if (g.got.length === g.meta.size) return done(); res.writeHead(308, g.got.length ? { range: `bytes=0-${g.got.length - 1}` } : {}); return void res.end() }
       const from = Number(/^bytes (\d+)/.exec(range)![1])
       assert.equal(from, g.got.length)
