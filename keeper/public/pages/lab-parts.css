@@ -9,12 +9,13 @@
 /* the chat stands at the lower right */
 .lsc { padding-bottom: 96px }
 .lct-n { color: var(--t3); font-size: var(--fs-1); font-weight: var(--fw-1) }
-.lnm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2) }
-.lnm a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 62px; padding: var(--sp-1) 2px; border-radius: var(--r-2); background: var(--surface); color: var(--t2); font-size: var(--fs-1); font-weight: var(--fw-2); text-align: center }
-.lnm a[aria-current] { background: var(--acc-bg); color: var(--t1) }
+
+/* on a phone the row goes on past the edge: it fades there, and the last word comes clear of it at the end */
+.m .lrw { margin-top: 0; margin-right: calc(-1 * var(--side)); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent) }
+.m .lrw > a { min-width: 44px; justify-content: center }
+.m .lrw::after { content: ''; flex: none; width: 36px }
 
 .lgl { position: relative; flex: none; overflow: hidden; border-radius: var(--r-3); background: var(--scan-glass) }
-
 
 /* no room for two beside each other: the second goes under the first */
 @media (max-width: 1000px) { .lpg.lsd { grid-template-columns: minmax(0, 1fr) } .lsd > .lct:first-child { padding-bottom: 0 } }
