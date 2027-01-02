@@ -72,7 +72,7 @@ function filtered(cx, p, l) {
 function boardView(cx, p) {
   const open = !OVER.includes(p.state), d = open && !isPhone() ? dragging(cx, p) : null, phone = isPhone(), all = here(p)
   const shown = phone ? p.columns.filter((c) => c.id === (cx.state.col ?? firstFull(p))) : p.columns, whoOf = [{ value: 'all', label: 'Everybody' }, ...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }]
-  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${open ? '' : ', the project is over'}` : 'No tickets yet'}</p><span class="gap"></span>${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
+  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${open ? '' : ', the project is over'}` : 'No tickets yet'}</p><span class="gap"></span>${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn end" href=${boardTo(cx, p, 'columns')}>Columns</a><a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
   if (!all.length) return html`${head}<div class="none"><h2>Every piece of work stands here as a ticket</h2><p>Write the first one, give it to one of the team or to yourself, and move it as it goes on.</p>${open ? html`<a class="btn pri" href=${boardTo(cx, p, 'new')}>Write the first ticket</a>` : ''}</div>`
   return html`${head}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), more = c.kind === 'done' && !cx.state.allDone && l.length > DONE_SHOWN, list = more ? l.slice(0, DONE_SHOWN) : l
@@ -140,10 +140,29 @@ ${doing && f.who !== YOU ? html`<label class="jck"><input type="checkbox" ?check
 <div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Add it</button><a class="btn qt" href=${boardTo(cx, p)}>Never mind</a></div></form></div>`
 }
 
+// ---- its columns
+const KINDS = [{ value: 'todo', label: 'Waits to begin' }, { value: 'doing', label: 'Is worked on' }, { value: 'review', label: 'Is looked at' }, { value: 'out', label: 'Goes out' }, { value: 'done', label: 'Is done' }]
+const MAX_COLUMNS = 8, MIN_COLUMNS = 3
+/** The columns of this board: renamed, added, taken away and put in order. A ticket stands in the column of what it is now, so
+ *  each column says of which kind it is, and they go from what waits to what is done. */
+function columnsView(cx, p) {
+  const l = (cx.state.cols ??= p.columns.map((c) => ({ ...c }))), draw = () => cx.draw(), same = JSON.stringify(l) === JSON.stringify(p.columns), named = l.every((c) => c.name.trim())
+  const swap = (i, j) => { if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; draw() }
+  const done = () => { cx.state.cols = null; location.hash = boardTo(cx, p) }
+  const keep = async (e) => { e.preventDefault(); if (await change(cx, (b) => patch(at(p), b), { body: { columns: l.map((c) => ({ id: c.id, name: c.name.trim(), kind: c.kind })) }, words: 'The board has these columns now.' })) done() }
+  const usual = async () => { if (await change(cx, (b) => patch(at(p), b), { body: { columns: null }, words: 'The board has Evoflock’s columns again.' })) done() }
+  const b = (name, pic, go, off) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} ?disabled=${off} onclick=${go}>${pic}</button>`
+  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)} onclick=${() => { cx.state.cols = null }}>Board</a><form class="k-card pbu new" onsubmit=${keep}><h1>Columns of this board</h1><p class="sm">A ticket stands in the column of what it is now, and moves on by the work. So each column says what is true of the tickets in it, and the columns go from what waits to what is done. Two columns can be of one kind, such as “Script” and “Voice and cut”: then you and whoever is in charge say in which a ticket stands.</p>
+<ol class="pbj">${l.map((c, i) => html`<li key=${c.id ?? `n${c.n}`}><label class="vh" for=${`pbc${i}`}>Name of column ${i + 1}</label><input id=${`pbc${i}`} class="fd" maxlength="30" autocomplete="off" value=${c.name} oninput=${(_e, t) => { c.name = t.value; draw() }}>${pick({ value: c.kind, label: `What is true of tickets in column ${i + 1}`, options: KINDS, onchange: (v) => { c.kind = v; draw() } })}<span class="pbjb">${b(`Column ${i + 1}: earlier`, html`<span class="flp">${icon('next', 16)}</span>`, () => swap(i, i - 1), i === 0)}${b(`Column ${i + 1}: later`, icon('next', 16), () => swap(i, i + 1), i === l.length - 1)}${b(`Column ${i + 1}: take away`, icon('close', 16), () => { l.splice(i, 1); draw() }, l.length <= MIN_COLUMNS)}</span></li>`)}</ol>
+${l.length < MAX_COLUMNS ? html`<div><button type="button" class="tx" onclick=${() => { const at_ = Math.max(1, l.findLastIndex((c) => c.kind === 'doing') + 1); l.splice(at_, 0, { n: Date.now(), name: '', kind: 'doing' }); draw(); cx.el.querySelector(`#pbc${at_}`)?.focus() }}>Add a column</button></div>` : ''}
+<div class="tg"><button type="submit" class="btn pri" ?disabled=${same || !named}>Keep them</button><a class="btn qt" href=${boardTo(cx, p)} onclick=${() => { cx.state.cols = null }}>Never mind</a><span class="gap"></span>${p.ownColumns ? html`<button type="button" class="btn" onclick=${usual}>Back to Evoflock’s columns</button>` : ''}</div></form></div>`
+}
+
 /** What is open of the board, by the address. */
 export function board(cx, p, w) {
   const x = cx.sub[2], s = /^\d+$/.test(x ?? '') ? here(p).find((t) => t.id === Number(x)) : null
   if (x === 'new' && !OVER.includes(p.state)) return newView(cx, p)
-  if (x && x !== 'new' && !s) return html`<div class="none"><h1>There is no such ticket</h1><p>It may have been left out of the project.</p><a class="btn pri" href=${boardTo(cx, p)}>See the board</a></div>`
+  if (x === 'columns' && !OVER.includes(p.state)) return columnsView(cx, p)
+  if (x && !['new', 'columns'].includes(x) && !s) return html`<div class="none"><h1>There is no such ticket</h1><p>It may have been left out of the project.</p><a class="btn pri" href=${boardTo(cx, p)}>See the board</a></div>`
   return s ? ticketView(cx, p, s, w) : boardView(cx, p)
 }

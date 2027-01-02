@@ -26,3 +26,6 @@
 .pbu { display: grid; gap: var(--sp-2); min-width: 0 } .pbu label { font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t2) } .pbu .tg { margin-top: var(--sp-2) } .pbu.new { max-width: 720px; gap: var(--sp-3) } .pbu.new h1 { margin: 0; font: var(--fw-3) var(--fs-5)/1.25 var(--f-text); letter-spacing: 0 }
 .pby { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5) } .pby label { display: grid; gap: var(--sp-1) }
 .pbk .k-mono, .pbz .k-mono { font-size: var(--fs-1) }
+/* its columns */
+.pbj { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none } .pbj li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px) auto; align-items: center; gap: var(--sp-2) } .pbj .cs, .pbj .csb { width: 100% } .pbjb { display: flex } .pbu.new p { margin: 0 }
+.m .pbj li { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2) } .pbz .flp, .pbj .flp { display: grid; transform: scaleX(-1) }
