@@ -241,7 +241,7 @@ function list(cx, S, M) {
 /** A command that was done just now, for those who hear the page. */
 const lately = (S) => { const m = chat.words.get(S.room)?.at(-1); return m?.kind === 'did' && Date.now() - m.at < 8000 ? `${m.did.whole ? '' : `${m.text}: `}${m.did.project ? 'it is a project now' : m.did.say ?? (m.did.ok ? 'done' : 'it did not work for all')}` : '' }
 const about = (r) => (r.kind === 'one' ? `Only you and ${roomName(r)}` : r.members.length > 6 ? `${r.members.length} of them and you` : `${all([...r.members.map((m) => m.name), 'you'])}`)
-async function find(cx) { const m = await findDialog(); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
+async function find(cx, here) { const m = await findDialog(here); if (m && !closedRoom(m)) { if (String(cx.sub[0]) === String(m.room) && String(cx.sub[1]) === String(m.id)) void jump(cx, m.id); else cx.go('talk', { sub: [m.room, m.id] }) } }
 const change = async (cx, r) => { const a = await roomDialog(r); if (a === 'closed') { cx.state.room = null; cx.go('talk') } }
 
 /** Whom you write to, beside the words. */
@@ -366,7 +366,7 @@ function tools_(cx) {
   const S = cx.state, r = S.room && !S.app && !S.gone && !S.list ? roomOf(S.room) : null, phone = isPhone()
   if (!r) return ''
   const canCatch = S.missed > 0 && S.fresh !== null && S.fresh !== Infinity && !S.cat, b = (name, pic, go_) => html`<button type="button" class="rnd" aria-label=${name} data-tip=${name} onclick=${go_}>${icon(pic, 21)}</button>`
-  return html`${canCatch ? phone ? b('Catch me up', 'lines', () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon('lines', 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx))}`
+  return html`${canCatch ? phone ? b('Catch me up', 'lines', () => void catchUp(S, r.id, S.fresh - 1)) : html`<button type="button" class="pon acc" onclick=${() => void catchUp(S, r.id, S.fresh - 1)}>${icon('lines', 18)}Catch me up</button>` : ''}${r.kind === 'room' ? b('Who is in this room, and its name', 'people', () => void change(cx, r)) : ''}${b('Find', 'find', () => void find(cx, r))}`
 }
 /** What waits and belongs to no agent, in a home that nobody looks after: a chat without words. */
 function itself(cx, S, phone) {

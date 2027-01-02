@@ -63,7 +63,7 @@ test('what is for you comes first, then what is on the way, the rest is folded, 
   const wrong = await enter(page, '#/work')
   // the house of this test has one more thing that waits, which is no work: it stands with the rest
   await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('listitem')).toHaveCount(3)
-  await expect(page.locator('.wyc').filter({ hasText: 'May I ask you something later' })).toContainText('When you have a moment')
+  await expect(page.locator('.wyc').filter({ hasText: 'May I ask you something later' })).toContainText('When you can')
   // the menu says how much of it waits for an answer
   await page.goto(page.url().replace(/#.*/, '#/needs'))
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText('Everything, 3 waiting')
@@ -272,4 +272,6 @@ test('agents that all stopped are one line with one press, and do not hide a que
   await expect(waits.getByText('Its program does not run.')).toHaveCount(0)
   await again.click()
   await expect.poll(() => told.length).toBeGreaterThan(3)
+  // the page goes on asking while the house is closed after this
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

@@ -990,6 +990,23 @@ test('Find shows the line where it was said, with the word marked, beside the fa
   expect(words!.x).toBeGreaterThanOrEqual(face!.x + face!.width)
 })
 
+test('Find looks in the chat that is open first, and in every one when asked', async ({ page }) => {
+  await enter(page)
+  await room(page, ['Cinnamon is for the other room'])
+  await room(page, ['Cinnamon belongs here', 'Nothing else'])
+  await page.getByRole('button', { name: 'Find', exact: true }).last().click()
+  const box = page.getByRole('dialog', { name: 'Find' }), field = box.getByLabel('Find something somebody said')
+  await field.fill('cinnamon')
+  await expect(box.getByRole('listitem')).toHaveText([/belongs here/])
+  await box.getByRole('button', { name: 'In this chat' }).click()
+  await expect(box.getByRole('listitem')).toHaveCount(2)
+  await box.getByRole('button', { name: 'In this chat' }).click()
+  await field.fill('other room')
+  await expect(box.getByText('Nobody said that here.')).toBeVisible()
+  await box.getByRole('button', { name: 'Look in every chat' }).click()
+  await expect(box.getByRole('listitem').first()).toContainText('for the other room')
+})
+
 test('what was sent counts as sent, also when the chat can’t be read right after it', async ({ page }) => {
   await enter(page); const r = await room(page)
   await page.route(`**/api/chat/rooms/${r.id}/messages?*`, (x) => x.abort())
