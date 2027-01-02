@@ -9,7 +9,7 @@ import { has } from '../lib/features.js'
 import { byId, living, nameOf, takeBoards } from '../lib/house.js'
 import { chip, empty, live, seg } from '../lib/parts.js'
 import { boardsIn, placeOf } from '../lib/places.js'
-import { when } from '../lib/time.js'
+import { date, when } from '../lib/time.js'
 import { dialog, icon, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { archive, boardSub, canGo, dots, moreOf, names, people, placeSub } from './whiteboard-parts.js'
@@ -20,12 +20,14 @@ const fail = (err) => { if (err.status !== 401) say(err.message || 'That did not
 async function make(cx) {
   const agents = cx.data.agents, room = placeSub(cx), r = room === null ? null : roomOf(room), of_ = room === null ? null : placeOf(room)
   let title = '', about = '', busy = false
+  // one that is not called anything goes by its day
+  const plain = `Whiteboard, ${date(Date.now())}`
   const team = new Set((of_?.who ?? []).filter((i) => agents.some((a) => a.id === i)))
   const id = await dialog({ label: 'A new whiteboard', view: (close, draw) => html`<h2 class="dlh">A new whiteboard</h2><p class="dlt">A surface for you and your agents: notes, diagrams, documents, tables and pictures. They work on it while you watch, or while you are away.</p>
-<label class="lab wbdl" for="wbnt">What it is called</label><input id="wbnt" class="fd wbdf" maxlength="80" placeholder="The Lighthouse Keeper" value=${title} oninput=${(_e, t) => { title = t.value; draw() }}>
+<label class="lab wbdl" for="wbnt">What it is called</label><input id="wbnt" class="fd wbdf" maxlength="80" placeholder=${plain} value=${title} oninput=${(_e, t) => { title = t.value }}>
 <label class="lab wbdl" for="wbna">What it is for <span class="sm">(the agents read this)</span></label><input id="wbna" class="fd wbdf" maxlength="500" placeholder="A scenario for a 12-minute film" value=${about} oninput=${(_e, t) => { about = t.value }}>
 <p class="lab wbdl" id="wbnw">Who works on it with you</p><ul class="wbwho" aria-labelledby="wbnw">${agents.map((a) => html`<li key=${a.id}><label>${creature(byId(a.id) ?? { id: a.id }, 32)}<span>${a.name ?? `Agent ${a.id}`}</span><input type="checkbox" ?checked=${team.has(a.id)} onchange=${(_e, c) => { if (c.checked) team.add(a.id); else team.delete(a.id) }}></label></li>`)}${agents.length ? '' : html`<li class="sm">Nobody lives here yet. You can put agents on it later.</li>`}</ul>
-<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy || !title.trim()} onclick=${async () => { busy = true; draw(); try { close((await post('/whiteboards', { title, about, team: [...team], ...(r?.kind === 'room' && !r.closed ? { room: r.id } : {}) })).whiteboard.id) } catch (err) { fail(err); busy = false; draw() } }}>Make it</button></div>` })
+<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button><button type="button" class="btn pri" ?disabled=${busy} onclick=${async () => { busy = true; draw(); try { close((await post('/whiteboards', { title: title.trim() || plain, about, team: [...team], ...(r?.kind === 'room' && !r.closed ? { room: r.id } : {}) })).whiteboard.id) } catch (err) { fail(err); busy = false; draw() } }}>Make it</button></div>` })
   if (id) cx.go('whiteboards', { sub: room === null ? id : ['in', room, id] })
 }
 async function ownOf(cx, c) {
