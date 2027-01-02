@@ -603,6 +603,10 @@ test('environments say their version: an older one is upgraded after a question,
   await expect(card('attic')).toContainText('The upgrade did not work', { timeout: 9000 })
   await press(page, 'Manage attic')
   await expect(card('attic')).toContainText('The upgrade to 0.12.0 did not work. GitHub could not be reached from that computer.')
+  // cut off when the new version was there already, but not all of it
+  environments = environments.map((e) => (e.id === 'h1' ? { ...e, version: '0.12.0', upgrade: { to: '0.12.0', state: 'failed', at: now, error: 'It was cut off near its end, so a part of it may be older still. Do it once more.' } } : e))
+  await expect(card('attic')).toContainText('not all of it', { timeout: 9000 })
+  await expect(card('attic').getByRole('button', { name: 'Finish the upgrade of attic' })).toBeVisible()
   // many of them: a column, a filter, and all at once after one question
   environments = [environments[0]!, ...Array.from({ length: 6 }, (_, i) => one(`h${i + 1}`, `rack-${i + 1}`, { version: i < 3 ? '0.11.0' : '0.12.0', upgrades: true, lives: 1 }))]
   await expect(page.getByText('3 of 7 environments run an older version.')).toBeVisible({ timeout: 9000 })

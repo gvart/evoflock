@@ -1,6 +1,6 @@
 // The environments they run in: this computer and those that were paired with it, what you set for each, and how another one joins.
 import { del, get, patch, post } from '../lib/api.js'
-import { FIRST_SAID, INSTALL, KIND as WHAT, environments, inOrder, isOlder, titleOf, upgrade, versionOf, wanted, wayUp } from '../lib/environments.js'
+import { FIRST_SAID, INSTALL, KIND as WHAT, environments, inOrder, isHalf, isOlder, titleOf, upgrade, versionOf, wanted, wayUp } from '../lib/environments.js'
 import { creature } from '../lib/creature.js'
 import { house, living, nameOf, refresh } from '../lib/house.js'
 import { bar, chip, num } from '../lib/parts.js'
@@ -32,9 +32,9 @@ const want = (cx) => wanted(cx.state.app, cx.data.newest)
 const olderOf = (cx) => (cx.data.envs ?? []).filter((e) => isOlder(e, want(cx)))
 /** Asks, then starts the upgrade of those that bring themselves there. */
 async function raise(cx, list) {
-  const to = want(cx), one = list.length === 1 ? list[0] : null, n = list.reduce((a, e) => a + e.lives, 0)
+  const to = want(cx), one = list.length === 1 ? list[0] : null, half = one && isHalf(one) && one.version === to, n = list.reduce((a, e) => a + e.lives, 0)
   const pause = n ? `${one ? 'Its' : 'Their'} ${n === 1 ? 'agent pauses' : `${n} agents pause`} for a few minutes and then ${n === 1 ? 'goes' : 'go'} on as ${n === 1 ? 'it was' : 'they were'}. Nothing of theirs is changed.` : 'Nobody lives there now.'
-  if (!await ask({ title: one ? `Upgrade ${titleOf(one)} to ${to}?` : `Upgrade ${list.length} environments to ${to}?`, text: `${one ? `It runs ${one.version ?? 'an older version'} now. ` : ''}${pause} ${one ? 'That computer fetches' : 'Each computer fetches'} ${to} from GitHub itself. If that fails it stays as it is, and this page says why.`, yes: 'Upgrade' })) return
+  if (!await ask({ title: half ? `Finish the upgrade of ${titleOf(one)}?` : one ? `Upgrade ${titleOf(one)} to ${to}?` : `Upgrade ${list.length} environments to ${to}?`, text: `${half ? 'It was cut off near its end. ' : one ? `It runs ${one.version ?? 'an older version'} now. ` : ''}${pause} ${one ? 'That computer fetches' : 'Each computer fetches'} ${to} from GitHub itself. If that fails it stays as it is, and this page says why.`, yes: 'Upgrade' })) return
   // said at once, so that the press is seen: the answer can take a while on a small computer
   cx.set({ raising: true, asked: Object.fromEntries(list.map((e) => [e.id, to])) })
   let ok = 0
@@ -51,10 +51,10 @@ function running(e) {
 }
 /** The button, or the words, for how one gets the newer version. `open`: shows the command for it. */
 function upgradeOf(cx, e, open, small = false) {
-  const to = want(cx), way = wayUp(e, to, cx.state.app), title = titleOf(e)
+  const to = want(cx), way = wayUp(e, to, cx.state.app), title = titleOf(e), half = isHalf(e) && e.version === to
   if (way === 'running') return html`<span class="cpr" role="status"><span>Upgrading to ${e.upgrade.to}…</span><i></i><small>${running(e)}</small></span>`
   if (cx.state.asked?.[e.id]) return html`<span class="cpr" role="status"><span>Upgrading to ${cx.state.asked[e.id]}…</span><i></i><small>Asking ${title}</small></span>`
-  if (way === 'self') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'pri xs'}`} ?disabled=${cx.state.raising} aria-label=${`Upgrade ${title} to ${to}`} onclick=${() => raise(cx, [e])}>${small ? 'Upgrade' : `Upgrade to ${to}`}</button>`
+  if (way === 'self') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'pri xs'}`} ?disabled=${cx.state.raising} aria-label=${half ? `Finish the upgrade of ${title}` : `Upgrade ${title} to ${to}`} onclick=${() => raise(cx, [e])}>${half ? small ? 'Finish' : 'Finish the upgrade' : small ? 'Upgrade' : `Upgrade to ${to}`}</button>`
   if (way === 'app') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'pri xs'}`} aria-label=${`Upgrade ${title} to ${to}`} onclick=${() => void did(() => window.wrenApp.updateHouse())}>${small ? 'Upgrade' : `Upgrade to ${to}`}</button>`
   if (way === 'command') return html`<button type="button" class=${`btn ${small ? 'cpu' : 'xs'}`} aria-label=${`How to upgrade ${title}`} aria-expanded=${String(cx.state.how === e.id)} onclick=${() => open(e.id)}>How to upgrade</button>`
   if (way === 'with-app') return small ? html`<span class="sm">With the app</span>` : ''
@@ -65,7 +65,7 @@ function upgradeOf(cx, e, open, small = false) {
 function olderNote(cx) {
   const old = olderOf(cx), to = want(cx), self = old.filter((e) => wayUp(e, to, cx.state.app) === 'self')
   if (!old.length) return ''
-  const what = old.length === 1 ? `${titleOf(old[0])} runs ${old[0].version ?? `a version older than ${FIRST_SAID}`}.` : `${old.length} of ${cx.data.envs.length} environments run an older version.`
+  const what = old.length === 1 ? isHalf(old[0]) && old[0].version === to ? `The upgrade of ${titleOf(old[0])} was cut off.` : `${titleOf(old[0])} runs ${old[0].version ?? `a version older than ${FIRST_SAID}`}.` : `${old.length} of ${cx.data.envs.length} environments run an older version.`
   return html`<div class="cpn" role="status" key="older"><small class="cpf">Older version</small><p><b>${what}</b><span class="sm">Evoflock ${to} is ${cx.state.app ? 'what this app has' : 'the newest'}. Nothing is upgraded until you say so.</span></p>${self.length > 1 ? html`<button type="button" class="btn" ?disabled=${cx.state.raising} onclick=${() => raise(cx, self)}>Upgrade all that can</button>` : ''}</div>`
 }
 
@@ -133,7 +133,7 @@ const chips = (cx, e) => html`${e.here && !e.plain ? chip('The house runs here')
 const panel = (cx, e, o) => html`<div class="evp"><div class="evg">${e.plain ? '' : settings(cx, e, o.title)}${facts(cx, e, o.h)}</div>${e.plain ? '' : upgradeNotes(cx, e)}${parting(cx, e, o.title)}</div>`
 const manage = (cx, e, o, cls) => html`<button type="button" class=${`btn ${cls}`} aria-expanded=${String(o.open)} aria-label=${`${o.open ? 'Close' : 'Manage'} ${o.title}`} onclick=${() => toggleOpen(cx, e.id)}>${o.open ? 'Close' : 'Manage'}<span class="evi">${icon('up', 16, 2)}</span></button>`
 /** How it stands against the version it could have. */
-const against = (e, o) => (o.old ? [`${o.to} is there`, 'need'] : o.to && e.version ? ['the newest', 'ok'] : [e.status === 'online' ? '' : e.lastSeen ? `last seen ${ago(e.lastSeen)}` : '', ''])
+const against = (e, o) => (o.old && o.to === e.version ? ['not all of it', 'need'] : o.old ? [`${o.to} is there`, 'need'] : o.to && e.version ? ['the newest', 'ok'] : [e.status === 'online' ? '' : e.lastSeen ? `last seen ${ago(e.lastSeen)}` : '', ''])
 /** One of a few: a card that shows its version, its disk and who lives there. One that is away stays, quietly, as it was last seen. */
 function card(cx, e) {
   const o = seen(cx, e), { m, who, title, open } = o, away = e.status === 'unreachable', used = m?.room?.total ? 1 - m.room.free / m.room.total : null, lost = e.lastSeen ?? o.h?.lastSeen
@@ -154,7 +154,7 @@ function row(cx, e) {
 <span class=${`evd ${is}`} role="img" aria-label=${word}></span>
 <div class="evn"><div class="evt"><h2>${title}</h2>${chips(cx, e)}${e.status === 'online' ? '' : chip(word, e.status === 'unreachable' ? 'need' : '')}</div>${o.what ? html`<p class="sm">${o.what}</p>` : ''}</div>
 <div class="evw">${who.length ? html`<span class="evc">${who.slice(0, 4).map((c) => creature(c, 24))}</span><span>${who.length === 1 ? nameOf(who[0]) : `${who.length} agents`}${e.most ? html`<span class="t2"> of ${e.most}</span>` : ''}</span>` : html`<span class="t2">Nobody lives here</span>`}</div>
-<div class="evv">${e.plain ? '' : html`<span class="sm">Version</span><b>${versionOf(e)}</b>${o.old ? chip(`${o.to} is there`, 'need') : ''}`}</div>
+<div class="evv">${e.plain ? '' : html`<span class="sm">Version</span><b>${versionOf(e)}</b>${o.old ? chip(o.to === e.version ? 'Not all of it' : `${o.to} is there`, 'need') : ''}`}</div>
 <div class="eva">${e.plain ? '' : upgradeOf(cx, e, (id) => cx.set({ at: id, how: id }), true)}${manage(cx, e, o, 'evm')}</div></div>
 ${open ? panel(cx, e, o) : ''}</article>`
 }
