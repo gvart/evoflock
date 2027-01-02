@@ -239,7 +239,7 @@ test('YouTube: a video goes up now and is seen by everyone from the time it says
   const f = await x.its.hand(x.file('tide.mp4', film(2000))), at = Math.floor(Date.now() / 60_000) * 60_000 + 3 * 86_400_000, put = async (more: object) => x.use('upload_video', { ...SAID, ...more, $files: [f] })
   for (const [bad, why] of [[{ publish_at: '2026-01-01T10:00Z' }, /publish_at is over/], [{ publish_at: '2099-01-01' }, /a day and a time/], [{ publish_at: 'tomorrow' }, /a day and a time/], [{ publish_at: '2099-01-01T10:00Z', visibility: 'unlisted' }, /leave out visibility/]] as const) await assert.rejects(put(bad), why)
   const one = (await put({ publish_at: new Date(at).toISOString() })).waits as string
-  assert.match((await x.person('')).asks[0]!.shown!.lines.find((l) => l.name === 'Seen by')!.value, /^Everyone from \d{4}-\d\d-\d\d, \d\d:\d\d, or at once if your yes comes later\. Until then only you$/)
+  assert.match((await x.person('')).asks[0]!.shown!.lines.find((l) => l.name === 'Seen by')!.value, /^Everyone from \d{4}-\d\d-\d\d, \d\d:\d\d\. Without a yes by then it gets a new day, which you see here\. Until then only you$/)
   assert.match((await x.person(`/${one}`, { yes: true })).ask.say!, /only you can see it until \d{4}-\d\d-\d\d, \d\d:\d\d, then everyone/)
   assert.deepEqual([x.g.meta.status.privacyStatus, x.g.meta.status.publishAt], ['private', new Date(at).toISOString()])
   const a = JSON.parse(Buffer.from((await x.its.answer(one)).answer!.body, 'base64').toString())
@@ -325,7 +325,7 @@ test('Instagram and TikTok: through Buffer, each post after a yes, with its file
   // one that is planned: Buffer posts it then
   await assert.rejects(x.use('post', { account: 'ch2', made_with_ai: false, publish_at: '2026-01-01T10:00Z', $files: [pic(3)] }), /publish_at is over/)
   const later = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 2 * 86_400_000).toISOString(), three = (await x.use('post', { account: 'ch2', made_with_ai: false, publish_at: later, $files: [pic(3)] })).waits
-  assert.match((await x.person('')).asks.find((y) => y.id === three)!.shown!.lines.find((l) => l.name === 'Seen by')!.value, /^Everyone from \d{4}-\d\d-\d\d, \d\d:\d\d, or at once if your yes comes later$/)
+  assert.match((await x.person('')).asks.find((y) => y.id === three)!.shown!.lines.find((l) => l.name === 'Seen by')!.value, /^Everyone from \d{4}-\d\d-\d\d, \d\d:\d\d\. Without a yes by then it gets a new day, which you see here$/)
   assert.match((await x.person(`/${three}`, { yes: true })).ask.say!, /^planned for \d{4}-\d\d-\d\d, \d\d:\d\d on tidetok on TikTok$/)
   assert.deepEqual(((p: any) => [p.mode, p.dueAt, p.schedulingType])(b.posts[2]), ['customScheduled', later, 'automatic'])
 })

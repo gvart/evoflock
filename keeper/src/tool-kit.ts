@@ -112,7 +112,7 @@ export function laterTime(v: unknown, at: At, agreed = false): number | null {
   return t.at
 }
 /** What the card says of that time. */
-export const fromThen = (t: number, at: At): string => `Everyone from ${clockOf(t, at)}, or at once if your yes comes later`
+export const fromThen = (t: number, at: At): string => `Everyone from ${clockOf(t, at)}. Without a yes by then it gets a new day, which you see here`
 /** What an agent is told when that was so. */
 export const WENT_LATE = 'The time in publish_at was over when your person said yes, so it went out at once.'
 /** 2026-12-24, 18:00 */

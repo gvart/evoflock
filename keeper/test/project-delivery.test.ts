@@ -4,7 +4,7 @@ import { tellDelivery } from '../src/project-serve.ts'
 
 test('what the teams may send out goes to the relay through the helper, and a relay that is away breaks nothing', async (t) => {
   const got: unknown[] = [], said = t.mock.method(console, 'error', () => {})
-  const d = { passes: [{ repo: 'a/b', number: 1, commit: 'c'.repeat(40), creature: 4, life: 1 }], undo: [], operators: [{ creature: 4, life: 1 }], handed: [] }
+  const d = { passes: [{ repo: 'a/b', number: 1, commit: 'c'.repeat(40), creature: 4, life: 1 }], undo: [], operators: [{ creature: 4, life: 1 }], handed: [], paces: [] }
   let answer: () => Promise<{ ok: boolean; error?: string }> = async () => ({ ok: true })
   const tell = tellDelivery({ delivery: () => d }, async (c) => { got.push(c); return answer() })
   await tell()

@@ -130,7 +130,7 @@ export const NEWS: readonly New[] = [
   { id: "old-projects", from: [624], when: (h) => h.role || (h.inProject && h.connections.includes("GitHub")),
     text: "An old project is easier to take over. A pull request whose checks fail can be merged when the same checks fail in the main branch already and somebody compared the logs: the refusal says how. New issues and failed builds at GitHub come to a team by themselves. And when your person wants something kept as it is, an empty list is right: nobody has to think of something new." },
   { id: "sent-and-gone", from: [636], when: (h) => connected(h, /youtube|instagram|tiktok|buffer/i),
-    text: "What you posted or uploaded after a yes is looked at again three times within a week. If the service refused it later or took it down, you are told and woken: look yourself, and make it right. A post now waits 30 days for your person's yes, and you hear it when a question lapses. Nothing ever goes out again by itself." },
+    text: "What you posted or uploaded after a yes is looked at again three times within a week. If the service refused it later or took it down, you are told and woken: look yourself, and make it right. A post waits 30 days for your person's yes, gets a new day when its time goes by, and you hear when a question lapses. Nothing goes out again by itself." },
   { id: "pace-of-a-team", from: [636], when: (h) => h.role, tools: ["hand_over_project.rhythm"],
     text: "When you hand over something without an end, such as a channel, say in rhythm, out, how many new things the team begins in a week at most: they are spread over it. Without it, what has no code begins three. Ask your person how often they want to post. They can change it on the project's page." },
 ];
