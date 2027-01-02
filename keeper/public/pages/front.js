@@ -52,6 +52,13 @@ function agent(cx, c, row) {
   const entry = row && has('talk') ? allWaiting().find((x) => x.e.items.some((i) => String(i.id) === String(c.id))) : null
   return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
 }
+/** Agents that stopped and ask nothing else: many at once have one cause, and are one tile; Everything starts them again. */
+const MANY = 3, halted = (row) => !!row && row.reasons.some((x) => x.what === 'stopped') && row.reasons.every((x) => x.what === 'stopped' || x.kind === 'wrote')
+/** `all`: how many stopped, with those that have a tile of their own because they ask for something else too. */
+function stopped(cx, l, all) {
+  const says = `${all} agents have stopped`, rest = all - 2
+  return tile('halt', cx.href('work'), says, html`${whose({ sign: creature(l[0], 22), name: nameOf(l[0]), from: `and ${all - 1} more`, right: html`<span class="k-chip need">Needs you</span>` })}${big(says, `${nameOf(l[0])}, ${nameOf(l[1])} and ${rest === 1 ? nameOf(l[2]) : `${rest} more`}. Start them again on the page Everything.`)}`)
+}
 const AT = { planning: 'Makes the plan', paused: 'On pause' }
 function project(cx, x) {
   const p = x.project, waiting = (house.projectWaits ?? []).filter((w) => String(w.project) === String(p.id)).length, waits = waiting > 0, now = stepNow(p), board = !p.alone && !p.endless
@@ -91,6 +98,7 @@ export default {
   view(cx) {
     const all = living().filter((c) => !c.onTask), needy = new Map((house.needs?.creatures ?? []).map((r) => [String(r.id), r]))
     const agents = [...all].sort((a, b) => Number(needy.has(String(b.id))) - Number(needy.has(String(a.id))) || Number(!!b.awake) - Number(!!a.awake))
+    const off = agents.filter((c) => halted(needy.get(String(c.id)))), down = off.length >= MANY ? off : [], up = agents.filter((c) => !down.includes(c)), asking = up.filter((c) => needy.has(String(c.id))).length
     // also those that one agent does alone, which the menu lists with that agent
     const projects = [...shared(), ...(house.projects ?? []).filter((p) => p.alone && !OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p }))], lines = has('lab') ? (house.training?.lines ?? []).filter(atWork) : []
     const waits = waitsNow(), awake = all.filter((c) => c.awake).length
@@ -100,7 +108,7 @@ export default {
     const home = arranged()?.home, kinds = inOrder(KINDS, home)
     const by = {
       waits: () => waiting(cx),
-      agents: () => html`${agents.slice(0, SOME).map((c) => agent(cx, c, needy.get(String(c.id))))}`,
+      agents: () => { const l = up.slice(0, SOME).map((c) => agent(cx, c, needy.get(String(c.id)))); if (down.length) l.splice(Math.min(asking, l.length), 0, stopped(cx, down, agents.filter((c) => needy.get(String(c.id))?.reasons.some((x) => x.what === 'stopped')).length)); return l },
       projects: () => html`${projects.slice(0, SOME).map((x) => project(cx, x))}`,
       trainings: () => lines.map((l) => training(cx, l)),
       better: () => few(team?.better).map((b) => better(cx, b)),
