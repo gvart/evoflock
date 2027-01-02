@@ -37,6 +37,8 @@ export type HouseFile = {
   failed: string | null
 }
 
+/** Stands there as long as the house is being saved, with those who were put to sleep for it. */
+const SAVING = 'saving.json'
 const KEPT_MS = 24 * 3_600_000, AGAIN_MS = 60_000
 export const MIN_PASSWORD = 12
 
@@ -115,6 +117,19 @@ export function makeMoving(o: MoveOptions, h: Home) {
     return v
   }
 
+  /** When this program or the computer went off while the house was being saved: whoever was put to sleep for it goes on. */
+  async function afterCut(): Promise<void> {
+    const cut = readJson<{ asleep: number[] }>(at(SAVING))
+    if (!cut || saving) return
+    // the file was whole already: then they sleep because they moved
+    if (!made()) {
+      for (const f of [`${MADE}.part`, 'one.part']) rmSync(at(f), { force: true })
+      error = 'It was cut off, because Evoflock or this computer was started anew. Everybody goes on as before. Start it again when you like.'
+      for (const id of cut.asleep) if (h.paused(id)) await h.resume(id)
+    }
+    rmSync(at(SAVING), { force: true })
+  }
+
   async function save(secret: string, moving: boolean): Promise<void> {
     const stop = new AbortController(), mine: number[] = []
     const s = saving = { step: 0, of: 1, who: null as number | null, bytes: 0, moving, stop }
@@ -122,9 +137,10 @@ export function makeMoving(o: MoveOptions, h: Home) {
     try {
       folder()
       dropMade()
+      writeJson(at(SAVING), { asleep: [] })
       const creatures = await h.guests(moving), when = h.clock()
       // before anything is copied: from here on nobody goes on living in two places
-      if (moving) for (const c of creatures) if (c.awake) { await h.pause(c.id); mine.push(c.id) }
+      if (moving) for (const c of creatures) if (c.awake) { writeJson(at(SAVING), { asleep: [...mine, c.id] }); await h.pause(c.id); mine.push(c.id) }
       const n = await saveHouse({ places: p, password: secret, at: when, moving, creatures, gone: h.gone(), stop: stop.signal, seen: (x) => { Object.assign(s, x) }, ...(o.spare === undefined ? {} : { spare: o.spare }) })
       writeJson(at('made.json'), { at: when, size: n, moving, until: h.clock() + KEPT_MS })
       writeJson(at('last.json'), { at: when, moving })
@@ -134,7 +150,7 @@ export function makeMoving(o: MoveOptions, h: Home) {
         console.error('the house could not be saved:', (err as Error).message)
         error = err instanceof Invalid ? err.message : 'It could not be saved. The log on this computer has the details.'
       }
-    } finally { saving = null }
+    } finally { rmSync(at(SAVING), { force: true }); saving = null }
   }
 
   /** Reads all of it once before anything here is touched. */
@@ -198,6 +214,7 @@ export function makeMoving(o: MoveOptions, h: Home) {
           if (saving || h.nightly?.()) throw new Refused(409, saving ? 'the house is being saved already' : 'the home is being saved for the night right now; try again when that is done')
           if (!h.used()) throw new Refused(409, 'nobody lives here yet')
           if (readArrived(p)?.enable.length) throw new Refused(409, 'those who moved in are not at home yet; try again in some minutes')
+          await afterCut()
           void save(secret, c.moving)
           break
         }
@@ -238,6 +255,7 @@ export function makeMoving(o: MoveOptions, h: Home) {
       if (settling) return
       settling = true
       try {
+        await afterCut()
         const m = made()
         if (m && h.clock() > m.until) dropMade()
         const a = readArrived(p)

@@ -1,4 +1,4 @@
-import { chownSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync } from 'node:fs'
+import { chownSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BadFile, fileOfRow, rowOf, type Writer } from './house-file.ts'
 import { accounts, COMING, movingDir, versionHere, type Guest, type Places } from './house-parts.ts'
@@ -86,6 +86,12 @@ export function makeNightly(o: NightlyOptions) {
   let running: (NonNullable<NightlyView['running']> & { stop: AbortController }) | null = null
   let there: { bucket: Bucket; keys: Keys; password: string; days: Day[] } | null = null
   let getting: { have: number; of: number; stop: AbortController } | null = null, lost: string | null = null, starting = false
+  // stands there as long as a copy is brought: when it still does at a start, that was cut off
+  const way = join(movingDir(p), 'fetching')
+  if (existsSync(way)) {
+    lost = 'It was cut off, because Evoflock or this computer was started anew. Get it once more.'
+    for (const f of [way, join(movingDir(p), `${COMING}.part`)]) rmSync(f, { force: true })
+  }
   const read = () => readNightly(p.roots.keeperData)
   function write(s: NightlyState): void {
     writeJson(file, s)
@@ -187,6 +193,7 @@ export function makeNightly(o: NightlyOptions) {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o750 })
       for (const f of [half, join(dir, COMING)]) rmSync(f, { force: true })
+      writeFileSync(way, '')
       // it is here twice for a moment: as it came, and unpacked
       const s = statfsSync(dir)
       if (s.bavail * s.bsize < day.size * 2 + (o.spare ?? 1024 ** 3)) throw new Invalid(`There is not enough room on the disk of this computer: it takes ${Math.ceil(day.size * 2 / 1e9)} GB for a moment.`)
@@ -198,7 +205,7 @@ export function makeNightly(o: NightlyOptions) {
     } catch (err) {
       rmSync(half, { force: true })
       if (!stop.signal.aborted) lost = (err as NodeJS.ErrnoException).code === 'ENOSPC' ? 'There is not enough room on the disk of this computer.' : words(err, 'The log on this computer has the details.')
-    } finally { getting = null }
+    } finally { getting = null; rmSync(way, { force: true }) }
   }
 
   const FIELDS: Record<string, string[]> = { 'nightly-start': ['place', 'password', 'over'], 'nightly-hour': ['hour'], 'nightly-look': ['place', 'password'], 'nightly-fetch': ['id'] }
