@@ -19,7 +19,7 @@ import { thinksWith } from './model.js'
 import { odd } from './said.js'
 
 const upper = (t) => t[0].toUpperCase() + t.slice(1)
-const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
+const many = (n, one, more = `${one}s`) => `${typeof n === 'number' ? n.toLocaleString('en') : n} ${n === 1 ? one : more}`
 const out = (to, word, label = null) => html`<a class="k-out" href=${to} aria-label=${label}>${word} ${icon('next', 14)}</a>`
 /** One card. `media`: a picture over everything; `right`: only what is true now. */
 const card = (key, { pic, name, from = '', right = '', media = '' }, body, acts = '') => html`<section class="k-up nx" key=${key}>${media}<div class="k-in"><header class="k-who">${typeof pic === 'string' ? icon(pic, 18) : pic}<h2>${name}</h2><span>${from}</span>${right}</header>${body}${acts ? html`<div class="k-acts">${acts}</div>` : ''}</div></section>`
@@ -65,7 +65,7 @@ function day(cx, me) {
   if (!p) return card('day', at, html`<div><h3 class="big">${next ? `Wakes at ${next}` : 'No plan for this hour'}</h3><p class="nxl">Say what its hours are for, and they stand here.</p></div>${hours({ parts, now: m })}`, change)
   const h = Math.floor(p.left / 60), left = p.left < 60 ? `${p.left}` : `${h}:${String(p.left % 60).padStart(2, '0')}`
   return card('day', at, html`<div class="nxy"><div><h3 class="big">${planSays(p, me.awake)}</h3><p class="nxl">${[p.then, next && `next wake at ${next}`].filter(Boolean).join(', ')}</p></div>${p.of === 1440 ? '' : ring(1 - p.left / p.of, { size: 64, big: left, small: p.left < 60 ? 'min left' : 'left', label: `${h ? `${many(h, 'hour')} ` : ''}${many(p.left % 60, 'minute')} left` })}</div>
-${hours({ parts, now: m })}<p class="hrw"><span class="nxk">${kindsIn(parts).map((k) => html`<span><i style=${`background:var(--day-${k === 'anything' ? 'any' : k})`}></i>${KIND[k].toLowerCase()}</span>`)}</span><span>24:00</span></p>`, change)
+${hours({ parts, now: m })}<p class="hrw"><span class="nxk">${kindsIn(parts).map((k) => html`<span><i style=${`background:var(--day-${k === 'anything' ? 'any' : k})`}></i>${KIND[k].toLowerCase()}</span>`)}</span></p>`, change)
 }
 
 function mind(cx) {

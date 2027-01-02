@@ -189,3 +189,10 @@ test('a memory is deleted for good only after a yes, and goes from the older ver
   await expect(page.locator('.cel')).toHaveCount(8)
   expect(wrong).toEqual([])
 })
+
+test('a mind that lived long: thousands are read at a glance', async ({ page }) => {
+  await page.route('**/api/c/1/brain/topics', async (r) => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, remembers: 17780 } }) })
+  await enter(page, '#/c/1/memories')
+  await expect(page.getByRole('navigation', { name: 'In numbers' })).toContainText('17,780')
+  await expect(page.locator('#page')).toContainText('17,780 memories')
+})
