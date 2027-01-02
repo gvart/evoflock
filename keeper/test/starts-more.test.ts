@@ -2,14 +2,17 @@
 // real addresses, with the real steward and stand-ins for GitHub and for the website.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { workIn } from './fixtures/work.ts'
 import { githubNews } from '../src/github-news.ts'
 import { placeOf, visit } from '../src/site-visit.ts'
+import { Starts, type StartsOptions } from '../src/starts.ts'
 
 let house: Demo, work: ReturnType<typeof workIn>, cookie = '', hub = '', net = true, site = 200, sent = 0, connection = ''
 type Obj = Record<string, any>
@@ -203,4 +206,18 @@ test('more new issues than one page of GitHub holds: none is passed over', async
   pages.length = 0
   await githubNews(read, { project: 'a/b', what: 'issues', after: 128 }); await githubNews(read, { project: 'a/b', what: 'issues' })
   assert.deepEqual(pages, [1, 1])
+})
+
+test('a home that stops while it waits for a website ends without an error', async () => {
+  let asked!: () => void
+  const there = new Promise<void>((r) => { asked = r }), slow = createServer((_q, res) => { asked(); setTimeout(() => res.end('ok'), 150) })
+  await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r))
+  const dir = mkdtempSync(join(tmpdir(), 'starts-stop-')), at = `http://127.0.0.1:${(slow.address() as AddressInfo).port}/`
+  const s = new Starts({ db: join(dir, 'starts.db'), now: Date.now, log: () => {}, self: true, askEvery: 0, online: async () => true } as unknown as StartsOptions)
+  const db = new DatabaseSync(join(dir, 'starts.db'))
+  db.prepare("INSERT INTO starts (kind, name, text, who, life, is_on, most, opts, mark, created_at) VALUES ('site', 'Shop', 'x', 0, 0, 1, 10, ?, '{}', 1)").run(JSON.stringify({ url: at, after: 5 })); db.close()
+  const look = s.look()
+  await there; await s.close()
+  await look
+  slow.close(); rmSync(dir, { recursive: true })
 })

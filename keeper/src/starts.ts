@@ -332,7 +332,10 @@ export class Starts {
     const ask = Math.abs(this.o.now() - this.asked) >= (this.o.askEvery ?? ASK_EVERY)
     if (ask) this.asked = this.o.now()
     if (ask) await this.turn(() => this.listen()).catch((err) => console.error('starts: a project that was handed over:', err))
+    // the home may have stopped meanwhile, and the file is closed with it
+    if (this.closed) return
     const rows = this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id"), sites = ask ? await this.visits(rows.filter((r) => r.kind === 'site')) : new Map<number, Visited>()
+    if (this.closed) return
     // nobody calls, and still it is good to know that nobody would do it
     for (const r of this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind = 'call' AND (trouble IS NULL OR trouble <> ?)", NOBODY)) if (this.gone(r)) this.wrong(r, NOBODY)
     for (const { id } of rows) await this.turn(async () => {
