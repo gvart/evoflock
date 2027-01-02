@@ -1665,8 +1665,8 @@ Protect your main branch at GitHub too, as you would against a mistake of your o
 | Tool | Who | What it does |
 |---|---|---|
 | `merge_pull_request` | the operator the step came to | merges a pull request into the main branch, at exactly the commit the checker looked at. Refused when anything was pushed since, when a check failed or still runs, or when it goes into another branch |
-| `start_workflow` | an operator | starts a workflow that can be started by hand, such as your deploy, with its inputs |
-| `revert_pull_request` | anyone in the team, for 30 days after it went out | opens the pull request that undoes one and merges it at once. If GitHub wants its checks first, it is merged as soon as they are through |
+| `start_workflow` | an operator | starts a workflow that can be started by hand, such as your deploy, with its inputs. The same one at the same commit is not started twice within a week, so a power cut can't make it deploy twice; the operator is told when it was started and can start it once more on purpose |
+| `revert_pull_request` | anyone in the team, for 30 days after it went out | opens the pull request that undoes one and merges it at once. If GitHub wants its checks first, it is merged as soon as they are through. Asked again, it goes on with that pull request and opens no second one |
 
 An agent alone, or a team without a checker, can use none of them. The project's setting holds here too: with "Asks you first" you see each merge, start and revert in Talk before it happens.
 **In a public project that you handed over you say yes once per change**, to the pull request. What you said yes to is then merged, deployed and, if it breaks, taken back without another question, also at night. That holds only where
