@@ -1414,12 +1414,13 @@ export class Projects {
     else this.setStep(s, 'ready')
   }
   /** The answer to what somebody asked about its step, who goes on with it. */
-  stepAnswer(id: unknown, step: unknown, v: unknown): ProjectView {
+  stepAnswer(id: unknown, step: unknown, v: unknown, seen?: string | null): ProjectView {
     if (!isObj(v)) throw new No('say your answer')
     only(v, ['text', 'namesOk'])
     return this.tx(() => {
       const p = this.openOne(id), s = this.stepOf(p, step), said = words(v.text, 'your answer')
       if (s.state !== 'asks') throw new No('it asks nothing now', 409)
+      if (seen && seen !== String(s.since)) throw new No('it asks something else by now. Look at it as it is now', 409)
       this.checkNames([said], this.team(p), OWNER, v.namesOk)
       this.reply(p, s, said)
       return this.get(p.id)
@@ -1450,10 +1451,11 @@ export class Projects {
     })
   }
   /** The answer to something that waits: `p…` a result, `q…` a plan. */
-  answer(id: string, yes: unknown, why: unknown): Waiting & { state: 'done' | 'no' } {
+  answer(id: string, yes: unknown, why: unknown, /** which plan or result the page showed */ seen?: string | null): Waiting & { state: 'done' | 'no' } {
     if (typeof yes !== 'boolean') throw new No('yes must be true or false')
     const w = this.waiting().find((x) => x.id === id && x.yes)
     if (!w) throw new No('this was answered already, or waits no more', 409)
+    if (seen && seen !== String(w.plan ?? w.at)) throw new No('it has changed since you looked. Look at it as it is now', 409)
     const said = yes ? null : words(why, 'what should be different')
     this.tx(() => {
       const p = this.openOne(w.project)

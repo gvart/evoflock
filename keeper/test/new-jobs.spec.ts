@@ -86,6 +86,33 @@ test('a question is answered, the result is looked at, changed and kept', async 
   expect(wrong).toEqual([])
 })
 
+test('a job whose answer got lost is given once when it is pressed again, and a page left open does not take what it never showed', async ({ page }) => {
+  await enter(page, '#/work')
+  let lost = 1
+  await page.route('**/api/jobs', async (x) => { if (x.request().method() === 'POST' && lost-- > 0) { await x.fetch(); return x.abort() } return x.continue() })
+  await page.getByLabel('What should be done?').fill('Count the gulls once')
+  await choose(page, 'Who does it', 'Pip')
+  await page.getByRole('button', { name: 'Give it' }).click()
+  await expect(page.getByText('Evoflock can’t be reached.')).toBeVisible()
+  await expect(page.getByLabel('What should be done?')).toHaveValue('Count the gulls once')
+  await page.getByRole('button', { name: 'Give it' }).click()
+  await expect(page.getByLabel('What should be done?')).toHaveValue('')
+  const mine = work.jobs.list().filter((j) => j.text === 'Count the gulls once')
+  expect(mine.length).toBe(1)
+  const { id, who } = mine[0]!
+  work.job(who.id, 'take'); work.job(who.id, 'hand_in', { text: 'Nine gulls' })
+  await page.evaluate((n) => { location.hash = `#/jobs/${n}` }, id)
+  await expect(page.getByRole('button', { name: 'Good, thanks' })).toBeVisible()
+  // in another window it is done again meanwhile, and this one has not heard of it
+  await page.route(`**/api/jobs/${id}`, (x) => x.abort())
+  work.jobs.again(id, { text: 'Count again' }); work.job(who.id, 'take'); work.job(who.id, 'hand_in', { text: 'No gull at all' })
+  await page.unroute(`**/api/jobs/${id}`)
+  await page.getByRole('button', { name: 'Good, thanks' }).click()
+  await expect(page.getByText('It has changed since you looked. Look at it as it is now', { exact: false })).toBeVisible()
+  await expect(page.getByText('No gull at all')).toBeVisible()
+  expect(work.jobs.get(id).state).toBe('ready')
+})
+
 test('a job that comes again has its days and its time, and can be paused and stopped', async ({ page }) => {
   await enter(page, '#/work')
   await page.getByLabel('What should be done?').fill('What is new about tides?')

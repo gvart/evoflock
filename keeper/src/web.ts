@@ -62,6 +62,7 @@ import { moneySpent, paysNow, paysOf, planSpent, type Pays } from './plan-use.ts
 import { isHome, readHome } from './home.ts'
 import { roleNameOf } from './role-names.ts'
 import { asksYou } from './asks-you.ts'
+import { Once } from './once.ts'
 import { addHosts, Gathering, machineOf, newsOf, ofBody, reasonsOf, wroteId, type Needs, type One, type Wait } from './needs.ts'
 import { doMany, readSteps, type Doer, type Outcome } from './many.ts'
 import { versionHere } from './house-parts.ts'
@@ -532,6 +533,7 @@ function makeSite(o: SiteOptions) {
   // the last message each session sent: the same text again within DUPE_MS is the same message
   const lastSent = new Map<string, { text: string; at: number; result: Promise<Result> }>()
   const watch = new Watch(o.log)
+  const once = new Once(now)
   const bareHost = o.bareHost === false ? { bareHost: false } : {} // said only where it is so
   const streams = new Set<ServerResponse>()
   const zipped = new Map<string, { etag: string; data: Buffer }>() // the page's files, packed once each
@@ -2135,6 +2137,7 @@ function makeSite(o: SiteOptions) {
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (method === 'GET' && ((path === '/auth/callback' && ownModels) || SIGNED_BACK.includes(path))) return planBack(req, res)
     if (!authed(req)) return json(res, 401, { error: 'login required' })
+    if (await once.again(req, res, url.pathname + url.search)) return
     const plan = /^\/api\/plans\/chatgpt(\/\w+)?$/.exec(path)
     if (plan && ownModels) return planRoute(req, res, plan[1] ?? '')
     if (o.boards && await o.boards.route(req, res, path, url.searchParams)) return
@@ -2871,7 +2874,7 @@ function makeSite(o: SiteOptions) {
     if (!o.backupDir || !life) return null
     return (whole ? bodyHistory : bodyView)(o.backupDir, now(), life.bornAt + (lifeAt(life, readPause(o.keeperData!), now()).pausedMs ?? 0), readRules(o.globalData ?? o.keeperData!).who)
   }
-  return { route, warm, canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, lastQuestion, talkRows, knows, memoriesLike, goalsNow, openGoals, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
+  return { route, warm, resume: () => roleRoutes?.resume(), canvasNow, note, needs, answerBody, doer, listing, short, works, wildness, feelings, body, streams, authed, talkUnread, markTalk, unanswered, putAside, lastQuestion, talkRows, knows, memoriesLike, goalsNow, openGoals, cameOfBoards, day, didBetween, send: o.send, canvasFile, homeFile }
 }
 type Site = ReturnType<typeof makeSite>
 
@@ -3420,6 +3423,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
         server,
         port: typeof addr === 'object' && addr ? addr.port : o.port,
         warm: () => {
+          void root.resume()
           for (const { id } of list()) setImmediate(() => { try { siteOf(id)?.warm() } catch (err) { console.error('web: warm', id, err) } })
         },
         close: () => Promise.all([telegram?.close(), starts?.close(), evoflock?.close()]).then(() => new Promise<void>((done) => {
