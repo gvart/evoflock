@@ -999,7 +999,7 @@ export class Projects {
   private runner(p: Project): Life { return this.all<Life>("SELECT creature, life FROM team WHERE project = ? AND left_at IS NULL AND role = 'operator' ORDER BY creature", p.id)[0] ?? leadOf(p) }
   /** What the teams allow at GitHub now, for the relay, which makes the calls there: which pull request may be merged by whom, at which commit; which may be taken back by whom; who sends things out;
    *  and who is in a team that was handed a project there by its owner's own words, and so sends out what they said yes to without asking again. */
-  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[]; handed: (Life & { repo: string })[] } {
+  delivery(): { passes: (Life & { repo: string; number: number; commit: string })[]; undo: (Life & { repo: string; number: number })[]; operators: Life[]; handed: (Life & { repo: string })[]; paces: (Life & { out: number })[] } {
     const at = (pull: string) => { const [repo, n] = pull.split('#'); return { repo: repo!, number: Number(n) } }
     // a merge can wait for the person's yes; whoever sends it out may ask them about the step or put it aside meanwhile, and the check still holds
     const passes = this.all<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.station = 'out' AND s.pull IS NOT NULL AND s.commit_sha IS NOT NULL AND s.checked_by IS NOT NULL AND (s.state IN ('ready', 'working', 'asks') OR (s.state = 'waits' AND s.aside IS NOT NULL))")
@@ -1009,7 +1009,8 @@ export class Projects {
       .map((x) => ({ ...at(x.pull), creature: x.creature, life: x.life }))
     const operators = this.all<Life>("SELECT DISTINCT t.creature, t.life FROM team t JOIN projects p ON p.id = t.project WHERE p.state = 'running' AND t.left_at IS NULL AND t.role = 'operator'").map((l) => ({ creature: l.creature, life: l.life }))
     const handed = this.all<Life & { repo: string }>("SELECT DISTINCT t.creature, t.life, p.handed_repo AS repo FROM team t JOIN projects p ON p.id = t.project WHERE p.state IN ('running', 'done') AND p.hands_off = 1 AND p.handed_repo IS NOT NULL AND t.left_at IS NULL").map((x) => ({ repo: x.repo, creature: x.creature, life: x.life }))
-    return { passes, undo, operators, handed }
+    const paces = this.all<Life & { out: number }>("SELECT t.creature, t.life, max(json_extract(p.rhythm, '$.out')) AS out FROM team t JOIN projects p ON p.id = t.project WHERE p.state IN ('running', 'paused') AND p.endless = 1 AND p.hands_off = 1 AND json_extract(p.rhythm, '$.out') IS NOT NULL AND t.left_at IS NULL GROUP BY t.creature, t.life").map((x) => ({ out: x.out, creature: x.creature, life: x.life }))
+    return { passes, undo, operators, handed, paces }
   }
   private roleOf(p: Project, l: Life): Role | null { return (this.one<{ role: Role | null }>('SELECT role FROM team WHERE project = ? AND creature = ? AND life = ? AND left_at IS NULL', p.id, l.creature, l.life)?.role ?? null) }
   private roles(p: Project): { who: Who; role: Role }[] {

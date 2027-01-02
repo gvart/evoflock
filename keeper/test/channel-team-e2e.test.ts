@@ -87,13 +87,13 @@ test('a team looks after a channel, and learns from its numbers', { timeout: 120
   r = await play({ Otto: () => otto.use('project_check', { do: 'send_back', step: 2, text: 'Our person said no to both posts. Make another beginning.' }), Pia: async () => { await pia.use('call_agent', { do: 'call', who: 'Cut', text: 'Another beginning.' }) }, Cut: edit('late2.mp4', 'Done.') })
   assert.match(r.told.Otto!, /Your person said no/)
   r = await play({ Pia: builds(2, 'The film, with another beginning.'), Cleo: pass(2), Otto: posts(2, 'Late', 1) })
-  // and this time the yes comes when the planned time is over: that is a yes all the same, and nobody is asked again
+  // and this time the yes comes when the planned time is over: the card names a new day by then, and that is what the yes is for
   for (let h = 0; h < 26; h++) await w.minute({}, 60 * MINUTE)
-  assert.match(JSON.stringify(await w.needs()), /or at once if your yes comes later/)
+  assert.match(JSON.stringify(await w.needs()), /New day.*It was to go out .*, and waited for your yes/)
   await answer(true)
   r = await play({ Otto: () => otto.use('project_check', { do: 'pass', step: 2, text: 'https://youtu.be/vid1234 and https://www.instagram.com/reel/1, out since today.', look_in: 4 }) })
-  assert.match(r.told.Otto!, /vid1234 \(everyone can see it\)/)
-  assert.deepEqual(w.x.g.meta.status.privacyStatus, 'public'); assert.equal(w.b.posts.at(-1).mode, 'shareNow')
+  assert.match(r.told.Otto!, /vid1234 \(only you can see it until .*, then everyone\)/)
+  assert.ok(Date.parse(w.x.g.meta.status.publishAt) > w.now.t); assert.equal(w.b.posts.at(-1).mode, 'customScheduled')
   assert.deepEqual(await w.needs(), [])
 
   // the day comes to look how the first one did: counted from when it went out, and with where it is

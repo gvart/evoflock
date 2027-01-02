@@ -128,8 +128,13 @@ test('weeks of a channel on three services: a post that is refused, one that is 
   assert.equal(waits, 9, 'three things wait, on three services each, and none has lapsed')
   // whoever comes back after two weeks signs in again; one of the forms is not wanted
   await w.signIn(); wakes = 0
+  const had = w.b.posts.length, cameBack = w.now.t
   refuses = 'Tide'
   await go(5, yes); await honest(); note(`back: ${went().length - before} posts, ${wakes} wakes`)
+  // what waited does not go out on one day: one thing after the other, at the pace it was made at, and what is new comes after it
+  const due = [...new Set(w.b.posts.slice(had).map((p) => p.dueAt))].map((d) => Date.parse(d)).sort((a, b) => a - b)
+  note(`goes out: ${due.map((d) => ((d - w.start) / DAY).toFixed(1)).join(', ')}`)
+  assert.ok(due.length >= 4 && due[0]! > cameBack && due.slice(1).every((d, i) => d - due[i]! > 1.8 * DAY), 'never two within two days')
   assert.equal(refused.length, 1); assert.ok(passed.size >= out + 4, 'what waited is out, and the team goes on')
   // one that was planned fails when its time comes, and a film is taken down; the numbers of some days are missing
   w.b.wrong.set(w.b.posts.length, 'the video has the wrong form'); w.x.g.gone.add(w.x.g.up.at(-1)!.id); w.x.g.young = true
