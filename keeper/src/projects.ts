@@ -941,8 +941,9 @@ export class Projects {
   }
   private addStep(p: Project, v: Row, by: Life, who: (x: unknown) => Life, /** before all others that are open */ first = false): Step {
     const all = this.steps(p)
-    // what is done or left out does not count: a board that is worked on for months keeps taking tickets
-    if (all.filter((s) => !over(s)).length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `there are ${MAX_STEPS} open tickets already: finish some, or leave out what is not wanted any more`, 409)
+    // what is done or left out does not count: a board that is worked on for months keeps taking tickets. Neither does what is
+    // finished and only waits for the person's yes: a team that works fast must not be held up by an owner who is away
+    if (all.filter((s) => !over(s) && s.state !== 'shown').length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `there are ${MAX_STEPS} open tickets already: finish some, or leave out what is not wanted any more`, 409)
     if (!p.endless && all.length >= MAX_ALL_STEPS) throw new No(`a project has up to ${MAX_ALL_STEPS} tickets in all`, 409)
     if (p.endless && (v.after as unknown[] | undefined)?.length) throw new No('here nothing rests on anything: they are tried in their order', 409)
     if (v.after !== undefined && !Array.isArray(v.after)) throw new No('after must be the numbers of the steps it rests on')
