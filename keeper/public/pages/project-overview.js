@@ -1,9 +1,9 @@
 // The Overview of a project, #/projects/3: its numbers, each held against something, and panels in three columns. The home
 // brings a layout; its person arranges it here (Arrange), and an agent of the team can too, which the page says with a way back.
-import { patch } from '../lib/api.js'
+import { patch, post } from '../lib/api.js'
 import { byId } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
-import { bars, chip, live, num, whose } from '../lib/parts.js'
+import { bars, chip, live, num, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { ago, long, when } from '../lib/time.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
@@ -158,6 +158,28 @@ function lostNote(cx, p) {
   const can = p.team.filter((m) => m.alive !== false)
   return html`<section class="k-card poy" aria-label="Who the team lost"><p><b>${lostWords(p)}.</b></p><div class="k-acts">${l.lead ? leads(cx, p) : ''}${l.checker && can.length ? pick({ value: '', label: 'Who checks', options: [{ value: '', label: 'Nobody checks' }, ...can.map((m) => ({ value: m.id, label: nameIn(m) }))], onchange: (v) => v && put({ roles: { [v]: 'checker' } }, `${nameIn(can.find((m) => String(m.id) === String(v)))} checks from now on.`) }) : ''}<button type="button" class="btn xs" onclick=${() => put({ lost: null }, 'It stays as it is.')}>Leave it so</button></div></section>`
 }
+/** Back after some hours: one card says what happened since its person last looked, in place of a line for each thing. */
+function sinceCard(cx, p) {
+  const v = p.since
+  if (!v || OVER.includes(p.state)) return ''
+  const all = here(p), by = (ids) => ids.map((id) => all.find((s) => s.id === id)).filter(Boolean)
+  const done = by(v.done), un = by(v.unchecked), stuck = by(v.stuck), back = by(v.sentBack), l = p.lost, want = stuck.filter((s) => s.up).length + (l ? 1 : 0)
+  const put = (body, words) => change(cx, (b) => patch(at(p), b), { body, words })
+  const key = (s) => html`<a href=${boardTo(cx, p, s.id)} aria-label=${`${s.key}, ${s.title}`}>${s.key}</a>`, keys = (list) => html`${list.slice(0, 8).map((s, i) => html`${i ? ', ' : ''}${key(s)}`)}${list.length > 8 ? `, and ${list.length - 8} more` : ''}`
+  const row = (pic, tone, head, under, right = '') => html`<li><i class=${tone} aria-hidden="true">${icon(pic, 14)}</i><span><b>${head}</b><small>${under}</small></span>${right}</li>`
+  const can = p.team.filter((m) => m.alive !== false), gone = l ? [l.lead, l.checker].filter((x, i, a) => x && a.indexOf(x) === i).join(' and ') : ''
+  const title = [done.length ? `${n_(done.length, 'ticket', 'tickets')} done` : '', want ? `${n_(want, 'thing wants', 'things want')} you` : ''].filter(Boolean).join(', ') || (back.length ? `${n_(back.length, 'ticket', 'tickets')} sent back` : 'Nothing was finished')
+  const total = all.length, now = v.doneThen + done.length
+  return html`<section class="k-card pov pos" aria-label="Since you last looked">${whose({ sign: html`<span class="pos-i" aria-hidden="true">${icon('day', 16)}</span>`, name: 'Since you last looked', from: when(v.from), head: 2 })}
+<p class="pos-t">${title}</p><p class="sm">${v.doneThen} of ${total} were done then, ${now} are now</p>
+${total <= 40 ? segs(all.map((s) => (s.state === 'done' ? 'ok' : s.state === 'stuck' ? 'nd' : s.state === 'working' ? 'go' : '')), `${now} of ${total} tickets done${stuck.length ? `, ${stuck.length} stuck` : ''}`) : ''}
+<ul>${done.length ? row('check', 'ok', `${n_(done.length, 'ticket', 'tickets')} done`, keys(done)) : ''}
+${un.length ? row('eye', 'nd', `${un.length === done.length ? (un.length === 1 ? 'Nobody else checked it' : 'Nobody else checked them') : `${un.length} of them nobody else checked`}`, html`${keys(un)}: built by the only one in the team who checks`) : ''}
+${stuck.map((s) => row('pause', 'nd', `${s.who ? nameIn(s.who) : 'Somebody'} is stuck since ${when(s.since)}`, html`${key(s)} ${short(s.title, 50)}${s.said ? html`: <span class="cpy">“${short(s.said, 90)}”</span>` : ''}`))}
+${back.length ? row('undo', '', `${n_(back.length, 'ticket was', 'tickets were')} sent back`, html`${keys(back)}, to be done again`) : ''}
+${l ? row('smile', 'nd', `${gone} ${l.lead && l.checker && l.lead !== l.checker ? 'are' : 'is'} gone`, lostWords(p), html`<span class="pos-p">${l.lead ? leads(cx, p) : ''}${l.checker && can.length ? pick({ value: '', label: 'Who checks', options: [{ value: '', label: 'Nobody checks' }, ...can.map((m) => ({ value: m.id, label: nameIn(m) }))], onchange: (x) => x && put({ roles: { [x]: 'checker' } }, `${nameIn(can.find((m) => String(m.id) === String(x)))} checks from now on.`) }) : ''}</span>`) : ''}</ul>
+<div class="k-acts"><button type="button" class="btn pri xs" onclick=${() => change(cx, (b) => post(at(p, '/looked'), b), { words: 'Seen. What happens from now on is told here next time.' })}>Seen</button><span></span><a class="k-out" href=${boardTo(cx, p)}>The board ${icon('next', 14)}</a></div></section>`
+}
 function wanted(cx, p) {
   const w = p.overview.wants
   if (!w) return ''
@@ -175,6 +197,6 @@ export function overview(cx, p, w) {
   const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
-  return html`${head}${lostNote(cx, p)}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
+  return html`${head}${p.since ? sinceCard(cx, p) : lostNote(cx, p)}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
 ${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}${open ? strip(cx, p) : ''}`
 }
