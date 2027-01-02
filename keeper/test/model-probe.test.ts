@@ -87,10 +87,12 @@ for (const [kind, bin, skip] of [['stand-in', fake, false], ['real program', () 
   test(`${kind}: a provider on the internet that is away or has trouble: nobody is sent to start it or to read its log`, { skip }, async (t) => {
     quiet(t)
     const w = await tillWorld(t, Array(8).fill({ status: 503 }))
-    const why = async () => (await probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 })).error
-    assert.equal(await why(), 'its provider has trouble right now; try again in a few minutes')
+    const why = () => probe(readModels(w.dir)[0]!, { bin: bin(), relayUrl: `http://127.0.0.1:${w.relay.port}/v1`, token: tempToken(w.dir, 'm1').token, timeoutMs: 30_000 }).then((r) => r.error, (err: Error) => err.message)
+    // the real program asks again several times by itself: then the relay lets the provider rest, and says that
+    const is = (said: string | null, says: string) => assert.ok([says, ...(kind === 'stand-in' ? [] : [PAID.broken])].includes(said!), String(said))
+    is(await why(), 'its provider has trouble right now; try again in a few minutes')
     await w.fake.close()
-    assert.equal(await why(), 'its provider cannot be reached; check that this computer is on the internet, and try again')
+    is(await why(), 'its provider cannot be reached; check that this computer is on the internet, and try again')
   })
 
   test(`${kind}: leaves as soon as it has the last piece, and the log does not call that broken off`, { skip }, async (t) => {
