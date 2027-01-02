@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
+import { workIn } from './fixtures/work.ts'
 import { change, enter, NEEDS, unreadable } from './fixtures/new-house.ts'
 
 let house: Demo
@@ -131,5 +132,26 @@ test('what waits for you is found by its words, and opens where it is answered',
   await expect(row(page, /^A lamp or a book/)).toContainText('needs you')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#\/talk\//)
+  expect(wrong).toEqual([])
+})
+
+test('a ticket is found by its key and by its title, once, and a new project by its name', async ({ page }) => {
+  const { projects, step } = workIn(house), id = projects.create({ name: 'Lantern walk', about: 'A walk', team: [1, 2], lead: 1, most: 10 }).id
+  step(1, 'plan', { project: id, gives: 'A walk', steps: ['Ask the school', 'Buy the candles', 'Choose the songs'].map((title) => ({ title, who: 'Moss', after: [] })) })
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' }), key = projects.get(id).steps[1]!.key
+  await page.keyboard.press('Control+k')
+  const found = box(page).getByRole('group', { name: 'Tickets' }).getByRole('option')
+  await field(page).fill(key.toLowerCase())
+  await expect(found).toHaveCount(1)
+  await expect(found).toContainText(`Buy the candles${key}, Lantern walk`)
+  await field(page).fill('candles')
+  await expect(box(page).getByRole('status')).toHaveText(/\d+ found/)
+  await expect(box(page).getByText('Buy the candles')).toHaveCount(1)
+  await field(page).fill('new project')
+  await expect(row(page, /^New project/)).toHaveAttribute('aria-selected', 'true')
+  await field(page).fill(key)
+  await expect(found).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`#/projects/${id}/board/${projects.get(id).steps[1]!.id}$`))
   expect(wrong).toEqual([])
 })

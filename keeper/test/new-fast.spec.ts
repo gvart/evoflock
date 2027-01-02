@@ -69,6 +69,25 @@ test('a house that is gone: what was known is shown, and that it is from before'
   await expect(page.locator('#page > .body:last-child h1')).toHaveText('Access')
 })
 
+test('at the start all that the first screen needs is asked for at once, each once, and a slow home is no dark window', async ({ page }) => {
+  await quietly(page)
+  await enter(page, d.base, '#/guide')
+  const first = ['/setup', '/creatures', '/needs', '/jobs', '/chat'], held = await hold(page, /./)
+  await page.reload()
+  await expect.poll(() => first.filter((p) => held.asked.includes(`/api${p}`))).toEqual(first)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body, '::after').opacity)).toBe('1')
+  held.go()
+  await expect(page.locator('#menu')).toBeVisible()
+  expect(await page.evaluate(() => getComputedStyle(document.body, '::after').content)).toBe('none')
+  expect(held.asked.filter((p) => p === '/api/creatures')).toHaveLength(1)
+  // signed out meanwhile: the door, and nothing else is asked for
+  await page.context().clearCookies(); await page.reload()
+  await expect(page.locator('#in input')).toBeVisible()
+  const asked: string[] = []; page.on('request', (r) => { if (r.url().includes('/api/')) asked.push(new URL(r.url()).pathname) })
+  await page.reload(); await expect(page.locator('#in input')).toBeVisible()
+  expect(asked).toEqual(['/api/setup'])
+})
+
 test('the places in the menu are asked for ahead, one address at a time, and open without a wait', async ({ page }) => {
   let now = 0, most = 0
   const ahead = new Set(['/chat/ties', '/team-projects', '/starts', '/telegram', '/whiteboards', '/models', '/connections'])
