@@ -172,6 +172,16 @@ test('on a phone there are lists of projects and agents, and each opens with its
   expect(wrong).toEqual([])
 })
 
+test('a project that one agent does alone stands on Projects too, with who does it', async ({ page }) => {
+  await page.route('**/api/team-projects', async (r) => { const a = await r.fetch(), v = await a.json(), p = v.projects.find((x: any) => !x.alone); v.projects.push({ ...p, id: 77, name: 'A site for the garden club', alone: true, team: p.team.slice(0, 1), state: 'running' }); await r.fulfill({ response: a, json: v }) })
+  await enter(house, page, '#/projects')
+  const part = page.locator('.pjl section').filter({ has: page.getByRole('heading', { name: 'By one agent' }) })
+  await expect(part.getByRole('link')).toHaveCount((await api(page, '/team-projects')).projects.filter((p: any) => p.alone && !['done', 'ended'].includes(p.state)).length)
+  await expect(part.getByRole('link', { name: /A site for the garden club/ })).toContainText(/ alone, \d/)
+  await expect(part.getByRole('link', { name: /A site for the garden club/ })).toHaveAttribute('href', /projects\/77$/)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 test('a room that is for no project stands under Talks, and a talk between agents only when one wants to see those', async ({ page }) => {
   const v = voices(house)
   v.open('Low water', [1, 2]); v.remind(2, 3, 'The seeds are still in the shed.')
