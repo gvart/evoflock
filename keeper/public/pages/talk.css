@@ -19,7 +19,7 @@
 .tkn { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; padding: var(--sp-7) 0 var(--sp-5) }
 .tk8 .tl { padding: 0 var(--sp-2) 0 var(--sp-3) } .tk8 .tno { padding: var(--sp-6) var(--sp-5) 0 }
 .fr8 { min-height: var(--ctl); color: var(--t1); text-align: left; cursor: pointer } .frh { display: block; min-height: 24px; max-width: 100%; padding: 0; border: 0; background: none; font: var(--fw-1) var(--fs-1)/1.4 var(--f-text); text-align: left; cursor: pointer } .m .frh { min-height: var(--ctl) }
-.fc8:focus { outline: none } .tkp { display: inline-grid; margin-left: var(--sp-1); vertical-align: -3px; color: var(--warn) }
+.fc8:focus { outline: none } .tkept { display: inline-grid; margin-left: var(--sp-1); vertical-align: -3px; color: var(--warn) }
 .tbg { margin-top: 2px; font-size: var(--fs-2); line-height: 1.5; overflow-wrap: anywhere } .tbg i { font-style: normal; color: var(--t2-hi) }
 .tdy { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t2-hi) } .tdy::before, .tdy::after { content: ""; flex: 1; height: 1px; background: var(--edge) }
 .tev { padding: var(--sp-2) 0; font-size: var(--fs-1); color: var(--t2-hi) } .tno { display: grid; gap: var(--sp-3); padding-top: var(--sp-6) } .tno .btn { justify-self: start }

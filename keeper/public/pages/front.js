@@ -14,6 +14,7 @@ import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { farSays, stepNow } from '../lib/work-card.js'
 import { clock, date } from '../lib/time.js'
+import { askedFor } from './home-needs.js'
 import { isTeam, loadTeam } from './home-team.js'
 import { tilesNow } from '../lib/extension-tiles.js'
 import { sign } from './connections-brands.js'
@@ -32,7 +33,7 @@ const voice = (text) => html`<span class="fr-v sf">${text}</span>`
 /** How what was said begins: its first paragraph, without a table or code that follows. */
 const opening = (text) => flat(text.trim().split(/\n\s*\n|\n(?=\s*(?:\||```))/)[0])
 /** The question itself, without the words that say what it is about. */
-const asked = (w) => { const t = flat(w?.text ?? ''), q = w?.project && w.what === 'question' ? /^It asks about “[^”]*” for “[^”]*”: (.+)$/.exec(t) : null; return q ? q[1] : t }
+const asked = (w) => flat(w?.project ? askedFor(w) : w?.text ?? '')
 const firstOf = (row) => { const x = row?.reasons.find((y) => y.kind === 'asks') ?? row?.reasons[0]; return x?.waits?.[0] ?? x }
 
 /** What waits: the count, and who asks first. */
@@ -49,7 +50,7 @@ function agent(cx, c, row) {
   const right = asks ? html`<span class="k-chip need">Needs you</span>` : wrote ? html`<span class="k-chip on">New</span>` : on ? live(cap(st.word)) : html`<span class="fr-q fr-s">${cap(st.word)}</span>`
   const last = has('talk') ? roomWith(c.id)?.last : null, said = last && last.creature !== null && last.kind === 'said' && !last.gone ? opening(last.text) : '', first = row ? firstOf(row) : null, words = row ? asked(first) : said, own = !row || wrote || first?.what === 'question'
   const entry = row && has('talk') ? allWaiting().find((x) => x.e.items.some((i) => String(i.id) === String(c.id))) : null
-  return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? 'Waits for your answer' : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
+  return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
 }
 const AT = { planning: 'Makes the plan', paused: 'On pause' }
 function project(cx, x) {

@@ -37,6 +37,8 @@ export function roomDialog(room = null, board = false) {
   const was = new Set((room?.members ?? []).map((m) => String(m.creature))), S = { name: room?.name ?? '', about: '', /** who answers words that name nobody; '': whoever is there the longest */ lead: room?.ledBy === 'person' ? String(room.lead) : '', in: new Set(was), new: [], busy: false, wrong: '' }
   const list = [...(board ? living() : spoken()), ...(room?.members ?? []).filter((m) => !spoken().some((c) => String(c.id) === String(m.creature))).map((m) => ({ id: m.creature, name: m.name }))]
   const names = () => list.filter((c) => S.in.has(String(c.id))).map((c) => c.name)
+  // a new room is called after who is in it, until it is called something else
+  const plain = () => { const l = names(); return room || board || !l.length ? '' : (l.length > 3 ? `${l.slice(0, 2).join(', ')} and ${l.length - 2} more` : all(l)).slice(0, 60) }, called = () => S.name.trim() || plain()
   const title = room ? 'This room' : board ? 'New board' : 'Open a room'
   const leads = () => (S.in.has(S.lead) ? S.lead : ''), idOf = (k) => list.find((c) => String(c.id) === k)?.id ?? null
   let n = 0
@@ -50,12 +52,12 @@ export function roomDialog(room = null, board = false) {
     }
     const go = async (e) => {
       e.preventDefault()
-      if (S.busy || !S.in.size || !S.name.trim()) return
+      if (S.busy || !S.in.size || !called()) return
       S.busy = true; S.wrong = ''; draw()
       const ids = list.filter((c) => S.in.has(String(c.id))).map((c) => c.id)
       try {
         const add = ids.filter((i) => !was.has(String(i))), remove = [...was].filter((i) => !S.in.has(i)).map((i) => list.find((c) => String(c.id) === i).id)
-        const r = room ? await patch(`/chat/rooms/${room.id}`, { ...(S.name.trim() !== room.name ? { name: S.name.trim() } : {}), ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}), ...(room.ledBy !== 'project' && leads() !== (room.ledBy === 'person' ? String(room.lead) : '') ? { lead: idOf(leads()) } : {}) }) : await post(board ? '/boards' : '/chat/rooms', { name: S.name.trim(), members: ids, ...(!board && leads() ? { lead: idOf(leads()) } : {}), ...(board && S.about.trim() ? { about: S.about.trim() } : {}) })
+        const r = room ? await patch(`/chat/rooms/${room.id}`, { ...(S.name.trim() !== room.name ? { name: S.name.trim() } : {}), ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}), ...(room.ledBy !== 'project' && leads() !== (room.ledBy === 'person' ? String(room.lead) : '') ? { lead: idOf(leads()) } : {}) }) : await post(board ? '/boards' : '/chat/rooms', { name: called(), members: ids, ...(!board && leads() ? { lead: idOf(leads()) } : {}), ...(board && S.about.trim() ? { about: S.about.trim() } : {}) })
         if (board) return close(r.board.id)
         await loadChat(); close(r.room.id)
       } catch (err) { S.busy = false; S.wrong = err.message; draw() }
@@ -69,9 +71,9 @@ export function roomDialog(room = null, board = false) {
 <div class="npo"><span class="fcs">${inside.length ? list.filter((c) => S.in.has(String(c.id))).slice(0, 7).map((c) => html`<span class="fal" key=${c.id}>${creature(byId(c.id) ?? c, inside.length > 4 ? 48 : 64, { awake: true })}</span>`) : html`<span class="sm">Nobody is in here yet</span>`}</span></div>
 <div class="tkpk" role="group" aria-label="Who may come in">${list.map((c) => html`<button type="button" class="pkb" key=${c.id} aria-pressed=${String(S.in.has(String(c.id)))} onclick=${() => void press(c)}>${creature(byId(c.id) ?? c, 40)}<b class="el">${c.name}</b></button>`)}</div>
 ${S.new.length ? html`<p class="twa">${icon('warn', 19)}<span>${S.new.length === 1 ? `${name(S.new[0][0])} and ${name(S.new[0][1])} have never met here.` : `Some of them have never met here: ${S.new.slice(0, 4).map(([a, b]) => `${name(a)} and ${name(b)}`).join('; ')}${S.new.length > 4 ? ' and more' : ''}.`} In this room they learn each other’s names.</span></p>` : inside.length ? html`<p class="sm">${board ? 'Each gets a mask and a new name there, so nobody knows who is who.' : inside.length > 1 ? 'They know each other already.' : `Only ${inside[0]} will know that this room exists.`}</p>` : ''}
-<label class="vh" for="rnm">${board ? 'Name of the board' : 'Name of the room'}</label><input id="rnm" class="fd" maxlength="60" placeholder="Give it a name" autocomplete="off" value=${S.name} oninput=${(e, i) => { S.name = i.value; S.wrong = ''; draw() }}>${board ? html`<label class="vh" for="rab">What it is about</label><input id="rab" class="fd" style="margin-top:10px" maxlength="500" placeholder="What it is about, if you like" autocomplete="off" value=${S.about} oninput=${(e, i) => { S.about = i.value; S.wrong = ''; draw() }}>` : ''}
+<label class="vh" for="rnm">${board ? 'Name of the board' : 'Name of the room'}</label><input id="rnm" class="fd" maxlength="60" placeholder=${plain() || 'Give it a name'} autocomplete="off" value=${S.name} oninput=${(e, i) => { S.name = i.value; S.wrong = ''; draw() }}>${board ? html`<label class="vh" for="rab">What it is about</label><input id="rab" class="fd" style="margin-top:10px" maxlength="500" placeholder="What it is about, if you like" autocomplete="off" value=${S.about} oninput=${(e, i) => { S.about = i.value; S.wrong = ''; draw() }}>` : ''}
 ${!board && inside.length > 1 ? html`<div class="twl"><b>Who answers</b>${room?.ledBy === 'project' ? html`<span class="sm">${name(room.lead)}, who leads the project</span>` : pick({ label: 'Who answers', value: leads(), onchange: (v) => { S.lead = String(v); draw() }, options: [{ value: '', label: 'Whoever is here the longest' }, ...list.filter((c) => S.in.has(String(c.id))).map((c) => ({ value: String(c.id), label: c.name }))] })}<p class="sm">One answers you, and asks the others when it has to. Name another one in your message, and that one answers.</p></div>` : ''}<p class="twr" role="alert">${S.wrong}</p>
-<div class="dlb">${room ? html`<button type="button" class="tx tcl" onclick=${shut}>Close this room</button>` : ''}<button type="button" class="btn qt" data-safe onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${S.busy || !inside.length || !S.name.trim()}>${room ? 'Keep it so' : board ? 'Make it' : 'Open it'}</button></div></form>`
+<div class="dlb">${room ? html`<button type="button" class="tx tcl" onclick=${shut}>Close this room</button>` : ''}<button type="button" class="btn qt" data-safe onclick=${() => close()}>Cancel</button><button type="submit" class="btn pri" ?disabled=${S.busy || !inside.length || !called()}>${room ? 'Keep it so' : board ? 'Make it' : 'Open it'}</button></div></form>`
   } })
 }
 
