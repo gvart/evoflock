@@ -143,6 +143,7 @@ const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
 const whoWaits = waitsForYou(async () => (await helper({ do: 'ask-list' })).ask, systemNow)
 async function callForTasks(): Promise<void> {
+  jobs.beat()
   const all = ticks++ % 20 === 0
   if (ticks % 5 === 1) lookAtConnections().catch((err) => console.error('connections:', (err as Error).message))
   await Promise.all(people.ids().map(async (id) => {

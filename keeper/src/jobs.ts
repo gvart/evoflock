@@ -60,6 +60,8 @@ const MAX_WANTED = 10
 /** Of the jobs that one start began, so many are kept. */
 const KEEP_STARTED = 100
 /** Of tasks that agents called others for: kept in all, shown to the caller, open at once and begun in a day by each. */
+/** So long without a word of it, the home was off; so often is kept that it runs. */
+const OFF_MS = 2 * 60_000, KEEP_MS = 30_000
 const KEEP_CALLED = 100, MAX_CALLED_SHOWN = 10, MAX_CALLS_OPEN = 3, MAX_CALLS_DAY = 20
 const DAY = 86_400_000
 
@@ -78,6 +80,8 @@ CREATE TABLE IF NOT EXISTS works (id INTEGER PRIMARY KEY, run INTEGER NOT NULL R
 CREATE INDEX IF NOT EXISTS works_run ON works(run);
 /* what is still to be told to somebody, kept with the change it is about */
 CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, data TEXT NOT NULL);
+/* when the home was last seen to run, in one row */
+CREATE TABLE IF NOT EXISTS beats (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL);
 `
 type Row = Record<string, unknown>
 type Job = { id: number; text: string; files: string; who: number; life: number; name: string | null; fit: string | null; repeat: string | null; series: 'on' | 'paused' | 'stopped'; next_at: number | null; at: number | null; created_at: number; left_out: number; came: string | null; /** the agent that asked for it; null: the owner, or a start */ by_who: number | null; by_life: number | null; by_name: string | null }
@@ -600,6 +604,20 @@ export class Jobs {
       this.run('UPDATE runs SET since = ? WHERE id = ?', this.now(), run)
     })
   }
+  /** The home runs: said every few seconds. The hours in which it was off, or its computer slept, are nobody's time at a job. */
+  beat(): void {
+    const now = this.now(), was = this.beats ?? this.one<{ at: number }>('SELECT at FROM beats')?.at ?? now, off = now - was > OFF_MS
+    this.beats = now
+    if (!off && now >= this.kept && now - this.kept < KEEP_MS) return
+    this.tx(() => {
+      if (off) {
+        this.run('UPDATE works SET held = held + ?1 - max(from_at, ?2) WHERE to_at IS NULL AND held_at IS NULL', now, was)
+        this.run("UPDATE runs SET since = since + ?1 - max(since, ?2) WHERE state IN ('given', 'working')", now, was)
+      }
+      this.run('INSERT INTO beats (id, at) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET at = ?1', now)
+    })
+    this.kept = now
+  }
   /** What its work here says of one that is here only for some work: see temporary.ts. */
   seenOf(me: Life): Omit<Seen, 'said'> {
     const over = "('good', 'back', 'gone')"
@@ -824,6 +842,8 @@ export class Jobs {
     this.flush()
   }
   private looked: number | null = null
+  private beats: number | null = null
+  private kept = -Infinity
   /** A clock that was ahead for a moment, as on a small computer without one of its own, has put the next times as far ahead, and
    *  nothing would come until then. So after a start, and when the clock went back, they are worked out anew. */
   private clockBack(): void {

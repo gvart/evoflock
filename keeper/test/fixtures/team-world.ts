@@ -35,7 +35,7 @@ import { hashPassword, startWeb } from '../../src/web.ts'
 import type { world } from './tools-world.ts'
 
 export const MINUTE = 60_000, DAY = 24 * 60 * MINUTE
-type X = Pick<Awaited<ReturnType<typeof world>>, 'w'>
+type X = Pick<Awaited<ReturnType<typeof world>>, 'w' | 'again'>
 
 /** A home with its own people in it: each has a name and a number from 2, and comes only for a task when it is named in `onTask`. `home`: who looks after it. */
 export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t: number }, names: Record<N, number>, o: { onTask?: number[]; home?: number; outside?: NonNullable<Parameters<typeof startWeb>[0]>['outside']; /** what a home does besides in each minute */ also?(h: { projects: Projects }): Promise<void> } = {}) {
@@ -53,20 +53,26 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
     mkdirSync(join(p.data, 'control', 'inbox'), { recursive: true })
   }
   for (const id of tasks) keepOnTask(pathsOf(roots, id).keeper, { lifeId: 1, at: now.t, minutes: 15, was: null, ready: true, gone: true, agents: true })
-  const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock, ...(o.outside ? { outside: o.outside } : {}),
-    ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots, send: (c, creature) => m.s.handle(creature === undefined ? c : { ...c, creature }) }) })
   const people = peopleHere(roots, e.dataDir, true, e.clock), dir = join(keeperData, 'board')
-  const board = new Board(join(dir, 'board.db'), e.clock), chat = new Chat(join(dir, 'chat.db'), e.clock, people)
-  const projects = new Projects(join(dir, 'projects.db'), e.clock, people, () => chat), jobs = new Jobs(join(dir, 'jobs.db'), e.clock, people, () => chat)
   const ask = (c: any, creature?: number) => m.s.handle(creature === undefined ? c : { ...c, creature })
-  // what may be merged, and by whom, is known to the relay before whoever does it hears that it is their turn
-  const changed = tellDelivery(projects, (c) => m.s.handle(c as never))
   const how = (id: number) => howIs(join(dataOf(id), 'brain.db'), false, now.t)
-  const routes = [(id: number, a: any, b: any) => chatForCreature(chat, id, a, b), rightsForCreature({ people, chat, projects, ask, home }), projectForCreature({ projects, chat, ask, how, home, changed }), jobForCreature({ jobs, chat, how, called: (by, who, n) => projects.calledAgain(by, who, n) })]
-  const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, a, b) => { for (const r of routes) if (await r(id, a, b)) return true; return false } })
-  t.after(async () => { await web.close(); await s.close(); jobs.close(); projects.close(); chat.close(); board.close() })
-  const base = `http://127.0.0.1:${web.port}`, url = `http://127.0.0.1:${s.port}`
-  const cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]!
+  /** The programs of the home, started on what is kept in its folder. */
+  const begin = async () => {
+    const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: hashPassword('pw'), clock: e.clock, ...(o.outside ? { outside: o.outside } : {}),
+      ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots, send: (c, creature) => m.s.handle(creature === undefined ? c : { ...c, creature }) }) })
+    const board = new Board(join(dir, 'board.db'), e.clock), chat = new Chat(join(dir, 'chat.db'), e.clock, people)
+    const projects = new Projects(join(dir, 'projects.db'), e.clock, people, () => chat), jobs = new Jobs(join(dir, 'jobs.db'), e.clock, people, () => chat)
+    // what may be merged, and by whom, is known to the relay before whoever does it hears that it is their turn
+    const changed = tellDelivery(projects, (c) => m.s.handle(c as never))
+    const routes = [(id: number, a: any, b: any) => chatForCreature(chat, id, a, b), rightsForCreature({ people, chat, projects, ask, home }), projectForCreature({ projects, chat, ask, how, home, changed }), jobForCreature({ jobs, chat, how, called: (by, who, n) => projects.calledAgain(by, who, n) })]
+    const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(keeperData), nameOf: people.name, also: async (id, a, b) => { for (const r of routes) if (await r(id, a, b)) return true; return false } })
+    return { base: `http://127.0.0.1:${web.port}`, url: `http://127.0.0.1:${s.port}`, projects, jobs, chat, changed, close: async () => { await web.close(); await s.close(); jobs.close(); projects.close(); chat.close(); board.close() } }
+  }
+  let up = await begin(), { base, url, projects, jobs, chat } = up
+  t.after(() => up.close())
+  let cookie = '', times = 0, off: () => void = () => {}, over = new Promise<void>((done) => { off = done })
+  const signIn = async () => { cookie = (await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"pw"}' })).headers.get('set-cookie')!.split(';')[0]! }
+  await signIn()
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(`${base}/api${path}`, { method, headers: { cookie, origin: base, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
     const v = { status: r.status, ...(await r.json() as any) }
@@ -78,7 +84,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
   function creature(id: number, name: string) {
     const dataDir = dataOf(id), home = join(pathsOf(roots, id).home, 'home'), inbox = join(dataDir, 'control', 'inbox')
     for (const d of [home, inbox]) mkdirSync(d, { recursive: true })
-    const clock = fakeClock(now.t), journal = openJournal(dataDir, clock), brain = new Brain(openBrainDb(dataDir, clock), clock, journal)
+    const born = times, clock = fakeClock(now.t), journal = openJournal(dataDir, clock), brain = new Brain(openBrainDb(dataDir, clock), clock, journal)
     brain.setState('name', name)
     const token = ensureToken(keeperData, id), client = chatFrom(url, token)!, rooms = new Rooms(brain, client, clock, journal)
     const config = () => ({ ...loadConfig(dataDir, {}), homeDir: home, timeZone: 'UTC' })
@@ -92,6 +98,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
       return [{ type: 'text' as const, text: 'ok' }]
     }
     const life = new Life({ brain, chat: client, projects: projectsFrom(url, token), jobs: jobsFrom(url, token), calls: callsFrom(url, token), adapter: fakeAdapter(Array(60).fill(step)), config, clock, journal, body: { memoryMb: 4096, diskFreeMb: 20_000, cpus: 4, screens: [], touch: false, audioOut: false, microphone: false, camera: false, desktop: null }, onState: () => {} })
+    if (times) life.recover()
     const door = join(dataDir, 'control', 'connect.json')
     const use = async (tool: string, args: Record<string, unknown>) => {
       Object.assign(process.env, { RIGHTS_URL: url, RIGHTS_TOKEN: token, PROJECT_URL: url, PROJECT_TOKEN: token, JOB_URL: url, JOB_TOKEN: token })
@@ -116,7 +123,8 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
         const n = prompts.length
         if (brain.state('chat') === '1') await rooms.ask(inbox)
         act = during ?? null
-        await life.tick(); await life.settled()
+        await Promise.race([life.tick().then(() => life.settled()), over])
+        if (times !== born) return ''
         await rooms.ask(inbox)
         if (broke) throw broke
         const said = prompts.slice(n).join('\n')
@@ -134,16 +142,28 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
   async function minute(does: Partial<Record<string, () => Promise<void>>> = {}, ms = MINUTE): Promise<Record<string, string>> {
     tick(ms)
     callForSteps(projects, jobs)
+    jobs.beat()
+    for (const id of tasks) { const c = jobs.calls({ creature: id, life: 1 }); if (c.run !== null && c.ms > 17 * MINUTE) jobs.cut(c.run, 15) }
     const woke: Record<string, string> = {}
-    for (const c of all) if (here(c)) { const said = await c.minute(does[c.name]); if (said) woke[c.name] = said }
+    for (const c of all) if (here(c)) { const was = times, said = await c.minute(does[c.name]); if (times !== was) return woke; if (said) woke[c.name] = said }
     jobs.settle()
     await o.also?.({ projects })
     await lookAfter(projects, async (c, creature) => c.do === 'project-spent' ? { ok: true, workCosts: c.of.map((w) => ({ id: w.id, usd: 0.1, counted: true })) } : ask(c, creature), undefined, whoWaits)
     return woke
   }
+  /** The power goes, also in the middle of what an agent does: that is never finished. Some time later all begins again from what is kept. */
+  async function restart(ms: number): Promise<void> {
+    times++
+    await up.close(); await x.again()
+    tick(ms)
+    up = await begin(); ({ base, url, projects, jobs, chat } = up)
+    await signIn()
+    for (const c of all) Object.assign(c, creature(c.id, c.name))
+    off(); over = new Promise((done) => { off = done })
+  }
   /** What waits for the person, in one list. */
   const needs = async () => { const n = await call('GET', '/needs'), l = [...n.others, ...n.creatures.flatMap((c: any) => c.reasons.flatMap((r: any) => r.waits ?? []))] as any[]; if (process.env.PLAY) console.info('   WAITS', JSON.stringify(l.map((w) => [w.id, w.from, w.what, w.creature, w.text, w.project?.step])).slice(0, 2000)); return l }
   /** Presses on the only card there. */
   const press = async (what: string, b: object) => { const l = await needs(); assert.deepEqual(l.map((w) => w.what), [what]); await call('POST', `/needs/${l[0].id}`, b); return l[0] }
-  return { x, now, base, cookie, call, upload, who, minute, needs, press, projects, jobs, chat, ask, dataOf }
+  return { x, now, get base() { return base }, get cookie() { return cookie }, call, upload, who, minute, needs, press, restart, get projects() { return projects }, get jobs() { return jobs }, get chat() { return chat }, ask, dataOf }
 }
