@@ -1,7 +1,7 @@
 // The board of a project, #/projects/3/board: every ticket in the column of what it is now, moved by dragging or from a list;
 // #/projects/3/board/<id of a step>: one ticket with what it is about, what is there of it and what was written on it;
 // #/projects/3/board/new: a new one. A ticket is a step of the project, so what the team does moves it too.
-import { patch, post } from '../lib/api.js'
+import { get, patch, post } from '../lib/api.js'
 import { fileUrl, roomOf, typed } from '../lib/chat.js'
 import { byId } from '../lib/house.js'
 import { has } from '../lib/features.js'
@@ -85,7 +85,8 @@ export function ticketCard(cx, p, s, { drag = null } = {}) {
 // ---- moving
 const putStep = (cx, p, s, body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
 // one that waited for others and is dragged into work begins without them: that is said, as it is the person's choice
-const move = (cx, p, s, column) => (column === s.column ? null : putStep(cx, p, s, { column }, (v) => saysMoved(v.project, s.id, s.state === 'waits' && s.after.length > 0)))
+// what was moved last stays in sight in its new column, also where that column shows only its first ones
+const move = (cx, p, s, column) => (column === s.column ? null : (cx.state.moved = s.id, putStep)(cx, p, s, { column }, (v) => saysMoved(v.project, s.id, s.state === 'waits' && s.after.length > 0)))
 function saysMoved(p, id, waited = false) {
   const s = p.steps.find((x) => x.id === id), c = p.columns.find((x) => x.id === s?.column)
   return s && c ? (c.kind === 'doing' && s.who && ['ready', 'working'].includes(s.state) ? `${nameIn(s.who)} begins with “${short(s.title, 40)}” now${waited ? ', without waiting for what it rested on' : ''}.` : `“${short(s.title, 40)}” is in ${c.name}.`) : ''
@@ -164,13 +165,13 @@ function boardView(cx, p) {
   const open = !OVER.includes(p.state), d = open && !isPhone() ? dragging(cx, p) : null, phone = isPhone(), all = here(p)
   const ext = open ? elsewhere(cx, p) : { by: {}, needs: [] }, others = (c) => ((cx.state.of ?? 'all') === 'all' ? ext.by[c.id] ?? [] : [])
   const shown = phone ? p.columns.filter((c) => c.id === (cx.state.col ?? firstFull(p))) : p.columns, whoOf = [{ value: 'all', label: 'Everybody' }, ...p.team.map((x) => ({ value: x.id, label: nameIn(x) })), { value: YOU, label: 'You' }]
-  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length} of ${all.length} done${!open ? ', the project is over' : p.state === 'paused' ? (p.why === 'money' ? ', on pause: what it may use is used up' : ', on pause: nothing begins until it goes on') : BEFORE.includes(p.state) ? ', not begun yet' : ''}` : 'No tickets yet'}</p><span class="gap"></span>${all.length > FIND_FROM || cx.state.q ? html`<label class="pbq"><span class="vh">Find a ticket on the board</span><input class="fd" type="search" placeholder="Find a ticket" value=${cx.state.q ?? ''} oninput=${(_e, i) => { cx.state.q = i.value; cx.draw() }}></label>` : ''}${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn end" href=${boardTo(cx, p, 'columns')}>Columns</a><a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
+  const head = html`<div class="pbh"><h1 class="vh">Board of ${p.name}</h1><p class="sm">${all.length ? `${all.filter((s) => s.state === 'done').length + (p.away ?? 0)} of ${all.length + (p.away ?? 0)} done${!open ? ', the project is over' : p.state === 'paused' ? (p.why === 'money' ? ', on pause: what it may use is used up' : ', on pause: nothing begins until it goes on') : BEFORE.includes(p.state) ? ', not begun yet' : ''}` : 'No tickets yet'}</p><span class="gap"></span>${all.length > FIND_FROM || cx.state.q ? html`<label class="pbq"><span class="vh">Find a ticket on the board</span><input class="fd" type="search" placeholder="Find a ticket" value=${cx.state.q ?? ''} oninput=${(_e, i) => { cx.state.q = i.value; cx.draw() }}></label>` : ''}${all.length ? html`<label>Of ${pick({ value: cx.state.of ?? 'all', label: 'Whose tickets', options: whoOf, onchange: (v) => cx.set({ of: v }) })}</label>` : ''}${open ? html`<a class="btn end" href=${boardTo(cx, p, 'columns')}>Columns</a><a class="btn pri end" href=${boardTo(cx, p, 'new')}>${icon('plus', 16)}New ticket</a>` : ''}</div>`
   const choose = ext.needs.length ? html`<p class="pbw_ sm">${ext.needs.map((s) => s.name).join(' and ')} can show ${ext.needs.length === 1 ? 'its' : 'their'} tickets on this board. <a href=${cx.href('projects', { sub: p.id })}>Choose on the Overview which of ${ext.needs.length === 1 ? 'its' : 'their'} projects belongs here</a>.</p>` : ''
   if (!all.length && !Object.keys(ext.by).length) return html`${head}${choose}<div class="none"><h2>Every piece of work stands here as a ticket</h2><p>Write the first one, give it to one of the team or to yourself, and move it as it goes on.</p>${open ? html`<a class="btn pri" href=${boardTo(cx, p, 'new')}>Write the first ticket</a>` : ''}</div>`
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
-<div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? l.slice(0, cap) : l
+<div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? [...l.slice(0, cap), ...l.slice(cap).filter((s) => s.id === cx.state.moved)] : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - list.length} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}${c.kind === 'done' && p.away && c.id === p.columns.findLast((x) => x.kind === 'done').id ? html`<a class="pbol" href=${boardTo(cx, p, 'older')}>${p.away} older ${p.away === 1 ? 'one is' : 'ones are'} put away</a>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 
@@ -230,7 +231,8 @@ function ticketView(cx, p, s, w) {
   const rounds = a?.past.length ? html`<section class="pbr"><h2>Rounds before this one</h2><ol class="pbro">${a.past.map((r) => html`<li><b>Round ${r.round}</b><span class="sm">${when(r.at)}${r.by ? `, ${r.by}` : ''}</span>${r.result ? html`<div class="pbd">${rich(r.result)}</div>` : ''}</li>`)}</ol></section>` : ''
   const there = something(s) ? html`<section class="pbr"><h2>${s.state === 'done' ? 'What came of it' : 'What is there so far'}</h2>${s.result ? html`<div class="pbd">${rich(s.result)}</div>` : g?.text ? html`<div class="pbd">${rich(g.text)}</div>` : ''}${files(s.files.length ? s.files : g?.files ?? [])}</section>` : ''
   const fact = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`
-  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a>${mine.map((x) => wants(cx, p, x))}
+  const back = async () => { if (await put({ away: false }, `${s.key} is on the board again.`)) { cx.state.one = null; cx.state.older = null } }
+  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p, ...(s.away ? ['older'] : []))}>${s.away ? 'Put away' : 'Board'}</a>${s.away ? html`<div class="pbaw" role="note"><p><b>Put away ${when(s.away)}.</b> It is kept as it was and is no longer on the board.</p>${OVER.includes(p.state) ? '' : html`<button type="button" class="btn xs" onclick=${back}>Bring it back</button>`}</div>` : ''}${mine.map((x) => wants(cx, p, x))}
 <div class="pbz"><article class="k-up"><div class="k-in">${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', from: `${s.key}, ${p.name}`, right: nowOf(p, s) || (restsAs(p, s) ? chip(restsAs(p, s)) : '') })}${what}${g?.of > 1 && s.state === 'working' ? html`<div class="pbg">${segs(Array.from({ length: Math.min(g.of, 40) }, (_, i) => (i < g.done ? 'ok' : i === g.done ? 'go' : '')), `${g.done} of ${g.of} done`)}<span class="sm" aria-hidden="true">${g.done} of ${g.of} done, ${when(g.at)}</span></div>` : ''}${why(cx, p, s, put)}${there}${rounds}${comments(cx, p, s)}</div></article>
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
@@ -284,8 +286,26 @@ ${l.length < MAX_COLUMNS ? html`<div><button type="button" class="tx" onclick=${
 }
 
 /** What is open of the board, by the address. */
+/** The tickets that were put away from the board: single lines, the newest first, with a search. Each opens as before. */
+function olderView(cx, p) {
+  const o = (cx.state.older ??= { q: '', for: null, list: null, total: 0 })
+  const ask = async () => { const q = o.q.trim(); o.for = q; try { const r = await get(`${at(p, '/away')}${q ? `?q=${encodeURIComponent(q)}` : ''}`); if (o.for === q) { o.list = r.steps; o.total = r.total } } catch { if (o.for === q) { o.list = []; o.total = 0 } } cx.draw() }
+  if (o.for !== o.q.trim()) void ask()
+  return html`<div class="pbo"><a class="btn bk qt" href=${boardTo(cx, p)}>Board</a><section class="k-card pbov"><h1>Put away</h1><p class="sm">Done for more than 45 days. They keep their numbers, are found and counted as before, and open from here. On a ticket, “Bring it back” puts it on the board again.</p>
+<label class="pbq"><span class="vh">Find among them</span><input class="fd" type="search" placeholder="Find among them" value=${o.q} oninput=${(_e, i) => { o.q = i.value; cx.draw() }}></label>
+${o.list === null ? html`<p class="sm" role="status">Fetching them.</p>` : o.list.length ? html`<ol class="pbov_">${o.list.map((s) => html`<li><a href=${boardTo(cx, p, s.id)}><span class="k-mono">${s.key}</span><span class="t">${s.title}</span><span class="d">${s.who ? nameIn(s.who) : 'You'}, ${s.state === 'dropped' ? 'left out' : 'done'} ${when(s.since)}</span></a></li>`)}</ol>${o.total > o.list.length ? html`<p class="sm">The newest ${o.list.length} of ${o.total}. Find the others by a word or their number.</p>` : ''}` : html`<p class="sm">${o.q.trim() ? 'None of them has these words.' : 'Nothing is put away.'}</p>`}</section></div>`
+}
 export function board(cx, p, w) {
-  const x = cx.sub[2], s = /^\d+$/.test(x ?? '') ? here(p).find((t) => t.id === Number(x)) : null
+  const x = cx.sub[2]
+  if (x === 'older') return olderView(cx, p)
+  let s = /^\d+$/.test(x ?? '') ? here(p).find((t) => t.id === Number(x)) : null
+  // one that was put away is not among what the page was sent: it is fetched when it is opened
+  if (!s && /^\d+$/.test(x ?? '') && p.away) {
+    const one = (cx.state.one ??= {})
+    if (one.id !== Number(x)) { one.id = Number(x); one.step = undefined; void get(at(p, `/steps/${x}`)).then((r) => { if (one.id === Number(x)) one.step = r.step }, () => { if (one.id === Number(x)) one.step = null }).then(() => cx.draw()) }
+    if (one.step === undefined) return html`<div class="pbo"><p class="sm" role="status">Fetching it.</p></div>`
+    s = one.step
+  }
   if (x === 'new' && !OVER.includes(p.state)) return newView(cx, p)
   if (x === 'columns' && !OVER.includes(p.state)) return columnsView(cx, p)
   if (x && !['new', 'columns'].includes(x) && !s) return html`<div class="none"><h1>There is no such ticket</h1><p>It may have been left out of the project.</p><a class="btn pri" href=${boardTo(cx, p)}>See the board</a></div>`

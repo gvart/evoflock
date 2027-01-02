@@ -40,11 +40,13 @@ export function projectRoutes(c: ProjectContext) {
 
   type Whole = ProjectView & { /** null when it is over, or there is no plan yet */ time: Time | null }
   /** With how long it will take. Hours and earlier work are read once for one answer. */
+  /** What a page is sent of a project: without the tickets that were put away, and how many those are. They are kept, and the home counts and finds them as before. */
+  function lean<V>(v: V): V { const x = v as unknown as ProjectView; return x !== null && typeof x === 'object' && Array.isArray(x.steps) && x.steps.some((s) => s.away !== null) ? ({ ...x, steps: x.steps.filter((s) => s.away === null), away: x.steps.filter((s) => s.away !== null).length } as unknown as V) : v }
   function timed(views: ProjectView[]): Whole[] {
     const days = new Map<number, Day | null>()
     const day = (id: number) => { if (!days.has(id)) days.set(id, c.day(id)); return days.get(id)! }
     let paces: Pace[] | undefined
-    return views.map((v) => ({ ...v, time: !v.endless && ['planned', 'running', 'paused'].includes(v.state) && v.of > v.done ? timeOf(projects().tasks(v.id), paces ??= [...projects().paces(), ...c.paces()], day, c.now()) : null }))
+    return views.map(lean).map((v) => ({ ...v, time: !v.endless && ['planned', 'running', 'paused'].includes(v.state) && v.of > v.done ? timeOf(projects().tasks(v.id), paces ??= [...projects().paces(), ...c.paces()], day, c.now()) : null }))
   }
   const whole = (v: ProjectView): Whole => timed([v])[0]!
   async function fit(text: unknown): Promise<{ team: Fit[]; lead: number }> {
@@ -81,6 +83,9 @@ export function projectRoutes(c: ProjectContext) {
       if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { projects: all.costsSince(Number(from)) } }
       if (at === '') return { projects: timed(all.list()), waiting: all.waiting() }
       if (pid && rest === '' && c.kinds && c.people.ids().some((i) => c.people.wants?.(i))) { const k = await c.kinds().catch(() => null); all.has = (i) => (k ? k.get(i) ?? new Set() : null) }
+      // the tickets that were put away: the newest first, those with the words, and one of them in full
+      if (pid && rest === '/away') { const words = (q.get('q') ?? '').trim().toLowerCase(), l = all.get(id).steps.filter((s) => s.away !== null).filter((s) => !words || `${s.key} ${s.title} ${s.about} ${s.result ?? ''} ${s.who?.name ?? 'you'}`.toLowerCase().includes(words)).sort((a, b) => b.since - a.since); return { total: l.length, steps: l.slice(0, 200).map((s) => ({ id: s.id, key: s.key, title: s.title, who: s.who, state: s.state, since: s.since })) } }
+      if (pid && step && !step[2]) { const s = all.get(id).steps.find((x) => x.id === Number(step[1])); if (!s) throw new No('no such step', 404); return { step: s } }
       if (pid && rest === '') return { project: whole(all.get(id)), waiting: all.waiting().filter((w) => w.project === id) }
       if (pid && rest === '/log') return { log: all.log(id) }
       throw new No('not found', 404)
@@ -106,7 +111,7 @@ export function projectRoutes(c: ProjectContext) {
     if (method !== 'DELETE') body = await read()
     // a choice that can't be made is a refusal like the others, and kept in the log
     const given = at === '' ? await chosen(body).then((b) => () => b, (err) => () => { throw err }) : () => body
-    return { ok: true, project: logged(d[0], pid ? id : null, () => d[1](given())) }
+    return { ok: true, project: lean(logged(d[0], pid ? id : null, () => d[1](given()))) }
   }
 
   return {

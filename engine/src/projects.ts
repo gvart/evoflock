@@ -352,7 +352,7 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     learned: z.string().max(1000).optional().describe("only in a project without an end: how you know, and what to keep in mind the next time"),
     look_in: z.number().int().min(1).max(90).optional().describe("for hand_in, when only later can be seen how it did, such as a video or a post: in how many days you are woken to look and to tell your person. Count from now; numbers of a channel often come two or three days after people can see it. For leave, with the reason in text: in how many days you go on with it. In a project without an end it stands in place of helped"),
   };
-  reg("project_look", "See a project you work on, or one that you handed over to a team: its steps, who does each, how far they are and what came of those that are done. Of a long project it shows every step that is not done, the latest done ones and those that open steps rest on; give step to see any other one in full.", { project, step: z.number().int().optional().describe("the number of one step, to see it in full: for a done one that the list leaves out") }, async (a) => {
+  reg("project_look", "See a project you work on, or one that you handed over to a team: its steps, who does each, how far they are and what came of those that are done. Of a long project it shows every step that is not done, the latest done ones and those that open steps rest on; give step to see any other one in full, or find to see those that have some words, also ones done long ago that left your person's board.", { project, step: z.number().int().optional().describe("the number of one step, to see it in full: for a done one that the list leaves out"), find: z.string().min(2).max(80).optional().describe("words: the steps that have them in their title, in what they are about or in what came of them, up to 20") }, async (a) => {
     let none: unknown;
     const own = (await projects.read().catch((e) => { if (e?.status !== 404) throw e; none = e; return { projects: [] as TeamProject[] }; })).projects, over = await projects.handed(), all = [...own, ...over];
     if (!all.length && none) throw none;
@@ -361,7 +361,8 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     if (!found.length) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}${over.includes(x) ? " (handed over)" : ""}`).join(", ")}`);
     if (a.step !== undefined && !found.some((p) => p.steps.some((s) => s.step === a.step))) throw new Error(`there is no step ${a.step} in it`);
     return found.map((p) => {
-      const { steps, left } = a.step !== undefined ? { steps: p.steps.filter((s) => s.step === a.step), left: 0 } : shortOf(p.steps, !!p.endless);
+      const words = a.find?.trim().toLowerCase(), has = (s: Step) => `${s.title} ${s.about} ${(s as { result?: string }).result ?? ""}`.toLowerCase().includes(words!);
+      const { steps, left } = a.step !== undefined ? { steps: p.steps.filter((s) => s.step === a.step), left: 0 } : words ? { steps: p.steps.filter(has).slice(-20), left: 0 } : shortOf(p.steps, !!p.endless);
       return JSON.stringify({ ...(over.includes(p) ? { handedOver: "its team does this one, and you only read it" } : {}), ...p, steps: steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })), ...(left ? { doneBefore: `${left} more ${left === 1 ? "step is" : "steps are"} done and left out here: see one with step, by its number` } : {}) });
     }).join("\n");
   });

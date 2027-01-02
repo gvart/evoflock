@@ -635,3 +635,27 @@ test('a new ticket says its day, that it comes back and what it costs behind one
   // no ticket rests yet: nothing says so
   await expect(page.locator('.pbrs')).toHaveCount(0)
 })
+
+test('tickets done long ago are put away: the Done column says how many, they open from a list with a search, and one is brought back to the board', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour shop of years', about: 'A shop', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Paint the old sign', who: 2, after: [] }, { title: 'Count the old stock', who: 3, after: [] }, { title: 'Open the door', who: 2, after: [] }] }).id
+  P.start(id)
+  const [sign, stock] = P.get(id).steps
+  work.putAway(sign!.id); work.putAway(stock!.id)
+  await enter(house, page, `#/projects/${id}/board`, { width: 1440, height: 900 })
+  await expect(page.locator('.pbh').first()).toContainText('2 of 3 done')
+  await expect(page.locator('.pbc').filter({ hasText: 'Paint the old sign' })).toHaveCount(0)
+  await page.getByRole('link', { name: '2 older ones are put away' }).click()
+  await expect(page.getByRole('heading', { name: 'Put away' })).toBeVisible()
+  await expect(page.locator('.pbov_ li')).toHaveCount(2)
+  await page.getByPlaceholder('Find among them').fill('stock')
+  await expect(page.locator('.pbov_ li')).toHaveCount(1)
+  await page.getByRole('link', { name: /Count the old stock/ }).click()
+  await expect(page.getByRole('heading', { name: 'Count the old stock' })).toBeVisible()
+  await expect(page.getByRole('note')).toContainText('It is kept as it was and is no longer on the board.')
+  await page.getByRole('button', { name: 'Bring it back' }).click()
+  await expect.poll(() => P.get(id).steps[1]!.away).toBeNull()
+  await page.getByRole('link', { name: 'Board', exact: true }).click()
+  await expect(page.locator('.pbc').filter({ hasText: 'Count the old stock' })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: '1 older one is put away' })).toBeVisible()
+})
