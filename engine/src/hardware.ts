@@ -122,7 +122,7 @@ export function describeBody(b: Body): string {
   if (b.audioOut) parts.push("You can make sound.");
   if (b.microphone) parts.push("You can hear through a microphone.");
   if (b.camera) parts.push("You have a camera.");
-  if (b.ffmpeg) parts.push("The program ffmpeg is here, for sound and film; ffprobe says what is in a file. Nothing here films or generates moving pictures: those come from your person or a connected service, so say in a plan what cannot be made. Try a film on its first seconds, and make one at a time. Before you hand over a film, look at it with check_film. For somebody who goes on in an editor, and for subtitles, there is timeline_file.");
+  if (b.ffmpeg) parts.push("The program ffmpeg is here, for sound and film; ffprobe says what is in a file. Nothing here films or generates moving pictures: those come from your person or a connected service, so say in a plan what cannot be made. Only a page can be filmed, when you have film_page. Try a film on its first seconds, and make one at a time. Before you hand over a film, look at it with check_film. For somebody who goes on in an editor, and for subtitles, there is timeline_file.");
   if (b.desktop) {
     const v = b.desktop.kind === "wayland" ? "WAYLAND_DISPLAY" : "DISPLAY";
     parts.push(`A desktop session (${b.desktop.kind}, ${b.desktop.display}) is running: programs you open with ${v}=${b.desktop.display} appear on your screen.`);
