@@ -7,7 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { assOf, captionsOf, editFile, RATES, srtOf, wordsOf, type Caption, type Edit, type Piece } from "./edit-file.ts";
+import { assOf, captionsOf, editFile, RATES, srtOf, wordsOf, type Caption, type Edit, type Piece, type Word } from "./edit-file.ts";
 import { checkFilm, saysOf, type Want } from "./film-check.ts";
 import { hasFfmpeg } from "./hardware.ts";
 
@@ -79,10 +79,12 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
       if (drawn && !(a.width && a.height)) throw new Error("give the width and height of the film: letters and edges go by them");
       if (!to.startsWith(path.resolve(config.homeDir) + path.sep)) throw new Error("to has to be in your home");
       const line = a.width && a.height && a.width < a.height ? 24 : 42;
-      const captions: Caption[] = [...(a.captions ?? []), ...(a.spoken ?? []).flatMap((s: { file: string; at?: number }) => {
+      // all of them as one voice, so that a subtitle that stays a little longer makes room for the next sound
+      const words = (a.spoken ?? []).flatMap((s: { file: string; at?: number }) => {
         let v: unknown; try { v = JSON.parse(fs.readFileSync(own(s.file), "utf8")); } catch { throw new Error(`${s.file} is not there, or it is no JSON`); }
-        return captionsOf(wordsOf(v), line, s.at ?? 0);
-      })];
+        return wordsOf(v).map((w) => ({ ...w, at: w.at + (s.at ?? 0), to: w.to + (s.at ?? 0) }));
+      }).sort((x: Word, y: Word) => x.at - y.at);
+      const captions: Caption[] = [...(a.captions ?? []), ...captionsOf(words, line)];
       const e: Edit = { name: path.basename(to, path.extname(to)), fps: a.fps, picture: tracks(a.picture), sound: tracks(a.sound), captions, marks: a.marks ?? [] };
       const say = (l: string[]) => ({ content: [{ type: "text" as const, text: l.join("\n") }] });
       if (!zipped) {

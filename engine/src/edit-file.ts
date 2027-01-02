@@ -81,7 +81,7 @@ export function timelineOf(e: Edit, named: Map<string, { as: string; media: Medi
 
 // ---- subtitles
 
-type Word = { text: string; at: number; to: number };
+export type Word = { text: string; at: number; to: number };
 /** Words with their times, from what ElevenLabs answers: the times of each letter of a spoken text, or the words it heard in a recording. */
 export function wordsOf(v: any): Word[] {
   if (Array.isArray(v?.words)) return v.words.filter((w: any) => (w.type ?? "word") === "word" && Number.isFinite(w.start) && Number.isFinite(w.end)).map((w: any) => ({ text: String(w.text).trim(), at: w.start, to: w.end }));

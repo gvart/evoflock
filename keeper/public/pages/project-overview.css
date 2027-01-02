@@ -22,3 +22,9 @@
 .poy > p { flex: 1 1 100%; order: 3; margin: 0 }
 .poe.ov, .pox.ov, .poc.ed .pod.ov { border-color: var(--acc); border-style: solid } .poe[draggable], .pot_[draggable] { cursor: grab }
 .pxe { display: grid; gap: 14px; min-width: 0 } .pxe .k-part { display: grid; gap: var(--sp-2); min-width: 0 } .pxe.gone { padding: var(--sp-4) 18px; border: 1px dashed var(--line); border-radius: var(--r-3); color: var(--t3) } .pxe.gone .k-sign, .pxe.gone svg { filter: grayscale(1); opacity: .6 } .pxe.gone .k-acts { justify-content: flex-start }
+
+/* since you last looked: one card for what happened while its person was away */
+.pos { gap: var(--sp-3) } .pos-i { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--t3) } .pos-t { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-3); line-height: 1.2 } .pos > .sm { margin: 0 }
+.pos > ul { display: grid; margin: 0; padding: 0; list-style: none } .pos > ul > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2) 10px; padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-2) }
+.pos > ul > li > i { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--raised); color: var(--t2) } .pos > ul > li > i.ok { color: var(--ok) } .pos > ul > li > i.nd { color: var(--need) }
+.pos > ul > li > span:not(.pos-p) { display: grid; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere } .pos small { color: var(--t2); font-size: var(--fs-1) } .pos-p { display: flex; flex-wrap: wrap; gap: var(--sp-2); flex: none }
