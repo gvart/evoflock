@@ -569,13 +569,13 @@ export class Projects {
     this.run('UPDATE projects SET changed_at = ? WHERE id = ?', this.now(), p.id)
   }
   /** `wakes`: it is woken for this, when its day allows; anything else it hears when it is awake. */
-  private tell(p: Project, to: Life, what: string, x: { step?: Step; words?: string | null; by?: Life | null; wakes?: boolean } = {}): void {
+  private tell(p: Project, to: Life, what: string, x: { step?: Step; words?: string | null; by?: Life | null; wakes?: boolean; /** it is in charge, where the words differ for that */ lead?: boolean } = {}): void {
     if (to.creature === PERSON) return
     const n = this.one('SELECT n FROM team WHERE project = ? AND creature = ? AND life = ?', p.id, to.creature, to.life)?.n as number | undefined
     if (n === undefined) return
     const by = x.by === undefined || x.by === null || same(x.by, to) ? null : x.by.creature === PERSON ? 'person' : this.nameIn(p, x.by)
     this.run('INSERT INTO owed (creature, life, room, data) VALUES (?, ?, ?, ?)', to.creature, to.life, p.room,
-      JSON.stringify({ what, project: n, name: p.name, ...(x.step ? { step: x.step.n, title: x.step.title } : {}), ...(p.endless ? { endless: true } : {}), ...(x.words ? { words: x.words } : {}), ...(by ? { by } : {}), wakes: x.wakes === true }))
+      JSON.stringify({ what, project: n, name: p.name, ...(x.step ? { step: x.step.n, title: x.step.title } : {}), ...(p.endless ? { endless: true } : {}), ...(x.words ? { words: x.words } : {}), ...(by ? { by } : {}), ...(x.lead ? { lead: true } : {}), wakes: x.wakes === true }))
   }
   private setStep(s: Step, state: StepState): void { if (state === 'done' || state === 'dropped') this.callOff(s, false); this.run('UPDATE steps SET state = ?, since = ?, lab = NULL, aside = NULL WHERE id = ?', state, this.now(), s.id) }
   private setState(p: Project, state: ProjectState, why: Project['why'] = null): void {
@@ -1218,6 +1218,8 @@ export class Projects {
   private putDown(p: Project, what: string): Life[] {
     const at = this.steps(p).filter((s) => s.state === 'working')
     for (const s of at) { this.stopWork(s); this.setStep(s, 'ready'); this.tell(p, doer(s), what, { step: s }) }
+    // the others hear it too, when they next wake: else they find it only in their list
+    for (const l of this.team(p)) if (!at.some((s) => same(doer(s), l))) this.tell(p, l, what)
     return at.map(doer)
   }
   go(id: unknown): ProjectView {
@@ -1227,8 +1229,11 @@ export class Projects {
       if (this.broke(p)) throw new No('what it may use is used up; give it more first', 409)
       this.setState(p, 'running')
       this.note(p, OWNER, 'goes on')
-      for (const s of this.steps(p)) if (s.state === 'ready') this.hand(this.project(p.id), s, OWNER)
+      const handed = this.steps(p).filter((s) => s.state === 'ready')
+      for (const s of handed) this.hand(this.project(p.id), s, OWNER)
       this.advance(p.id, OWNER)
+      // whoever got no step with it hears that it goes on, when it next wakes
+      for (const l of this.team(p)) if (!handed.some((s) => same(doer(s), l))) this.tell(p, l, 'on')
       return this.get(p.id)
     })
   }
@@ -1274,8 +1279,8 @@ export class Projects {
       this.note(p, OWNER, 'changed')
       // what it is for changed while it runs: whoever is in charge and whoever is at a step hear it now, the others when they next wake
       if ((name !== was.name || about !== was.about) && (p.state === 'running' || p.state === 'paused')) {
-        const atIt = this.steps(p).filter((s) => s.state === 'working').map(doer)
-        for (const l of team) this.tell(p, l, 'goal', { words: about !== was.about ? about : null, by: OWNER, wakes: p.state === 'running' && (same(l, lead) || atIt.some((x) => same(x, l))) })
+        const atIt = this.steps(p).filter((s) => s.state === 'working')
+        for (const l of team) { const mine = atIt.find((s) => same(doer(s), l)); this.tell(p, l, 'goal', { ...(mine ? { step: mine } : {}), lead: same(l, lead), words: about !== was.about ? about : null, by: OWNER, wakes: p.state === 'running' && (same(l, lead) || !!mine) }) }
       }
       if (fresh.length) {
         this.chat().meet(team, 'project')

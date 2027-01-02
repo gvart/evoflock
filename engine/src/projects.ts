@@ -243,7 +243,7 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
     case "changed": return `In ${project} your person changed ${step}.${words}`;
-    case "goal": return `Your person changed what ${project} is for.${typeof e.words === "string" ? ` It says now: ${quoted(e.words)}` : " It has a new name."} If you are at a step, see whether it still fits before you go on, and say on its ticket what no longer does. If you are in charge, see which steps still fit: change, add or take out steps with project_lead, and tell your person in the room of the project what changes.`;
+    case "goal": return `Your person changed what ${project} is for.${typeof e.words === "string" ? ` It says now: ${quoted(e.words)}` : " It has a new name."}${typeof e.step === "number" ? ` You are at ${step}: see whether it still fits before you go on, and say on its ticket what no longer does.` : ""}${e.lead === true ? " You are in charge: see which steps still fit, change, add or take out steps with project_lead, and tell your person in the room of the project what changes." : typeof e.step === "number" ? "" : " Nothing is to do for it now: keep it in mind for your next step there."}`;
     case "comment": return `In ${project} ${by === "Your person" ? "your person" : by ?? "someone"} wrote on ${step}.${words}${by === "Your person" ? " Take it into account in your work. Answer on the ticket with project_step, do comment, only if there is something to answer." : ""}`;
     case "stuck": return `In ${project} ${by ?? "someone"} is stuck with ${step}.${words} You are in charge: see how to help, with project_lead.`;
     case "numbers": return `It is time to look how ${step} did, which you sent out in ${project}.`;
@@ -254,8 +254,9 @@ export function workNews(e: Record<string, unknown>): string | null {
       return `Your person puts you in charge of ${project} and asks you for a plan.${words}`;
     case "lead": return `You are in charge of ${project} now.`;
     case "taken": return `In ${project}, ${step} is not yours to do now. Leave it as it is.`;
-    case "paused": return `${project[0]!.toUpperCase()}${project.slice(1)} is on pause. Leave ${step} until it goes on.`;
-    case "money": return `What ${project} may use is used up. Stop working on ${step}; it goes on when your person gives it more.`;
+    case "paused": return `${project[0]!.toUpperCase()}${project.slice(1)} is on pause. Leave ${typeof e.step === "number" ? step : "it"} until it goes on.`;
+    case "on": return `${project[0]!.toUpperCase()}${project.slice(1)} goes on again.`;
+    case "money": return typeof e.step === "number" ? `What ${project} may use is used up. Stop working on ${step}; it goes on when your person gives it more.` : `What ${project} may use is used up. Leave it until your person gives it more.`;
     case "look": return `It is time to look how ${step} of ${project} did, which was handed in some days ago.${typeof e.words === "string" ? ` What came of it: ${quoted(e.words)}` : ""} Measure it with what you have, such as the numbers of the channel, and tell your person in a few short sentences, with say: how it did against what is usual there, what you take from it, and what you would do differently next time. Tell bad news as plainly as good news. Keep what you learned in your memory. If it is too early for numbers, tell them so, and keep in your memory when to look again.`;
     case "done": return `All steps of ${project} are done.${e.wakes === true ? " Your person handed it over and was asked nothing on the way, so tell them now in the room of the project, with say: in two or three short sentences what they have, where it is, and anything that is not as they asked." : ""}`;
     case "ended": return `Your person ended ${project}. There is nothing more to do in it.`;

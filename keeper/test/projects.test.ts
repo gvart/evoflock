@@ -408,7 +408,7 @@ test('a question on the way waits for the owner, costs nothing meanwhile, and go
   // an answer on pause waits for the project; a question of one who does it no more is gone
   act(2, 'ask', { step: 1, text: 'And this?' })
   all.pause(id)
-  all.stepAnswer(id, step.id, { text: 'A robin' }); assert.deepEqual(news(2), [])
+  all.stepAnswer(id, step.id, { text: 'A robin' }); assert.deepEqual(news(2), [['paused', null, false]], 'whoever is at no step hears of the pause, and is not woken for it')
   all.go(id); assert.deepEqual(news(2), [['step', 1, true]])
   act(2, 'ask', { step: 1, text: 'Once more?' })
   all.stepChange(id, step.id, { who: 1 })
@@ -1393,4 +1393,14 @@ test('a team that loses whoever is in charge or its only checker says so once, u
   all.settle()
   assert.deepEqual([all.get(q.id).lost?.lead, all.get(q.id).lost?.checker], ['Alba', null])
   assert.equal(all.change(q.id, { lost: null }).lost, null)
+})
+
+test('a pause and going on are told to the whole team: whoever is at no step hears it without being woken', () => {
+  const { all, act, news } = world()
+  const p = all.start(all.create(SHOP).id)
+  act(2, 'take', { step: 1 }); news(1); news(2); news(3); news(4)
+  all.pause(p.id)
+  assert.deepEqual([news(2), news(3), news(1)], [[['paused', 1, false]], [['paused', null, false]], [['paused', null, false]]])
+  all.go(p.id)
+  assert.deepEqual([news(2), news(3)], [[['step', 1, true]], [['on', null, false]]])
 })
