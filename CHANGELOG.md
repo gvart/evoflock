@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.37.0](https://github.com/gvart/evoflock/compare/v0.36.0...v0.37.0) (2027-01-02)
+
+
+### New
+
+* a handed-over channel keeps a pace, posts wait 30 days for a yes, and what went out is looked at again ([#636](https://github.com/gvart/evoflock/issues/636)) ([a014209](https://github.com/gvart/evoflock/commit/a0142097b375336ef66947719af8d55969db2636))
+* a new ticket's More, resting tickets as lines, Your money as a panel, and a search that reads a long board ([#631](https://github.com/gvart/evoflock/issues/631)) ([9a68e62](https://github.com/gvart/evoflock/commit/9a68e626c5b6fff86ee213ed6c0b7212021d4479))
+* a plan says at once what comes back, by when and what it costs; a round can be skipped ([#621](https://github.com/gvart/evoflock/issues/621)) ([e57b16e](https://github.com/gvart/evoflock/commit/e57b16e02209650e18653029def00b891743244f))
+* a second example for extension writers, a check that tries choices and boards, and the way out of a stopped page in more places ([#619](https://github.com/gvart/evoflock/issues/619)) ([b0dd736](https://github.com/gvart/evoflock/commit/b0dd736d012f3dbf8dcd02b70ffb718c2357d1f5))
+* a team builds a service from one sentence and looks after it within its limit ([#620](https://github.com/gvart/evoflock/issues/620)) ([42cdea0](https://github.com/gvart/evoflock/commit/42cdea06c29d229a6f3144fa3cf49f784c2da02e))
+* a team keeps an old project going as it is ([#624](https://github.com/gvart/evoflock/issues/624)) ([f2bb9ca](https://github.com/gvart/evoflock/commit/f2bb9ca815bee3ee3877bee8add88d323a28eab1))
+* a tile on Home says how many of its things are new ([#634](https://github.com/gvart/evoflock/issues/634)) ([98ed185](https://github.com/gvart/evoflock/commit/98ed18599349aeef65a1adca08a1b7730ded43db))
+* after @ the chat box offers what your connected extensions find, and writes its link ([#632](https://github.com/gvart/evoflock/issues/632)) ([08e3444](https://github.com/gvart/evoflock/commit/08e34442ce2da7ef11c5ac3d571e65019145cada))
+* agents speak with a free voice that you choose once ([#617](https://github.com/gvart/evoflock/issues/617)) ([44ef98c](https://github.com/gvart/evoflock/commit/44ef98c775810311ec9227504610d3213e71f032))
+* an example for a service with a key, a check that tries reads by path, and a refused key said where it is typed ([#625](https://github.com/gvart/evoflock/issues/625)) ([b2b4779](https://github.com/gvart/evoflock/commit/b2b47797674d21880eff1c1c31a264df98f9d49c))
+* an extension from a repository reads from a service with a key, for reading only ([#622](https://github.com/gvart/evoflock/issues/622)) ([a438622](https://github.com/gvart/evoflock/commit/a43862294b0759b476485acb6465461bb8ba2b7d))
+* Files in Everything: all files of your chats, what takes the room, erase what nobody needs ([#614](https://github.com/gvart/evoflock/issues/614)) ([d1de487](https://github.com/gvart/evoflock/commit/d1de487ff90f6267b1572389e9c6f2d55e893dbc))
+* films of a tool follow the voice, drag and double click ([#618](https://github.com/gvart/evoflock/issues/618)) ([9aa9c5c](https://github.com/gvart/evoflock/commit/9aa9c5c859323c60d29c0789916ec9827cb57ab0))
+* Home shows the group chats in which something new was written ([#626](https://github.com/gvart/evoflock/issues/626)) ([b9e66cd](https://github.com/gvart/evoflock/commit/b9e66cd3c56f355797c214c903f46a77d7b0a731))
+* many jobs of one automatic job are one line, and one that starts nothing any more waits for you ([#638](https://github.com/gvart/evoflock/issues/638)) ([e263ec0](https://github.com/gvart/evoflock/commit/e263ec0a6720fddb8575041aaed195ff8b165916))
+* old done tickets are put away from the board and kept, so a board never fills up ([#635](https://github.com/gvart/evoflock/issues/635)) ([15c3e26](https://github.com/gvart/evoflock/commit/15c3e26223e05f685b1b2feb708b8b1fa3f02043))
+* projects for work that is not code: fitting names and words, days that cannot move, tickets that come back, your own money ([#609](https://github.com/gvart/evoflock/issues/609)) ([27214f3](https://github.com/gvart/evoflock/commit/27214f34c4e44b941697e5a94442a64423eff64d))
+* the home goes by the time zone you choose, and says when its clock is not yours ([#653](https://github.com/gvart/evoflock/issues/653)) ([1adc5ed](https://github.com/gvart/evoflock/commit/1adc5edfa9e6213a64823b7e699e72200101e8e6))
+* what a restart stopped in the Lab goes on by itself ([#648](https://github.com/gvart/evoflock/issues/648)) ([2bad039](https://github.com/gvart/evoflock/commit/2bad039823f32a12756d48f88be7640b3aa68ff9))
+* you stay signed in when your home restarts or is updated ([#655](https://github.com/gvart/evoflock/issues/655)) ([a11a251](https://github.com/gvart/evoflock/commit/a11a251a86e091529c870ae3991257064bc86ac6))
+
+
+### Fixed
+
+* a forgotten password has a way back, and a new one ends every other sign-in ([#650](https://github.com/gvart/evoflock/issues/650)) ([7fa8e3e](https://github.com/gvart/evoflock/commit/7fa8e3ebe153b31af31f1646d482aacc85bd1608))
+* a full disk is said before and when it happens, and the chat stays readable ([#647](https://github.com/gvart/evoflock/issues/647)) ([64304f0](https://github.com/gvart/evoflock/commit/64304f058d14e1898415461350409d110049f9ca))
+* a home that stops while it asks a watched website ends cleanly ([#660](https://github.com/gvart/evoflock/issues/660)) ([249a829](https://github.com/gvart/evoflock/commit/249a829f6ee72bd0ceb233fcf727bb1693682a75))
+* a provider that is down or out of reach is called that, and nobody is sent to start a server ([#652](https://github.com/gvart/evoflock/issues/652)) ([e7cfd5f](https://github.com/gvart/evoflock/commit/e7cfd5f265972d27e8b0334db3d8d46e5c314309))
+* an agent from evoflock.com gets new versions only from the account it came from ([#637](https://github.com/gvart/evoflock/issues/637)) ([c404a57](https://github.com/gvart/evoflock/commit/c404a577ee18800e5ed613e6dc13cf82bbbe4617))
+* an agent opened from evoflock.com before the app is set up is named at the first start, and not forgotten over a restart ([#629](https://github.com/gvart/evoflock/issues/629)) ([891472b](https://github.com/gvart/evoflock/commit/891472bf4198fd0781d82b00895c58142894a46a))
+* an amount of money is read the way people type it, and 1,200 is not 1.20 ([#659](https://github.com/gvart/evoflock/issues/659)) ([8fb8452](https://github.com/gvart/evoflock/commit/8fb845298ab48d8105fd33ce670a359150520116))
+* an honest line such as "if it does not fit, I say so" in somebody else's agent is no longer marked as an order ([#630](https://github.com/gvart/evoflock/issues/630)) ([1da67c9](https://github.com/gvart/evoflock/commit/1da67c91e9fc259efc63a4d2b04f1fa22b753d39))
+* before an agent's life ends, the app says what counts on it ([#654](https://github.com/gvart/evoflock/issues/654)) ([d8e6727](https://github.com/gvart/evoflock/commit/d8e67275a07635aef568c1be020ba5211829efa3))
+* files in chats are found by name, tried again when they fail, and no longer loaded anew each time ([#613](https://github.com/gvart/evoflock/issues/613)) ([bd0f4af](https://github.com/gvart/evoflock/commit/bd0f4afc54380277645b56d06f8edba3007a7343))
+* installing goes on when the connection breaks off or goes silent ([#656](https://github.com/gvart/evoflock/issues/656)) ([197fff2](https://github.com/gvart/evoflock/commit/197fff2088409505220027ba75360b5d054a03b3))
+* notices on the computer and in Telegram tell each thing once, lead to the question itself, and go when it is answered ([#616](https://github.com/gvart/evoflock/issues/616)) ([497a23f](https://github.com/gvart/evoflock/commit/497a23fbe882f722031daccc1fbfb9a2d0d5e731))
+* of an agent on another computer the Lab takes a copy, and trains nobody else in its place ([#649](https://github.com/gvart/evoflock/issues/649)) ([ee2e63e](https://github.com/gvart/evoflock/commit/ee2e63e680256fecf4840d38db79a8b0661c6d38))
+* posts that waited too long for a yes get a new day, one after the other ([#640](https://github.com/gvart/evoflock/issues/640)) ([7f99105](https://github.com/gvart/evoflock/commit/7f991052ca88d358943025660ec490f917eddd25))
+* search finds comments on whiteboards and tickets, and opens the exact place ([#627](https://github.com/gvart/evoflock/issues/627)) ([5c807ea](https://github.com/gvart/evoflock/commit/5c807ea4bd11637991a6e7acae75e248c1be064d))
+* the cards of a project's Overview stand apart again, without a line above each column ([#645](https://github.com/gvart/evoflock/issues/645)) ([4c96f2b](https://github.com/gvart/evoflock/commit/4c96f2bf739f32055ab637677b4672d53b6326d3))
+* the desktop app offers your other homes when one does not answer, notices a newer home, and keeps what was just sent when you quit ([#623](https://github.com/gvart/evoflock/issues/623)) ([9b9db3a](https://github.com/gvart/evoflock/commit/9b9db3a35748a154dca72d548ad3d864ce898ee7))
+* the install sheet says that the word typed after @ is sent to the service ([#633](https://github.com/gvart/evoflock/issues/633)) ([a9ad3a6](https://github.com/gvart/evoflock/commit/a9ad3a63aeceeb3639022a33bdbd14ffd8d589c4))
+* the Overview after half a year: money panel, arranging on two devices at once and by keyboard ([#639](https://github.com/gvart/evoflock/issues/639)) ([9590fb2](https://github.com/gvart/evoflock/commit/9590fb209adacd327d1ae64feef000ea686636d5))
+* the program that holds the keys gets the file that gives late posts a new day ([#642](https://github.com/gvart/evoflock/issues/642)) ([b09a9a6](https://github.com/gvart/evoflock/commit/b09a9a6509eb37cf3aecb20ba230671c32cbde46))
+* the small chat keeps a chat in sight while words of yours are not sent ([#628](https://github.com/gvart/evoflock/issues/628)) ([4384b87](https://github.com/gvart/evoflock/commit/4384b87a1ee908e6f91a6ccbba1d2460dd941fa6))
+* what another window changed on an agent's day, group, level or limits is not undone ([#657](https://github.com/gvart/evoflock/issues/657)) ([2459ac5](https://github.com/gvart/evoflock/commit/2459ac50f1f14d63488fd6fbeb734351845bc37e))
+* what was switched on or off in one window is not undone from another ([#651](https://github.com/gvart/evoflock/issues/651)) ([a47855c](https://github.com/gvart/evoflock/commit/a47855c5303ca0956a57766d6d0f5f46dbd5d98a))
+
 ## [0.36.0](https://github.com/gvart/evoflock/compare/v0.35.0...v0.36.0) (2027-01-02)
 
 
