@@ -2,6 +2,7 @@
 import { get } from './api.js'
 import { elsewhere, myClock, myTime, setZone } from './time.js'
 
+const kept = () => { try { const m = localStorage.getItem('meant'); return m && /^#\/(?:agent|pair)\/@/.test(m) ? m : null } catch { return null } }
 export const house = {
   /** [{id, name, alive, awake, mode, state, lifeId, day, mood, host, body, on call ...}] as GET /api/creatures has them, with `body` from their evolution */
   creatures: [], hosts: [], /** the computer of this house: {name, warmth, feels} */ here: null,
@@ -18,10 +19,12 @@ export const house = {
   /** GET /api/team-projects, newest first, and what waits in them; null: not known yet */ projects: null, projectWaits: [],
   /** GET /api/whiteboards, those that are open; null: not known yet */ boards: null, /** GET /api/jobs */ jobs: [],
   /** GET /api/setup */ setup: null,
-  /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: null,
+  /** the address of an agent on evoflock.com that was opened before the welcome was finished */ meant: kept(),
   loaded: false, offline: false, /** the list of who lives here was read at least once */ known: false,
 }
 const listeners = new Set()
+/** Keeps what was opened, or forgets it. */
+export function mean(hash) { house.meant = hash; try { if (hash) localStorage.setItem('meant', hash); else localStorage.removeItem('meant') } catch { /* private window: as long as this page */ } }
 export const onHouse = (fn) => { listeners.add(fn); return () => listeners.delete(fn) }
 const tell = () => { for (const fn of listeners) fn(house) }
 /** Takes the drafts from what the house has just said. */

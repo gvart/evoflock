@@ -32,6 +32,12 @@ test('dark at first, also where an older file holds what nobody chose; a choice 
   assert.equal(new Settings(f).now.theme, 'light')
 })
 
+test('what was opened from evoflock.com before there is a house is there after a restart, and nothing else is taken for it', () => {
+  const f = file()
+  for (const good of ['#/agent/@ada-l/marlow', '#/agent/@ada-l/marlow/3', '#/pair/@ada-l/marlow/@bo/oslo', '#/version/new/@ada-l/marlow']) { new Settings(f).set({ opened: good }); assert.equal(new Settings(f).now.opened, good) }
+  for (const bad of ['#/settings', '#/agent/@ada-l/../x', 'http://x', '#/agent/@ada-l/marlow?a=1', 3]) { writeFileSync(f, JSON.stringify({ opened: bad })); assert.equal(new Settings(f).now.opened, null, String(bad)) }
+})
+
 test('a page can change choices only, and only to what they can be', () => {
   assert.deepEqual(checkPrefs({ edge: false, key: 'Control+Shift+K', tellAsks: false, lookForUpdates: true }), { edge: false, key: 'Control+Shift+K', tellAsks: false, lookForUpdates: true })
   for (const bad of [null, [], { origin: 'http://x' }, { away: [] }, { toldVersion: '1.0.0' }, { edge: 1 }, { onClose: 'die' }, { toString: 1 }, { key: 'K' }]) assert.throws(() => checkPrefs(bad))
