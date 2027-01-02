@@ -11,7 +11,7 @@
 #
 # --pair: this machine holds creatures for another machine's observatory. No observatory or board here;
 # keeper-agent shows its creatures to that observatory over mutual TLS once paired with the code from
-# Settings > Computers (valid 10 minutes, once; asked for if --pair has none). get.sh --join does all of this by itself.
+# App settings > Environments (valid 10 minutes, once; asked for if --pair has none). get.sh --join does all of this by itself.
 #
 # <stage> holds deploy/, keeper/ and engine.bundle. Safe to run again: it never touches an
 # existing brain.db or events.db, never replaces an existing engine repo (updates go through
@@ -53,7 +53,7 @@ fi
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 if (( agent )); then
   # from-app.sh gives it at the end, when it is needed: it is good for ten minutes only
-  [[ -n $code || -n ${CODE_FD:-} ]] || { read -rsp "Pairing code (Settings > Computers): " code; echo; }
+  [[ -n $code || -n ${CODE_FD:-} ]] || { read -rsp "Pairing code (App settings > Environments): " code; echo; }
   [[ -n $agent_url ]] || agent_url=${APP_AGENT_URL:-"https://$(hostname -I | awk '{print $1}'):8444"}
 fi
 stage=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -226,7 +226,7 @@ rm -f /usr/local/sbin/set-claude-token
 systemctl daemon-reload
 if (( agent )); then
   # a person at a terminal sees the question, the desktop app waits for the line before it
-  [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -rp "Code from Settings, Computers in the other house: " code <&"$CODE_FD"; }
+  [[ -z ${CODE_FD:-} ]] || { say "code"; IFS= read -rp "Code from App settings, Environments in the other house: " code <&"$CODE_FD"; }
   # pair: the code goes on stdin (printf is a builtin), never on a command line
   printf '%s\n' "$code" | runuser -u keeper -- env KEEPER_DATA=/var/lib/keeper CREATURE_DATA=/var/lib/creature \
     node /opt/keeper/src/main-agent.ts pair --observatory "$observatory" --url "$agent_url" --name "${APP_AGENT_NAME:-$(hostname)}"

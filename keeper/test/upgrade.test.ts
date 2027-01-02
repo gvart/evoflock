@@ -127,7 +127,7 @@ test('an upgrade that fails says why in words, and blames GitHub only for what G
   const script = (body: string) => `return new Response(${JSON.stringify(`#!/bin/bash\n${body}\n`)})`
   const [away, none, page, lock, quiet, colour, full, good] = await Promise.all([
     run("throw new TypeError('fetch failed')"), run("return new Response('', { status: 404 })"), run("return new Response('<html>Sign in</html>')"),
-    run(script('echo Installing; echo "Could not get the lock, timeout. Aborted." >&2; exit 1')), run(script('exit 3')), run(script("printf '\\033[31mDocker does not answer\\033[0m\\n' >&2; exit 1")),
+    run(script('echo Installing; echo "Could not get the lock, timeout. Aborted." >&2; echo "That did not work. The lines above say why. You can run the same command again." >&2; exit 1')), run(script('exit 3')), run(script("printf '\\033[31mDocker does not answer\\033[0m\\n' >&2; exit 1")),
     run(script('echo "No space left on device" >&2; exit 1'), { full: true }), run(script('exit 0'))])
   assert.equal(away?.error, 'GitHub could not be reached from that computer.')
   assert.equal(none?.error, 'There is no Evoflock 9.9.9 at GitHub.')

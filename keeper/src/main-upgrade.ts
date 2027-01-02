@@ -29,8 +29,9 @@ function say(state: 'running' | 'failed', error?: string) {
     try { ftruncateSync(f, writeSync(f, text, 0)) } finally { closeSync(f) }
   }
 }
-/** The last lines that say something: what the installer printed when it stopped. */
-const lastWords = (out: string) => out.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-4).join(' ').slice(-500)
+/** The last lines that say something: what the installer printed when it stopped. Its very last one
+ *  is for somebody at a terminal, who sees the lines above it and can type the command again. */
+const lastWords = (out: string) => out.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('That did not work. The lines above say why.')).slice(-4).join(' ').slice(-500)
 
 if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) { console.error('usage: main-upgrade.ts <version such as 0.12.0>'); process.exit(2) }
 let work = ''
