@@ -578,7 +578,7 @@ test('one who looked at a new project and left is not asked for a team at the ne
 })
 
 test('the Work page of an agent shows the projects it is part of, and what it does there', async ({ page }) => {
-  const id = planned('Birds of the balcony, again')
+  const { id } = work.projects.create({ name: 'Birds of the balcony, again', about: 'Birds', team: [1, 2, 3], lead: 1, most: 10 })
   await enter(page, '#/front')
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Moss/ }).click()
   await page.getByRole('link', { name: /^Work/ }).first().click()
