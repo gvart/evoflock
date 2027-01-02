@@ -11,7 +11,7 @@ type Parts = {
   settings: Settings
   observatory(origin: string): Observatory
   changed(): void
-  tell(n: Notice): void
+  tell(n: Notice[]): void
   clock?(): number
   /** the key to a house that the app set up itself, and what is to be done once it opened the door */
   key?(origin: string): string | null
@@ -28,6 +28,8 @@ export class House {
   private asked = new Map<string, { paused: boolean; until: number }>()
   /** the last good look, kept over a short loss of the network so that nothing is told twice or missed */
   private lastGood: Look = { status: 'none' }
+  /** the look up to which everything was told: an older one while the person wants no word */
+  private toldAt: Look = { status: 'none' }
 
   constructor(p: Parts) {
     this.p = p
@@ -43,7 +45,7 @@ export class House {
     this.obs = origin === null ? null : this.p.observatory(origin)
     this.asked.clear()
     this.notBefore = 0
-    this.lastGood = { status: 'none' }
+    this.lastGood = this.toldAt = { status: 'none' }
     this.look = { status: this.obs ? 'looking' : 'none' }
     this.p.changed()
     if (this.obs) void this.refresh()
@@ -71,17 +73,19 @@ export class House {
     if (obs !== this.obs) return // the address was changed meanwhile
     const last = this.lastGood.status === 'ok' ? this.lastGood : null
     // a list that could not be read this time is as it was: nothing in it is new when it can be read again
-    const after: Look = seen.status === 'ok' ? { status: 'ok', creatures: seen.creatures.map((c) => this.asAsked(c)), asks: seen.asks ?? last?.asks ?? null, done: seen.done ?? last?.done ?? null, signedOut: seen.signedOut ?? last?.signedOut ?? null } : seen
+    const after: Look = seen.status === 'ok' ? { status: 'ok', creatures: seen.creatures.map((c) => this.asAsked(c)), asks: seen.asks ?? last?.asks ?? null, done: seen.done ?? last?.done ?? null, signedOut: seen.signedOut ?? last?.signedOut ?? null, ...(seen.quiet ? { quiet: true as const } : {}) } : seen
     this.look = after
     if (after.status === 'ok') {
       const { away } = this.p.settings.now
       // an alert that is over is forgotten, so the same one is told again when it comes back
       const current = new Set(after.creatures.flatMap((c) => (c.reachable ? c.needs.map((n) => needKey(c.id, n)) : away.filter((k) => k.startsWith(`${c.id} `)))))
       if (away.some((k) => !current.has(k))) this.p.settings.set({ away: away.filter((k) => current.has(k)) })
-      const told = news(this.lastGood, after)
+      // in the quiet hours nothing is told; what still waits after them is
+      const held = after.quiet && this.toldAt.status === 'ok', told = held ? [] : news(this.toldAt, after)
       this.lastGood = after
+      if (!held) this.toldAt = after
       this.p.changed()
-      for (const n of told) this.p.tell(n)
+      if (told.length) this.p.tell(told)
     } else this.p.changed()
   }
   private notBefore = 0

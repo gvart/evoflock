@@ -1728,9 +1728,9 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 - **No port is opened.** The web service asks Telegram for news. What you write goes through the same addresses as the pages, with the same rules and the same log.
 - **Only you are heard,** in a chat alone with the bot. Anybody else gets no answer, and five wrong tries at a code shut out whoever made them until the next code.
 - **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Evoflock. The change of a body is such a case, as it is a picture.
-- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go.
+- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time, what waits for you first. Of several at once only the first makes a sound. A trouble that comes and goes is told once within an hour. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go and the message says so.
 - **Telegram can read it.** Chats with bots are not encrypted from end to end. Links in a message are not looked up, so a creature can't send anything out that way.
-- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
+- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told (with its words while it waits), and for a day what you typed and did not press a button for.
 - A bot can be used by one house at a time, and not at the same time as a connection of a creature that reads its messages.
 - Files, pictures and voice messages are not passed on, in either direction.
 

@@ -12,7 +12,7 @@ export type BotUser = { id: number; is_bot?: boolean; first_name?: string; last_
 export type BotMessage = { message_id: number; from?: BotUser; chat: { id: number; type: string }; text?: string; reply_to_message?: { message_id: number } }
 export type BotUpdate = { update_id: number; message?: BotMessage; callback_query?: { id: string; from: BotUser; data?: string; message?: BotMessage } }
 export type Button = { text: string; /** at most 64 bytes */ callback_data: string }
-export type Say = { text: string; buttons?: Button[][]; /** opens the field for a reply to this message */ force?: boolean }
+export type Say = { text: string; buttons?: Button[][]; /** opens the field for a reply to this message */ force?: boolean; /** it comes without a sound */ quiet?: boolean }
 
 export const KEY = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/
 /** Telegram takes 4096; the rest is for what is added after an answer. */
@@ -54,7 +54,7 @@ export class Bot {
   private static keys(s: Say) { return s.buttons?.length ? { reply_markup: { inline_keyboard: s.buttons } } : s.force ? { reply_markup: { force_reply: true } } : {} }
   /** Plain text, and nothing in it is looked up: a link a creature wrote would else be opened by Telegram. */
   async say(chat: number, s: Say): Promise<number> {
-    return (await this.call<BotMessage>('sendMessage', { chat_id: chat, text: cut(s.text, MAX_SAY + 200), link_preview_options: { is_disabled: true }, ...Bot.keys(s) })).message_id
+    return (await this.call<BotMessage>('sendMessage', { chat_id: chat, text: cut(s.text, MAX_SAY + 200), link_preview_options: { is_disabled: true }, ...(s.quiet ? { disable_notification: true } : {}), ...Bot.keys(s) })).message_id
   }
   async edit(chat: number, message: number, s: Say): Promise<void> {
     await this.call('editMessageText', { chat_id: chat, message_id: message, text: cut(s.text, MAX_SAY + 200), link_preview_options: { is_disabled: true }, ...Bot.keys(s) })

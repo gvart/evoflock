@@ -229,9 +229,9 @@ test('it is forgotten, person and bot, with all that was kept', async () => {
 type Call = { id: string; text: string; more: boolean; size: number; shown?: object }
 function madeUp(calls: Call[], o: { needsWhy?: boolean } = {}) {
   const waits = calls.map((c) => ({ id: c.id, from: o.needsWhy ? 'project' : 'call', what: 'result', at: 1, text: 'It wants to send something with Mail.', answer: 'yes', options: [], see: '/api/team-projects/1', ...(o.needsWhy ? { needsWhy: true, project: { id: 1, name: 'Boat', step: { id: 4, n: 1, title: 'Paint' } } } : { call: { connection: { name: 'Mail' }, method: 'POST', to: 'https://mail.example', path: '/send', headers: { 'x-to': 'bank' }, text: c.text, size: c.size, more: c.more, shown: c.shown ?? null } }) }))
-  const answered: [string, any][] = [], state = { waits, unseen: [] as unknown[], gone: new Set<string>() }
+  const answered: [string, any][] = [], state = { waits, unseen: [] as unknown[], gone: new Set<string>(), later: [] as unknown[], more: [] as unknown[] }
   const call: HouseCall = async (_m, path, body) => {
-    if (path === '/needs') return { status: 200, body: { creatures: [{ id: 1, name: 'Alba', reasons: [{ kind: 'asks', what: 'yes', at: 1, text: '', waits: state.waits.filter((w) => !state.gone.has(w.id)) }] }], others: [], news: [], unseen: state.unseen } }
+    if (path === '/needs') return { status: 200, body: { creatures: [{ id: 1, name: 'Alba', reasons: [{ kind: 'asks', what: 'yes', at: 1, text: '', waits: state.waits.filter((w) => !state.gone.has(w.id)) }, ...state.more] }], others: [], news: [], unseen: state.unseen, later: state.later } }
     if (path === '/jobs') return { status: 200, body: { jobs: [] } }
     if (path === '/chat/me') return { status: 200, body: { quiet: false } }
     if (path === '/team-projects/1') return { status: 200, body: { project: { steps: [{ id: 4, result: 'The boat is red.', files: [] }] } } }
@@ -311,6 +311,53 @@ test('many at once are few messages, what cannot be seen now keeps its buttons, 
     assert.equal(next.view().person?.name, 'Vera')
     assert.equal(t.said.length, 10)
     await next.close()
+  } finally { await end() }
+})
+
+test('a day with many: the first rings and the rest of them don\u2019t; what was answered elsewhere says so, what was put off comes again', async () => {
+  const h = madeUp(Array.from({ length: 12 }, (_, i) => ({ id: `c0000000001${String(i).padStart(2, '0')}`, text: `Letter ${i}.`, more: false, size: 9 }))), { t, end } = await connected(h), loud = () => t.calls.filter((c) => c.method === 'sendMessage' && !c.body.disable_notification).length
+  try {
+    const before = loud()
+    await t.sees('And 4 more.')
+    assert.equal(loud() - before, 1)
+    const one = await t.sees('Letter 0.'), two = await t.sees('Letter 1.')
+    h.state.gone.add('c000000000100')
+    await until(() => one.text.endsWith('This was seen to in Evoflock.'), 'it still asks')
+    assert.deepEqual([one.buttons, one.text.includes('Letter 0.')], [[], true])
+    h.state.gone.add('c000000000101'); h.state.later = [{ id: 'c000000000101', until: 9 }]
+    await until(() => two.text.endsWith('You put it off. I ask again then.'), 'it was put off')
+    h.state.gone.delete('c000000000101'); h.state.later = []
+    await until(() => t.said.filter((m) => m.text.includes('Letter 1.')).length === 2, 'it does not come again')
+  } finally { await end() }
+})
+
+test('several questions at once all stand there and one reply takes them; pictures to choose from are not offered unseen', async () => {
+  const h = madeUp([]), { t, end } = await connected(h), ask = { from: 'talk', what: 'question', at: 1, answer: 'words', see: '/api/chat/rooms/1/messages' }
+  try {
+    h.state.waits = [{ ...ask, id: 'k5', text: 'Before I begin:', options: [], all: [{ question: 'Which **colour**?', choices: ['Red', 'Blue'] }, { question: 'How long?', suggest: 'Two minutes' }], stops: 'The film' }, { ...ask, id: 'k6', text: 'Which cover?', options: ['A', 'B'], files: [{ id: 'x', name: 'a.png' }, null] }] as never
+    const m = await t.sees('Before I begin:'), pic = await t.sees('Which cover?')
+    assert.match(m.text, /1\. Which colour\?\n   Red, Blue\n\n2\. How long\?\n   It would take: Two minutes/)
+    assert.match(m.text, /Waits for it: The film/)
+    assert.match(pic.text, /can\u2019t be shown here\. Look at it in Evoflock\./)
+    assert.deepEqual(pic.buttons, [])
+    t.write('Red, and two minutes', { to: m.id })
+    await t.sees('Your answer is on its way.')
+    assert.deepEqual(h.answered, [['k5', { text: 'Red, and two minutes' }]])
+    await looks()
+    assert.doesNotMatch(m.text, /seen to/)
+  } finally { await end() }
+})
+
+test('a trouble that comes and goes is told once within the hour', async () => {
+  const h = madeUp([]), { t, end } = await connected(h), bad = [{ kind: 'failed', what: 'stopped', level: 'danger', at: 1, text: 'Its program stopped.' }]
+  try {
+    h.state.more = bad
+    const m = await t.sees('Alba has a problem')
+    h.state.more = []
+    await until(() => m.text.endsWith('This is over.'), 'it is not said that it is over')
+    h.state.more = bad
+    await looks()
+    assert.equal(t.said.filter((x) => x.text.includes('has a problem')).length, 1)
   } finally { await end() }
 })
 
