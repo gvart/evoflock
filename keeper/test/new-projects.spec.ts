@@ -583,7 +583,7 @@ test('the Work page of an agent shows the projects it is part of, and what it do
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Moss/ }).click()
   await page.getByRole('link', { name: /^Work/ }).first().click()
   const row = page.getByRole('region', { name: 'In projects' }).getByRole('link', { name: /Birds of the balcony, again/ })
-  await expect(row).toContainText('steps')
+  await expect(row).toContainText('tickets')
   await row.click()
   await expect(page).toHaveURL(new RegExp(`#/projects/${id}$`))
 })
