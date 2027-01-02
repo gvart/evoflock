@@ -170,6 +170,8 @@ export const text = (v: unknown, what: string, max: number): string => {
 }
 const words = (v: unknown, what: string, max = MAX_SAID): string => { const s = text(v, what, max); if (!s) throw new No(`say ${what}`); return s }
 export const only = (o: Row, keys: string[]) => { const x = Object.keys(o).filter((k) => !keys.includes(k)); if (x.length) throw new No(`unexpected fields: ${x.join(', ')}`) }
+/** What everyone who is called for a step is told last, and always whole. */
+const ITS_PART = 'The files that are meant for it come with this. Hand in what you made as files, and say in a few lines what you made, what you assumed, and what should be checked. For everything in it that is not your own work (music, pictures, sounds, a voice, words of others), say where it is from and under which licence it may be used; if you do not know, say so.'
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 const minutesIn = (v: unknown): number | null => {
   if (v === undefined || v === null) return null
@@ -721,9 +723,9 @@ export class Projects {
       if (by.creature === PERSON) return []
       const rests = this.restsOn(s).filter((x) => x.state === 'done' || x.state === 'shown')
       const text = [`This is one step of the project ${JSON.stringify(p.name)}${p.about ? `, which is about: ${short(p.about, 600)}` : ''}`, `Your step: ${s.title}${s.about ? `\n${s.about}` : ''}`, ...(s.said ? [`Asked of it now: ${s.said}`] : []),
-        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${short(x.result ?? '', 500)}`), 'The files that are meant for it come with this. Hand in what you made as files, and say in a few lines what you made, what you assumed, and what should be checked. For everything in it that is not your own work (music, pictures, sounds, a voice, words of others), say where it is from and under which licence it may be used; if you do not know, say so.'].join('\n\n')
+        ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${short(x.result ?? '', 500)}`)].join('\n\n')
       const files = [...this.taken(p, s), ...rests.flatMap((x) => JSON.parse(x.files) as FileRef[])]
-      return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: short(text, 4000), files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
+      return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: `${short(text, 4000 - ITS_PART.length)}\n\n${ITS_PART}`, files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
     })
   }
   /** It was called for a step, as the job `job`; 0: it could not be called, and whoever does the step sees to it. */
@@ -731,6 +733,7 @@ export class Projects {
     this.tx(() => {
       this.run('UPDATE steps SET called = ? WHERE id = ?', job, step)
       if (job) this.run('INSERT OR IGNORE INTO step_calls (step, job, at) VALUES (?, ?, ?)', step, job, this.now())
+      else { const s = this.one<Step>('SELECT * FROM steps WHERE id = ?', step); if (s) this.tell(this.project(s.project), doer(s), 'nobody', { step: s, words: s.calls === null ? null : this.people.name(s.calls), wakes: true }) }
     })
   }
   /** Tasks that are to be called off, as their step is over or passed on, or what the project may use is used up. */
@@ -745,7 +748,10 @@ export class Projects {
   /** One of the team called it again itself, for a step of its own that it is called for: that is one more try. */
   calledAgain(by: Life, who: number, job: number): void {
     const s = this.one<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.who = ? AND s.who_life = ? AND s.calls = ? AND s.state IN ('ready', 'working') ORDER BY s.id LIMIT 1", by.creature, by.life, who)
-    if (s) this.calledFor(s.id, job)
+    if (s) return this.calledFor(s.id, job)
+    // one in place of somebody who cannot be called any more
+    const gone = this.one<Step>("SELECT s.* FROM steps s JOIN projects p ON p.id = s.project WHERE p.state = 'running' AND s.who = ? AND s.who_life = ? AND s.called = 0 AND s.state IN ('ready', 'working') ORDER BY s.id LIMIT 1", by.creature, by.life), life = this.people.life(who)
+    if (gone && life) { this.run('UPDATE steps SET calls = ?, calls_life = ? WHERE id = ?', who, life.id, gone.id); this.calledFor(gone.id, job) }
   }
   private drafts(v: unknown, who: (x: unknown) => Life): Draft[] {
     if (!Array.isArray(v) || v.length > MAX_STEPS) throw new No(`steps must be a list of up to ${MAX_STEPS} steps`)
@@ -1394,7 +1400,7 @@ export class Projects {
     const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : clean(t))
     return { project: n, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map(file) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, ...(() => { const g = this.pageOf(p); return g ? { page: { ...(g.repo ? { repo: g.repo } : {}), ...(g.how ? { how: read(g.how, g.by?.id ?? PERSON) } : {}), places: g.places.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, k === 'url' ? v : read(v, g.by?.id ?? PERSON)]))), ...(g.errors ? { errors: read(g.errors, g.by?.id ?? PERSON) } : {}) } } : {} })(), ...(p.hands_off ? { handsOff: true, involve: JSON.parse(p.involve) as string[] } : {}), team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
       board: this.columns(p).map((c) => c.name), overview: overviewOf(p.overview),
-      steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, key: `${p.code ?? codeOf(p.name)}-${s.n}`, column: columnOf(this.columns(p), s, s.col).name, ...(s.priority === null ? {} : { priority: s.priority }), ...(() => { const c = this.all<{ by: number; by_life: number; text: string }>('SELECT by, by_life, text FROM (SELECT * FROM comments WHERE step = ? ORDER BY id DESC LIMIT 10) ORDER BY id', s.id); return c.length ? { comments: c.map((x) => ({ by: name({ creature: x.by, life: x.by_life }), text: read(x.text, x.by) })) } : {} })(), title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', takes: this.taken(p, s).map((f) => clean(f.name)) }),
+      steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, key: `${p.code ?? codeOf(p.name)}-${s.n}`, column: columnOf(this.columns(p), s, s.col).name, ...(s.priority === null ? {} : { priority: s.priority }), ...(() => { const c = this.all<{ by: number; by_life: number; text: string }>('SELECT by, by_life, text FROM (SELECT * FROM comments WHERE step = ? ORDER BY id DESC LIMIT 10) ORDER BY id', s.id); return c.length ? { comments: c.map((x) => ({ by: name({ creature: x.by, life: x.by_life }), text: read(x.text, x.by) })) } : {} })(), title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', ...(s.called === 0 ? { notThere: true } : {}), takes: this.taken(p, s).map((f) => clean(f.name)) }),
         ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now() }) } : {}), ...(() => { const a = this.answers(s); return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
         ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map(file) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
   }

@@ -23,7 +23,7 @@ import { MAX_NEWS, MAX_NEWS_SMALL, NEWS, NEWS_KEY, newsTold, whatsNew, type Has,
 
 const MIN = 60_000, HERE = import.meta.dirname;
 const NOTHING: Has = { person: false, projects: false, inProject: false, rooms: false, role: false, commands: false, films: false, connections: [], tries: [] };
-const ALL: Has = { person: true, projects: true, inProject: true, rooms: true, role: true, commands: true, films: true, connections: ["GitHub", "YouTube"], tries: ["panels"] };
+const ALL: Has = { person: true, projects: true, inProject: true, rooms: true, role: true, commands: true, films: true, connections: ["GitHub", "YouTube", "ElevenLabs"], tries: ["panels"] };
 const WHERE = "If agents can use it, tell them: add it to NEWS in engine/src/whats-new.ts";
 
 function mind() {
@@ -36,7 +36,7 @@ function mind() {
 
 /** What a release says is new and agents are not told of: their person sees or does it, or it tells itself. By pull request. */
 const NOT_TOLD: Record<string, number[]> = {
-  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441],
+  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448],
   "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444],
   "told in every wake or by the tool when it matters": [305],
   "what happens when their person takes a connection away": [325],
@@ -147,9 +147,9 @@ test("one on its own hears of nothing that needs somebody", () => {
 test("what comes with a connection is told to who has one, by the names their person sees", () => {
   const ids = (connections: string[]) => whatsNew(mind().brain, { ...NOTHING, connections })!.ids.filter((i) => i !== "rules");
   const names = fs.readFileSync(path.join(HERE, "..", "..", ["kee", "per"].join(""), "src", "connection-kinds.ts"), "utf8");
-  for (const [name, id] of [["GitHub", "github"], ["YouTube", "numbers"], ["Instagram and TikTok", "numbers"]] as const) {
+  for (const [name, ...its] of [["GitHub", "github"], ["YouTube", "numbers", "publish-at"], ["Instagram and TikTok", "numbers", "publish-at"], ["ElevenLabs", "forms"]] as const) {
     assert.ok(names.includes(`name: '${name}'`), `${name} is called so`);
-    assert.deepEqual(ids([name]), [id]);
+    assert.deepEqual(ids([name]), its);
   }
   assert.deepEqual(ids(["E-mail"]), []);
 });
@@ -227,6 +227,6 @@ test("the one that looks after a home with others hears of all it can use, over 
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
   const told = [await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets"].includes(i)));
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at"].includes(i)));
   assert.deepEqual(told[2], []);
 });

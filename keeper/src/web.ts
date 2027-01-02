@@ -1077,7 +1077,7 @@ function makeSite(o: SiteOptions) {
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
-  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, features: null, experimental: [], agentTalks: false, choices: {} })
+  const setupState = (): SetupState => (setupData ? readSetup(setupData) : { setupDone: true, passwordChanged: false, features: null, experimental: [], agentTalks: false, ticketCards: true, choices: {} })
   /** `read`: readPlain for a file the creature can put something else in the place of. */
   const readJson = (path: string, read = (p: string) => readFileSync(p, 'utf8')): Record<string, unknown> | null => {
     try { const v = JSON.parse(read(path)); return v && typeof v === 'object' ? v : null } catch { return null }
@@ -1148,7 +1148,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, agentTalks: s.agentTalks, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
+    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, agentTalks: s.agentTalks, ticketCards: s.ticketCards, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1517,9 +1517,12 @@ function makeSite(o: SiteOptions) {
     } else if (step === 'talks') {
       if (Object.keys(d).length !== 1 || typeof d.agentTalks !== 'boolean') return json(res, 400, { ok: false, error: 'agentTalks must be true or false' })
       writeSetup(setupData, { ...s, agentTalks: d.agentTalks })
+    } else if (step === 'tickets') {
+      if (Object.keys(d).length !== 1 || typeof d.ticketCards !== 'boolean') return json(res, 400, { ok: false, error: 'ticketCards must be true or false' })
+      writeSetup(setupData, { ...s, ticketCards: d.ticketCards })
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
-    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, talks, mind, limits, day, safety or done' })
+    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, talks, tickets, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }

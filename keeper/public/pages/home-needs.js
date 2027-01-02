@@ -113,7 +113,7 @@ export async function many(steps, words) {
 const TASK = (t) => html`<li><b>${t.right ? 'Right' : t.right === false ? 'Wrong' : 'Not marked'}</b><span>${t.ask}</span>${t.said ? html`<span class="sf">“${t.said}”</span>` : ''}${t.why ? html`<span class="sm">${t.why}</span>` : ''}</li>`
 const files = (l) => (l?.length ? html`<p class="tg">${l.map((f) => fileLink(f, html`${icon('file', 18)}${f.name}`, { among: l, cls: 'tx' }))}</p>` : '')
 /** What it would send, as it is: the films and pictures of a call that waits. */
-const seenFiles = (id, l) => (l?.length ? html`<div class="nwm">${l.map((f) => { const src = `/api/asks/${encodeURIComponent(id)}/file/${f.n}`; return f.type.startsWith('video/') ? html`<video key=${f.n} src=${src} controls preload="metadata" playsinline aria-label=${f.name}></video>` : html`<img key=${f.n} src=${src} alt=${f.name}>` })}</div>` : '')
+const seenFiles = (id, l) => (l?.length ? html`<div class="nwm">${l.map((f) => { const src = `/api/asks/${encodeURIComponent(id)}/file/${f.n}`; return f.type.startsWith('video/') ? html`<video key=${f.n} src=${src} controls preload="metadata" playsinline aria-label=${f.name}></video>` : f.type.startsWith('audio/') ? html`<audio key=${f.n} src=${src} controls preload="metadata" aria-label=${f.name}></audio>` : html`<img key=${f.n} src=${src} alt=${f.name}>` })}</div>` : '')
 export async function wholeOf(it) {
   const w = it.wait
   if (w.call) {

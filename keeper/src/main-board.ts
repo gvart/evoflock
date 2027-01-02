@@ -26,7 +26,7 @@ import { rightsForCreature } from './rights-serve.ts'
 import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
-import { costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
+import { callForSteps, costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
 import { visit } from './site-visit.ts'
 import { isHome, readHome } from './home.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
@@ -133,17 +133,6 @@ async function lookAtConnections(): Promise<void> {
   const r = await helper({ do: 'connection-list' }, 1)
   if (r.ok && r.connect?.connections) kinds = kindsBy(r.connect.connections)
 }
-// a step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it
-function callForSteps(): void {
-  for (const c of projects.toCallOff()) projects.calledOff(c.step, c.job, jobs.callOff(c.job))
-  for (const c of projects.toCall()) {
-    try { projects.calledFor(c.step, jobs.callFor(c.by, c.who, c.text, c.files)) } catch (err) {
-      // whoever does the step sees to it, and may call it itself
-      projects.calledFor(c.step, 0)
-      console.error(`step ${c.step}: nobody could be called for it:`, (err as Error).message)
-    }
-  }
-}
 // who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
 const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
@@ -173,7 +162,7 @@ async function callForTasks(): Promise<void> {
 setInterval(() => {
   if (calling) return
   calling = true
-  try { callForSteps() } catch (err) { console.error('steps:', (err as Error).message) }
+  try { callForSteps(projects, jobs) } catch (err) { console.error('steps:', (err as Error).message) }
   callForTasks().catch((err) => console.error('tasks:', (err as Error).message)).finally(() => { calling = false })
 }, 3_000)
 const use = useFrom((id) => join(id === 1 ? creatureData : pathsOf(roots, id).data, 'brain.db'), systemNow)
