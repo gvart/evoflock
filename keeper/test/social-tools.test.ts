@@ -8,6 +8,8 @@ import { Readable } from 'node:stream'
 import { kindOf } from '../src/connection-kinds.ts'
 import type { Extension } from '../src/extension.ts'
 import { heldFiles } from '../src/held-files.ts'
+import { tellLate } from '../src/asks.ts'
+import { GOOGLE } from '../src/google-sign.ts'
 import { BUFFER, together } from '../src/tool-buffer.ts'
 import { FOLLOW, rolePages } from '../src/web-roles.ts'
 import { buffer } from './fixtures/buffer.ts'
@@ -416,4 +418,53 @@ test('a yes whose end nobody was told of, as the home stopped in between, is tol
   for (let i = 0; told.length < 3 && i < 100; i++) await new Promise((r) => setTimeout(r, 10))
   assert.match(told[2]!, /put c5 on YouTube\. Your person said yes, and it is done\.$/)
   assert.equal(owed.size, 0)
+})
+
+/** Home time that a test moves on; the tools read the same clock. */
+function clocked(t: TestContext) { const now = { t: Date.now() }; t.mock.method(Date, 'now', () => now.t); return { now, clock: { now: () => now.t, mono: () => performance.now() } } }
+const late = () => { const told: string[] = [], seen = new Set<string>(); return { told, chat: { tellsOnce: (id: string) => !seen.has(id) && !!seen.add(id), tellAnswer: (_: number, text: string, wakes: boolean) => { assert.equal(wakes, true); told.push(text) } } } }
+const asAsks = (l: any[]) => l.map((v) => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v }))
+const HOURS = 3_600_000, DAYS = 24 * HOURS
+
+test('a post waits 30 days for a yes, and whoever asked is told once that it lapsed', async (t) => {
+  const { now, clock } = clocked(t), b = await buffer(t), x = await world(t, 'buffer', { secret: 'SENTINEL-buffer-key' }, 'alone', {}, { patient: 60_000, clock }), l = late()
+  await x.free()
+  const { waits } = await x.use('post', { account: 'ch1', text: 'Low tide', made_with_ai: false, $files: [{ name: '1.jpg', data: Buffer.from('a').toString('base64') }] }), list = async () => (await x.person('')).asks
+  now.t += 29 * DAYS
+  assert.equal((await list())[0]!.state, 'waiting')
+  now.t += 2 * DAYS
+  const [a] = await list()
+  assert.deepEqual([a!.id, a!.state, a!.say, a!.lapsed], [waits, 'gone', 'nobody answered for 30 days', true])
+  tellLate(asAsks(await list()), l.chat); tellLate(asAsks(await list()), l.chat)
+  assert.equal(l.told.length, 1); assert.match(l.told[0]!, /^Your question was not answered: Post with .*"Low tide" \(c[0-9a-f]{12}\)\. Nobody answered for 30 days, so it was not done/)
+  assert.equal(b.posts.length, 0)
+})
+
+test('what went out is looked at again: a post that failed later and a film that is gone are told to whoever sent them, once', async (t) => {
+  const { now, clock } = clocked(t), x = await tube(t, 'ask', { patient: 60_000, clock }), l = late()
+  await (await x.sign()).end()
+  const put = async (title: string, more: object = {}) => { const f = await x.its.hand(x.file('tide.mp4', film(2000))), id = (await x.use('upload_video', { ...SAID, title, ...more, $files: [f] })).waits as string; x.g.id = `${title}000`; const a = (await x.person(`/${id}`, { yes: true })).ask; assert.equal(a.state, 'done', a.say!); return id }
+  /** The home looks in the background, so it is asked until that is there. */
+  const look = async (trouble?: string) => { let asks: any[] = []; for (let i = 0; i < 100; i++) { asks = (await x.person('')).asks; if (trouble ? asks.some((a) => a.trouble && a.shown.lines.some((y: any) => y.value === trouble)) : i > 5) break; await new Promise((r) => setTimeout(r, 25)) } tellLate(asAsks(asks), l.chat); return Object.fromEntries(asks.map((a: any) => [a.shown.lines.find((y: any) => y.name === 'Title').value, a.trouble ?? null])) }
+  const fine = await put('fine'), planned = await put('planned', { publish_at: new Date(now.t + 2 * DAYS).toISOString() }); await put('mine')
+  await put('gone'); await put('refused')
+  assert.ok(fine && planned)
+  // only the person sees them, as it was said: that is no trouble; the planned one is not looked at before its time
+  assert.deepEqual(await look(), { fine: null, planned: null, mine: null, gone: null, refused: null })
+  x.g.no.set('refused000', 'copyright'); now.t += HOURS
+  assert.deepEqual((await look('refused')).refused, 'YouTube turned it down: copyright')
+  x.g.gone.add('gone000'); now.t += DAYS
+  assert.match((await look('gone')).gone, /not on YouTube any more/)
+  now.t += 1.1 * DAYS
+  assert.match((await look('planned')).planned, /nobody but your person can see it, though it was to be public/)
+  // nobody can say while the service is away: then it is looked at again some hours later
+  const api = GOOGLE.api; GOOGLE.api = 'http://127.0.0.1:1'; x.g.gone.add('fine000'); now.t += 5 * DAYS
+  assert.equal((await look()).fine, null)
+  GOOGLE.api = api; now.t += 4 * HOURS
+  assert.match((await look('fine')).fine, /not on YouTube any more/)
+  await look()
+  assert.equal(l.told.length, 4); assert.match(l.told[0]!, /^Something you sent out after a yes is not as it should be now: Upload video with .*"refused" \(c[0-9a-f]{12}\)\. YouTube turned it down: copyright\. .*take_back.*waits for a new yes\.$/)
+  // what nothing is wrong with is forgotten as before
+  now.t += 9 * DAYS
+  assert.deepEqual(Object.keys(await look()), [])
 })

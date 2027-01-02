@@ -70,7 +70,8 @@ test('a team looks after a channel, and learns from its numbers', { timeout: 120
   r = await play({ Pia: async () => { assert.match((await came()).said, /Cut to one minute/, 'the name of one it called is no secret'); await builds(1, 'The film, one minute. Cut did the edit.')() }, Cleo: pass(1), Otto: posts(1, 'Low tide', 2) })
   assert.match(r.told.Otto!, /Yours to send out now: step 1.*It was to be: "A film for YouTube and Instagram\.".*"tide\.mp4" \(id /)
   assert.match(r.told.Otto!, /may take a yes of your person each time, also in a project that was handed over/)
-  // while both wait for the yes the others make the next one, and then nobody has anything to do
+  // while both wait for the yes the others make the next one (their person wants it as fast as they can), and then nobody has anything to do
+  await w.call('PATCH', '/team-projects/1', { rhythm: { out: null } })
   r = await play({ Pia: async () => { await pia.use('project_step', { do: 'take', step: 2 }); await pia.use('call_agent', { do: 'call', who: 'Cut', text: 'Cut it.' }) }, Cut: edit('late.mp4', 'Done.') })
   assert.deepEqual(r.idle, [])
   r = await play({ Pia: builds(2, 'The film.'), Cleo: pass(2), Otto: posts(2, 'Late', 1) })

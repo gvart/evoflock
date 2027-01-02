@@ -33,13 +33,13 @@ export const forgetOnTask = (keeperData: string): void => rmSync(file(keeperData
 
 /** Who waits for an answer of the person, looked up at most every ten seconds. While that cannot be read, or the calls that
  *  wait cannot, it is as it was: a time that stood still does not run on for that. */
-export function waitsForYou(list: () => Promise<{ asks?: { creature: number; state: string }[]; away?: true } | undefined>, now: () => number): () => Promise<Set<number>> {
+export function waitsForYou<A extends { creature: number; state: string }>(list: () => Promise<{ asks?: A[]; away?: true } | undefined>, now: () => number, /** gets each list as it was read */ seen?: (l: A[]) => void): () => Promise<Set<number>> {
   let at = -Infinity, who = Promise.resolve(new Set<number>())
   return () => {
     const was = who
     if (now() - at > 10_000) {
       at = now()
-      who = list().then((r) => (r?.asks && !r.away ? new Set(r.asks.filter((a) => a.state === 'waiting' || a.state === 'running').map((a) => a.creature)) : was), () => was)
+      who = list().then((r) => { if (r?.asks) try { seen?.(r.asks) } catch (err) { console.error('what came of questions:', (err as Error).message) } return r }).then((r) => (r?.asks && !r.away ? new Set(r.asks.filter((a) => a.state === 'waiting' || a.state === 'running').map((a) => a.creature)) : was), () => was)
     }
     return who
   }

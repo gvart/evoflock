@@ -3,6 +3,7 @@ import { Evoflock } from './evoflock.ts'
 import { kindsBy } from './wants.ts'
 import { readLives } from './lives.ts'
 import { leavesAt } from './temporary.ts'
+import { tellLate } from './asks.ts'
 import { readOnTask, waitsForYou } from './on-task.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -145,7 +146,7 @@ async function lookAtConnections(): Promise<void> {
 // who comes for tasks is called when a job waits for it, and goes when none does (on-task.ts)
 const OVER_MS = 2 * 60_000, hurried = new Set<number>()
 let calling = false, ticks = 0
-const whoWaits = waitsForYou(async () => (await helper({ do: 'ask-list' })).ask, systemNow)
+const whoWaits = waitsForYou(async () => (await helper({ do: 'ask-list' })).ask, systemNow, (l) => tellLate(l, chat))
 async function callForTasks(): Promise<void> {
   jobs.beat()
   const all = ticks++ % 20 === 0

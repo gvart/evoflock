@@ -174,6 +174,12 @@ export const BUFFERED: Tool[] = [
       const x = await accountOf(a, at), { type } = check(a, x, files), when = laterTime(a.publish_at, at)
       return { account: [...line('Account', `${x.name} on ${SERVICES[x.service]}`), ...line('Seen by', when === null ? 'Everyone' : fromThen(when, at)), ...(x.service === 'instagram' ? line('As', type === 'carousel' ? 'post with several pictures' : type) : [])], as: null, publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? `Yes, and ${SERVICES[x.service]} is told` : 'No') }
     },
+    async after(a, got, at) {
+      const x = (await accounts(at)).find((y) => y.id === a.account)
+      // one that is not among the newest any more was there
+      const p = x && (await posts(at, x.organization, x.id, 50)).find((y) => y.id === got.id)
+      return p?.status === 'error' ? `${x!.name} on ${SERVICES[x!.service]} did not take it: ${plain(p.error?.message) || 'no reason was given'}` : null
+    },
     async run(a, at, files) {
       const x = await accountOf(a, at), { film, type } = check(a, x, files), when = laterTime(a.publish_at, at, true), late = when === null && a.publish_at !== undefined, sent: { id: string; ready: boolean }[] = []
       forgotten(at, 'recent')

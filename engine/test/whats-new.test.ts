@@ -148,7 +148,7 @@ test("one on its own hears of nothing that needs somebody", () => {
 test("what comes with a connection is told to who has one, by the names their person sees", () => {
   const ids = (connections: string[]) => whatsNew(mind().brain, { ...NOTHING, connections })!.ids.filter((i) => i !== "rules");
   const names = fs.readFileSync(path.join(HERE, "..", "..", ["kee", "per"].join(""), "src", "connection-kinds.ts"), "utf8");
-  for (const [name, ...its] of [["GitHub", "github"], ["YouTube", "numbers", "publish-at", "side-by-side"], ["Instagram and TikTok", "numbers", "publish-at"], ["ElevenLabs", "forms"]] as const) {
+  for (const [name, ...its] of [["GitHub", "github"], ["YouTube", "numbers", "publish-at", "side-by-side", "sent-and-gone"], ["Instagram and TikTok", "numbers", "publish-at", "sent-and-gone"], ["ElevenLabs", "forms"]] as const) {
     assert.ok(names.includes(`name: '${name}'`), `${name} is called so`);
     assert.deepEqual(ids([name]), its);
   }
@@ -226,8 +226,8 @@ test("the one that looks after a home with others hears of all it can use, over 
   } });
   s.brain.setState("chat", "1");
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
-  const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
+  const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "find-old-steps", "started-once", "tickets-of-product", "service-errors"].includes(i)));
-  assert.deepEqual(told[3], []);
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "find-old-steps", "started-once", "tickets-of-product", "service-errors", "sent-and-gone"].includes(i)));
+  assert.deepEqual(told[4], []);
 });

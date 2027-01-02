@@ -440,6 +440,11 @@ export class Chat {
   /** A yes whose end its agent is still to be told, by the id of the question. */
   /** True: it was not noted, or was, before this. */
   owesAnswer(id: string, yes: boolean): boolean { return (yes ? this.run('INSERT OR IGNORE INTO meta VALUES (?, ?)', `yes:${id}`, String(this.now())) : this.run('DELETE FROM meta WHERE key = ?', `yes:${id}`)).changes === 1 }
+  /** What came of a question later on, such as that nobody answered it, is told once. True: it was not told before. */
+  tellsOnce(id: string): boolean {
+    this.run("DELETE FROM meta WHERE key LIKE 'late:%' AND CAST(value AS INTEGER) < ?", this.now() - 90 * 86_400_000)
+    return this.run('INSERT OR IGNORE INTO meta VALUES (?, ?)', `late:${id}`, String(this.now())).changes === 1
+  }
   owedAnswers(): string[] { return this.all("SELECT key FROM meta WHERE key LIKE 'yes:%' ORDER BY value").map((r) => (r.key as string).slice(4)) }
   /** Those who live now and whom it has met. */
   knownBy(id: number): number[] { return this.known().flatMap((k) => (k.a === id ? [k.b] : k.b === id ? [k.a] : [])) }
