@@ -154,7 +154,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* nobody passes their own work: what each is in the team, where a handed-in step is, and who built, checked and sent it out */ ['team', 'role', 'TEXT'], ['steps', 'station', 'TEXT'], ['steps', 'built_by', 'INTEGER'], ['steps', 'built_life', 'INTEGER'], ['steps', 'checked_by', 'INTEGER'], ['steps', 'checked_life', 'INTEGER'], ['steps', 'out_by', 'INTEGER'], ['steps', 'out_life', 'INTEGER'], ['steps', 'rounds', 'INTEGER NOT NULL DEFAULT 0'],
   /* the owner is not asked in it, but for what these words of theirs name */ ['projects', 'hands_off', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'involve', "TEXT NOT NULL DEFAULT '[]'"],
   /* how the thing it looks after works: see Page */ ['projects', 'page', 'TEXT'], /* with this the home signs when it asks a service of this team for its errors; the service knows only the public half */ ['projects', 'errors_key', 'TEXT'],
-  /* what its owner named at GitHub as they handed it over, as owner/project. Nobody changes it later, unlike the one on the page: see delivery() */ ['projects', 'handed_repo', 'TEXT'],
+  /* what its owner named at GitHub as they handed it over, as owner/project. Nobody changes it later, unlike the one on the page: see delivery() */ ['projects', 'handed_repo', 'TEXT'], /* whether it hears of new issues and failed builds there: see Starts.listen() */ ['projects', 'hears', 'INTEGER NOT NULL DEFAULT 0'],
   /* the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ ['steps', 'pull', 'TEXT'], ['steps', 'commit_sha', 'TEXT'],
   /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   /* it was put aside for now, and why; it rests until somebody takes it up again */ ['steps', 'aside', 'TEXT'],
@@ -904,6 +904,11 @@ export class Projects {
       this.tell(p, out, 'down', { words: said, wakes: true })
     })
   }
+  /** Handed over with a project at GitHub that its person named, kept going for good, and not told yet of what happens there. */
+  deaf(): { project: number; name: string; repo: string; lead: number; team: number[] }[] {
+    return this.all<Project & { handed_repo: string }>("SELECT * FROM projects WHERE state = 'running' AND endless = 1 AND hands_off = 1 AND handed_repo IS NOT NULL AND hears = 0").map((p) => ({ project: p.id, name: p.name, repo: p.handed_repo, lead: leadOf(p).creature, team: this.team(p).map((l) => l.creature) }))
+  }
+  hears(id: number): void { this.run('UPDATE projects SET hears = 1 WHERE id = ?', id) }
   /** The addresses at which services of teams tell their errors, to be asked now, with what the home signs. */
   dueFaults(): { project: number; url: string; ask: string; headers: Record<string, string> }[] {
     return this.all<Project & { errors_key: string | null }>(`SELECT * FROM projects p WHERE ${LOOKED_AFTER}`).flatMap((p) => (this.pageOf(p)?.places ?? []).flatMap((x) => {

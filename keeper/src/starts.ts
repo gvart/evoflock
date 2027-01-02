@@ -36,7 +36,8 @@ export type StartsOptions = {
   db: string; now(): number; chat(): Chat; people: People
   jobs: { check(text: string, who: unknown, namesOk: unknown): Life | null; begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView>; begunBy(start: number, key: string): number | null; get(id: number): JobView }
   /** the helper, which has the connections */ send(c: ConnectionCommand): Promise<Result>
-  /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { /** one that is open and the same: then it is counted there */ again?(project: number, v: { title: string; from: string }): number | null; add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean }
+  /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { /** one that is open and the same: then it is counted there */ again?(project: number, v: { title: string; from: string }): number | null; add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean
+    /** those that were handed over with a project at GitHub and hear nothing yet of what happens there; `hears` keeps that they do from now on */ handed?(): { project: number; name: string; repo: string; lead: number; team: number[] }[]; hears?(project: number): void }
   /** the folder whose files can start something; without it none can */ watch?: string
   log(payload: Record<string, unknown>): void
   /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
@@ -268,7 +269,7 @@ export class Starts {
     if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
     const { project } = JSON.parse(r.opts) as Opts
     // a program that fails over the same thing for everyone who comes must not use up the day, nor fill the list
-    if (project !== undefined && r.kind === 'call' && mark === undefined && this.o.tickets?.again?.(project, { title, from: r.name })) return { job: 0, again: true }
+    if (project !== undefined && (r.kind === 'builds' || (r.kind === 'call' && mark === undefined)) && this.o.tickets?.again?.(project, { title, from: r.name })) return { job: 0, again: true }
     this.room(r)
     if (project !== undefined) {
       // a team sees to it: whoever is in charge gets it as a step, and shares it out. It counts as job 0
@@ -317,6 +318,7 @@ export class Starts {
   async look(): Promise<void> {
     const ask = Math.abs(this.o.now() - this.asked) >= (this.o.askEvery ?? ASK_EVERY)
     if (ask) this.asked = this.o.now()
+    if (ask) await this.turn(() => this.listen()).catch((err) => console.error('starts: a project that was handed over:', err))
     const rows = this.all<Row>("SELECT * FROM starts WHERE is_on = 1 AND kind != 'call' ORDER BY id"), sites = ask ? await this.visits(rows.filter((r) => r.kind === 'site')) : new Map<number, Visited>()
     for (const { id } of rows) await this.turn(async () => {
       if (this.closed) return
@@ -329,6 +331,26 @@ export class Starts {
       }
       if (trouble !== r.trouble) this.run('UPDATE starts SET trouble = ? WHERE id = ?', trouble, id)
     }).catch((err) => console.error('starts:', err))
+  }
+  private tried = new Map<number, number>()
+  /** A team that was handed a project at GitHub hears of new issues and failed builds there, without its person setting that up. They are like any other start: the person can change them, switch
+   *  them off or delete them, and they don't come again. What cannot be read yet, such as before anybody of the team has a connection, is tried again in an hour. */
+  private async listen(): Promise<void> {
+    for (const p of this.o.tickets?.handed?.() ?? []) {
+      if (this.o.now() - (this.tried.get(p.project) ?? -Infinity) < 3_600_000) continue
+      this.tried.set(p.project, this.o.now())
+      const has = (kind: Kind) => this.all<Row>('SELECT * FROM starts WHERE kind = ?', kind).some((r) => { const o = JSON.parse(r.opts) as Opts; return o.project === p.project && o.repo?.toLowerCase() === p.repo.toLowerCase() })
+      try {
+        const through = (await this.connect({ do: 'connection-list' })).connections!.filter((c) => c.usable && /^github/.test(c.kind) && c.who.some((w) => p.team.includes(w))).map((c) => c.id)
+        let heard = false
+        for (const connection of through) try {
+          for (const [kind, name, text] of [['issues', 'New issues', 'A new issue in the project you look after.'], ['builds', 'Failed builds', 'A build of the main branch failed in the project you look after.']] as const) if (!has(kind)) await this.add({ kind, name: `${name}, ${p.repo}`.slice(0, 60), text, who: p.lead, namesOk: true, connection, repo: p.repo, project: p.project })
+          heard = true
+          break
+        } catch (err) { if (!(err instanceof No)) throw err }
+        if (heard) this.o.tickets!.hears!(p.project)
+      } catch (err) { if (!(err instanceof No)) throw err }
+    }
   }
   /** All sites at once, and before anybody's turn: one that answers late must not hold up a program that calls. */
   private async visits(rows: Row[]): Promise<Map<number, Visited>> {
@@ -369,7 +391,9 @@ export class Starts {
     const open = (await this.news(o, 'builds')).news.filter((n) => n.at >= mark.since && !mark.seen.includes(`${n.n}.${n.attempt}`)), of = (n: NewsItem) => `${o.repo} ${n.branch}@`
     // of several on one branch only the newest commit counts, and none that went through since
     const counts = new Map<string, NewsItem>()
-    for (const n of open) if (n.belongs && !n.mended && counts.get(of(n))?.commit !== n.commit) counts.set(of(n), n)
+    // a team that took over what failed for years knows that, and its own first changes do not end it: news is only what fails after it went through
+    const known = (n: NewsItem) => o.project !== undefined && n.red !== undefined && n.red <= mark.since
+    for (const n of open) if (n.belongs && !n.mended && !known(n) && counts.get(of(n))?.commit !== n.commit) counts.set(of(n), n)
     for (const n of open) {
       const id = `${n.n}.${n.attempt}`, branch = of(n)
       if (counts.get(branch) === n) {
