@@ -12,7 +12,7 @@ import { has } from '../lib/features.js'
 import { arranged, changedBy, inOrder, onOwnLook } from '../lib/own-look.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { farSays, stepNow } from '../lib/work-card.js'
+import { farSays, pieceOf, several, stepNow } from '../lib/work-card.js'
 import { clock, date } from '../lib/time.js'
 import { askedFor } from './home-needs.js'
 import { isTeam, loadTeam } from './home-team.js'
@@ -46,13 +46,15 @@ function waiting(cx) {
   return tile('w', cx.href('work'), says, html`${whose({ sign: c ? creature(c, 22) : icon('ask', 20), name: c ? nameOf(c) : 'Your home', from: c ? 'asks first' : '', right: html`<span class="k-chip need">Needs you</span>` })}${big(says, 'Answer in place, on the page Everything')}`, 'need')
 }
 const WORKS = ['awake', 'waking']
+/** So many messages of it were not read yet. */
+const unread = (c) => (has('talk') ? roomWith(c.id)?.unread ?? 0 : 0)
 /** `row`: what it waits for, of the list that needs you. Only words that it wrote are no reason to hurry. */
 function agent(cx, c, row) {
-  const st = stateOf(c), asks = !!row?.reasons.some((x) => x.kind !== 'wrote'), wrote = !!row && !asks, on = WORKS.includes(st.is) && !row
+  const st = stateOf(c), asks = !!row?.reasons.some((x) => x.kind !== 'wrote'), fresh = asks ? 0 : unread(c), wrote = (!!row && !asks) || fresh > 0, on = WORKS.includes(st.is) && !wrote && !asks, says = fresh > 1 ? `${fresh} new messages` : 'Wrote to you'
   const right = asks ? html`<span class="k-chip need">Needs you</span>` : wrote ? html`<span class="k-chip on">New</span>` : on ? live(cap(st.word)) : html`<span class="fr-q fr-s">${cap(st.word)}</span>`
   const last = has('talk') ? roomWith(c.id)?.last : null, said = last && last.creature !== null && last.kind === 'said' && !last.gone ? opening(last.text) : '', first = row ? firstOf(row) : null, words = row ? asked(first) : said, own = !row || wrote || first?.what === 'question'
   const entry = row && has('talk') ? allWaiting().find((x) => x.e.items.some((i) => String(i.id) === String(c.id))) : null
-  return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
+  return tile(`c${c.id}`, entry ? linkTo(entry.e) : fresh ? cx.href('talk', { sub: roomWith(c.id).id }) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? says : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? says : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on || fresh ? '' : 'calm')
 }
 /** Agents that stopped and ask nothing else: many at once have one cause, and are one tile; Everything starts them again. */
 const halted = (row) => !!row && row.reasons.some((x) => x.what === 'stopped') && row.reasons.every((x) => x.what === 'stopped' || x.kind === 'wrote')
@@ -61,14 +63,16 @@ function stopped(cx, l, all) {
   const says = `${all} agents have stopped`, rest = all - 2
   return tile('halt', cx.href('work'), says, html`${whose({ sign: creature(l[0], 22), name: nameOf(l[0]), from: `and ${all - 1} more`, right: html`<span class="k-chip need">Needs you</span>` })}${big(says, `${nameOf(l[0])}, ${nameOf(l[1])} and ${rest === 1 ? nameOf(l[2]) : `${rest} more`}. Start them again on the page Everything.`)}`)
 }
+/** How much of a project waits, counted as the menu counts it. */
+const waitsOf = (p) => (has('talk') && chat.loaded ? countOf(allWaiting().map((x) => x.e).filter((e) => String(e.items[0].wait?.project?.id) === String(p.id))) : 0)
 const AT = { planning: 'Makes the plan', paused: 'On pause' }
 function project(cx, x) {
-  const p = x.project, waiting = (house.projectWaits ?? []).filter((w) => String(w.project) === String(p.id)).length, waits = waiting > 0, now = stepNow(p), board = !p.alone && !p.endless
+  const p = x.project, waiting = (house.projectWaits ?? []).filter((w) => String(w.project) === String(p.id)), n = waitsOf(p) || waiting.length, waits = waiting.length > 0, now = stepNow(p), board = !p.alone && !p.endless
   // the answer first: how much of it waits for the person, before what it is at
-  const plain = AT[p.state] ?? (p.state === 'planned' ? (p.endless ? 'Its list waits for you' : 'The plan waits for your yes') : now?.title ?? farSays(p)), answer = waits && p.state !== 'planned' ? (waiting === 1 ? '1 waits for you' : `${waiting} wait for you`) : plain
+  const plain = AT[p.state] ?? (p.state === 'planned' ? (p.endless ? 'Its list waits for you' : 'The plan waits for your yes') : now?.title ?? farSays(p)), answer = waits && p.state !== 'planned' ? (n === 1 ? '1 waits for you' : `${n} wait for you`) : plain
   const of = p.endless ? 0 : p.of ?? 0, done = p.done ?? 0, going = now?.state === 'working'
-  const drawn = of > 0 && of <= 16 ? segs(Array.from({ length: of }, (_v, i) => (i < done ? 'ok' : i === done && going ? 'go' : '')), `${done} of ${of} ${board ? 'tickets' : 'steps'} done`) : ''
-  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, sinceSays(p) || (answer === plain ? farSays(p) : plain))}${drawn}`)
+  const l = (p.steps ?? []).filter((s) => s.state !== 'dropped'), drawn = of > 0 && of <= 16 ? segs(l.length === of ? l.map(p.state === 'planned' ? () => '' : pieceOf) : Array.from({ length: of }, (_v, i) => (i < done ? 'ok' : i === done && going ? 'go' : '')), `${done} of ${of} ${board ? 'tickets' : 'steps'} done`) : ''
+  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, sinceSays(p) || (answer === plain ? farSays(p) : waiting.length > 1 ? several(waiting) : plain))}${drawn}`)
 }
 function training(cx, l) {
   return tile(`t${l.name}`, cx.href('train'), `${l.name}, in training`, html`${whose({ sign: drafted(l.name, 22), name: l.name, from: 'in the Lab', right: live('Trains') })}${big('In training', doing(l))}`)
@@ -99,7 +103,7 @@ export default {
   async load(cx) { cx.state.off ??= onOwnLook(() => cx.draw()); return { team: isTeam() ? await loadTeam(cx) : null } },
   view(cx) {
     const all = living().filter((c) => !c.onTask), needy = new Map((house.needs?.creatures ?? []).map((r) => [String(r.id), r]))
-    const agents = [...all].sort((a, b) => Number(needy.has(String(b.id))) - Number(needy.has(String(a.id))) || Number(!!b.awake) - Number(!!a.awake))
+    const agents = [...all].sort((a, b) => Number(needy.has(String(b.id))) - Number(needy.has(String(a.id))) || Number(unread(b) > 0) - Number(unread(a) > 0) || Number(!!b.awake) - Number(!!a.awake))
     const off = agents.filter((c) => halted(needy.get(String(c.id)))), down = off.length >= MANY ? off : [], up = agents.filter((c) => !down.includes(c)), asking = up.filter((c) => needy.has(String(c.id))).length
     // also those that one agent does alone, which the menu lists with that agent
     const projects = [...shared(), ...(house.projects ?? []).filter((p) => p.alone && !OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p }))], lines = has('lab') ? (house.training?.lines ?? []).filter(atWork) : []

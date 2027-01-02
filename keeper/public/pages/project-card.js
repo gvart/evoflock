@@ -11,7 +11,7 @@ import { ago, DAY, long, when } from '../lib/time.js'
 import { sinceSays } from '../lib/since.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { rests, stepNow } from '../lib/work-card.js'
+import { pieceOf, rests, several, stepNow } from '../lib/work-card.js'
 import { change, face, KINDS_OF, nameIn, short, soon } from './jobs-parts.js'
 import { kindsOf } from './projects.js'
 import { isTeam } from './projects-team.js'
@@ -22,13 +22,14 @@ const here = (p) => p.steps.filter((s) => s.state !== 'dropped')
 const names = (n) => (n < 4 ? 24 : 21), TRIES = 24
 
 // ---- 1, whose it is
-function from(p) {
+function from(p, w = []) {
   if (p.endless) return p.startedAt ? `without an end, week ${Math.floor((Date.now() - p.startedAt) / (7 * DAY)) + 1}` : 'without an end'
   if (p.state === 'done') return `done ${when(p.endedAt)}`
   if (p.state === 'ended') return `ended ${when(p.endedAt)}`
   if (p.handsOff) return `handed over ${ago(p.createdAt)}`
   if (p.alone) return `from your talk, ${when(p.createdAt)}`
-  return p.time?.ready && p.state === 'running' ? `ready about ${soon(p.time.ready.about).replace('today at ', '')}` : `made ${ago(p.createdAt)}`
+  // while it waits for you, nobody knows when
+  return p.time?.ready && p.state === 'running' && !w.length ? `ready about ${soon(p.time.ready.about).replace('today at ', '')}` : `made ${ago(p.createdAt)}`
 }
 /** What is true now, never more: somebody is at work only while awake. */
 function right(p, w) {
@@ -49,7 +50,6 @@ function way(p, s) {
   const l = [['Build', 0], ...(role('checker') || at === 1 ? [['Check', 1]] : []), ...(role('operator') || at === 2 ? [['Send', 2]] : []), ['Live', 3]]
   return steps(l.map(([name, n]) => ({ name, state: n < at ? 'ok' : n === at ? 'go' : '' })))
 }
-const pieceOf = (s) => (s.state === 'done' ? 'ok' : ['asks', 'shown', 'stuck'].includes(s.state) || (s.state === 'ready' && !s.who) ? 'nd' : s.state === 'working' ? 'go' : '')
 function tries(p) {
   const l = here(p).filter((s) => s.state === 'done').slice(0, TRIES).reverse(), good = l.filter((s) => s.helped === 'yes').length
   // two tries are no picture yet
@@ -76,7 +76,7 @@ export function useOf(p) {
 }
 function waitSays(p, w) {
   const x = w[0], n = nameIn({ id: x.creature, name: p.team.find((t) => t.id === x.creature)?.name ?? null }), about = x.step ? short(x.step.title, 70) : ''
-  if (w.length > 1) return [`${w.length} things wait for you`, about || short(p.name, 70)]
+  if (w.length > 1) return [several(w), about || short(p.name, 70)]
   if (x.kind === 'plan') return [p.endless ? 'Its list needs your yes' : 'The plan needs your yes', `${p.of} ${p.endless ? 'to try' : p.of === 1 ? 'step' : 'steps'}${p.time?.minutes ? `, about ${long(p.time.minutes * 60_000)} of work` : ''}`]
   return { question: [`${n} asks you`, about], result: [about || 'A result', 'is ready to look at'], stuck: [`${n} is stuck`, about], yours: [about, 'is your turn'], money: ['What it may use is used up', 'Everybody waits'], still: [p.lead ? 'Nothing came for a day' : 'Nobody looks after it now', about] }[x.kind] ?? [short(x.text, 90), '']
 }
@@ -124,7 +124,7 @@ const mark = html`<span class="pjm" aria-hidden="true">${icon('jobs', 18)}</span
 export function projectCard(cx, p, w) {
   const pic = picture(p), use = useOf(p), [big, small] = nowSays(p, w), said = wordsOf(p, w), to = cx.href('projects', { sub: p.id }), talk = has('talk') && roomOf(p.room), sub = [small, use && !OVER.includes(p.state) ? use.words : ''].filter(Boolean).join(', ')
   return html`<li key=${`p${p.id}`} class="pjc k-up">${pic ? html`<a class="k-media pjp" href=${to} tabindex="-1" aria-hidden="true"><img src=${fileUrl(pic.f.id)} alt="" loading="lazy"><span class="k-tag">${short(pic.s.title, 34)}</span></a>` : ''}<div class="k-in">
-${whose({ sign: mark, name: 'Project', from: from(p), right: right(p, w) })}<h3><a href=${to}>${p.name}</a></h3>${stands(p)}
+${whose({ sign: mark, name: 'Project', from: from(p, w), right: right(p, w) })}<h3><a href=${to}>${p.name}</a></h3>${stands(p)}
 <div class="pjx">${use?.part != null && !OVER.includes(p.state) ? ring(use.part, { size: 48, big: `${Math.min(999, Math.round(use.part * 100))}%` }) : ''}<div><b>${big}</b>${sub ? html`<span class="sm">${sub}</span>` : ''}${sinceSays(p) ? html`<span class="sm">${sinceSays(p)}</span>` : ''}</div></div>
 <div class="pjt">${team(p)}<span>${leads(p)}</span></div>${said ? says(face(said.who, 22, { awake: true }), nameIn(said.who), said.text) : ''}
 <div class="k-acts"><a class="btn pri xs end" href=${to} aria-label=${`${first(p, w)}: ${p.name}`}>${first(p, w)}</a>${pauses(cx, p)}<span></span>${talk ? html`<a class="k-out" href=${cx.href('talk', { sub: p.room })} aria-label=${`The chat of ${p.name}`}>its chat ${icon('next', 14)}</a>` : ''}</div></div></li>`
@@ -133,7 +133,7 @@ ${whose({ sign: mark, name: 'Project', from: from(p), right: right(p, w) })}<h3>
 /** The same card at the head of its own page: wide, with all that can be done with it. `line`: how it stands, in a sentence. */
 export function projectTop(cx, p, w, { back = '', line = '', hidden = false, more = '', acts = '' } = {}) {
   const use = useOf(p), over = OVER.includes(p.state), said = w.length || over ? null : wordsOf(p, w), drawn = stands(p), title = hidden && !BEFORE.includes(p.state) && p.gives && p.gives !== p.name ? p.gives : p.name
-  return html`<header class="pjc wide k-up"><div class="k-in">${back}${whose({ sign: mark, name: 'Project', from: from(p), right: right(p, w) })}
+  return html`<header class="pjc wide k-up"><div class="k-in">${back}${whose({ sign: mark, name: 'Project', from: from(p, w), right: right(p, w) })}
 <div>${title === p.name ? html`<h1>${p.name}</h1>` : html`<h1 class="vh">${p.name}</h1><p class="pjg">${title}</p>`}</div>${more}
 ${drawn || (use && !over) ? html`<div class="pjs">${drawn}${use && !over ? html`<div class="pjx">${use.part != null ? ring(use.part, { size: 48, big: `${Math.min(999, Math.round(use.part * 100))}%` }) : ''}<div><b>${use.words}</b>${use.part != null ? html`<span class="sm">${p.endless ? `a new week begins ${soon(p.endless.reportAt)}` : `at the limit ${p.alone ? 'it waits' : 'everybody waits'} for you`}</span>` : ''}</div></div>` : ''}</div>` : ''}
 <div class="pjt">${team(p)}<p class="ss">${line}</p></div>${said ? says(face(said.who, 22, { awake: true }), nameIn(said.who), said.text) : ''}${acts ? html`<div class="tg">${acts}</div>` : ''}</div></header>`

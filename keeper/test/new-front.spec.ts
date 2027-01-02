@@ -162,3 +162,20 @@ test('with a screen reader: a tile says what stands on it, and the tab’s title
   expect(titles.length).toBe(2)
   expect(titles[0]).not.toBe(titles[1])
 })
+
+test('whoever wrote while you were away says so on Home, before those who only rest, and its tile opens the talk', async ({ page }) => {
+  // the newest of a home asks something, so one before it writes
+  const all = house; house = await demo({ size: 5 })
+  try {
+  const work = workIn(house)
+  for (const t of ['The boat is in.', 'The sails are dry.', 'I painted the mast.']) work.says(4, t)
+  const wrong = await enter(page), tile = page.getByRole('list', { name: 'Your home now' }).getByRole('link', { name: /^Rook, \d+ new messages$/ })
+  await expect(tile).toContainText('I painted the mast.')
+  await expect(tile).toContainText('New')
+  await tile.click()
+  await expect(page).toHaveURL(/#\/talk\/\d+$/)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click()
+  await expect(page.getByRole('list', { name: 'Your home now' }).getByRole('link', { name: /^Rook, \d+ new messages$/ })).toHaveCount(0)
+  expect(wrong).toEqual([])
+  } finally { await house.close(); house = all }
+})

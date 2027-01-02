@@ -67,6 +67,11 @@ ${['ready', 'good'].includes(st) && S.fix ? words(cx, { label: 'What should be d
 ${j.repeat ? html`<div class="tg jrep"><span class="lab">${j.series === 'on' && j.nextAt ? `Comes ${r ? 'again ' : ''}${soon(j.nextAt)}${j.left ? `. ${j.left === 1 ? 'One time was' : `${j.left} times were`} left out, as this one is not over` : ''}` : j.series === 'paused' ? 'On pause' : 'Stopped. It doesn’t come any more.'}</span>${j.series === 'stopped' ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'go')}>Start again</button>` : html`${pick({ value: j.repeat.days.join(), label: 'On which days', options: dayOptions(j.repeat.days.join()), onchange: (v) => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { days: v.split(',') } } }) })}<label class="vh" for="ht">At what time</label>${timeField({ id: 'ht', value: j.repeat.time, onchange: (v) => v !== j.repeat.time && change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { repeat: { time: v } } }) })}<button type="button" class="btn" onclick=${() => does(cx, j, j.series === 'paused' ? 'go' : 'pause')}>${j.series === 'paused' ? 'Go on' : 'Pause'}</button><button type="button" class="btn" onclick=${() => does(cx, j, 'stop')}>Stop it</button>`}${j.once ? html`<button type="button" class="btn" onclick=${() => does(cx, j, 'once')}>Do it once now</button>` : ''}</div>` : ''}
 ${['given', 'working', 'asks', 'cannot', 'gone', 'later'].includes(st) && !(j.repeat && !r) ? html`<div class="tg jac">${whoPick(cx, j)}${st === 'later' ? html`<button type="button" class="btn" onclick=${() => change(cx, (b) => patch(`/jobs/${j.id}`, b), { body: { when: 'now' } })}>Do it now</button>` : ''}${back}</div>` : j.repeat && j.series !== 'stopped' ? html`<div class="tg jac">${whoPick(cx, j)}</div>` : ''}`}</div>`
 }
+/** Of one that repeats: the results that came while nobody looked, each a press away. Older ones than ten are in the list of times. */
+function missed(cx, d) {
+  const S = cx.state, l = d.runs.filter((r) => S.missed?.includes(r.id) && r.result)
+  return l.length ? html`<section class="jms" aria-labelledby="jmsh"><h3 class="lab" id="jmsh">${l.length === 1 ? 'One more came' : `${l.length} more came`} since you last looked</h3><ul>${l.slice(0, 10).map((r) => html`<li key=${r.id}><button type="button" class="tx" aria-label=${`${r.result.title}, ${when(r.endedAt ?? r.since)}`} aria-pressed=${String(String(S.run) === String(r.id))} onclick=${() => cx.set({ run: String(S.run) === String(r.id) ? null : r.id, how: null, fix: false })}>${r.result.title}</button><span class="sm">${when(r.endedAt ?? r.since)}</span></li>`)}</ul></section>` : ''
+}
 /** What it cost, as far as there is a price. Null: not known yet, so nothing is said. */
 function cost(j, r) {
   const one = r?.cost, all = j.repeat && j.runs > 1 ? j.cost : null, part = 'on a plan or a free model, which has no price here'
@@ -115,16 +120,18 @@ export default {
     const id = idOf(cx)
     let one = null
     try { one = await get(`/jobs/${id}`, cx.signal) } catch (err) { if (err.status !== 404) throw err }
-    if (one?.job.run?.fresh && !document.hidden) void post(`/jobs/${id}/seen`).then(() => refresh(), () => {})
+    // kept while the page is open: from then on they count as seen
+    if (one?.job.missed) cx.state.missed ??= one.runs.slice(1).filter((r) => r.fresh && r.state === 'ready').slice(0, one.job.missed).map((r) => r.id)
+    if ((one?.job.run?.fresh || one?.job.missed) && !document.hidden) void post(`/jobs/${id}/seen`).then(() => refresh(), () => {})
     return { id, at: one }
   },
   turn(cx) {
-    Object.assign(cx.state, { run: null, how: null, said: false, fix: false, fx: '', files: [], edit: undefined })
+    Object.assign(cx.state, { missed: null, run: null, how: null, said: false, fix: false, fx: '', files: [], edit: undefined })
     cx.el.scrollTop = 0
     void cx.reload()
   },
   view(cx) {
     const d = cx.data, id = idOf(cx), one = d.id === id ? d.at : null
-    return html`<div class="mainx jbp j1" key="one"><div><h1 class="vh">One job</h1><a class="tx jbk" href=${cx.href('work')}>${icon('back', 18)}Work</a></div><section class="jpp" aria-label="The job">${one ? html`${paper(cx, one)}${under(cx, one)}` : d.id === id ? html`<div class="none"><h2>This job is not there any more</h2><p>It was taken off the list.</p></div>` : html`<div class="sk" style="height:220px;margin-top:52px"></div>`}</section></div>`
+    return html`<div class="mainx jbp j1" key="one"><div><h1 class="vh">One job</h1><a class="tx jbk" href=${cx.href('work')}>${icon('back', 18)}Work</a></div><section class="jpp" aria-label="The job">${one ? html`${paper(cx, one)}${missed(cx, one)}${under(cx, one)}` : d.id === id ? html`<div class="none"><h2>This job is not there any more</h2><p>It was taken off the list.</p></div>` : html`<div class="sk" style="height:220px;margin-top:52px"></div>`}</section></div>`
   },
 }

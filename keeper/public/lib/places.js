@@ -82,7 +82,8 @@ function busy(room) {
   if (!counted.by.has(k)) counted.by.set(k, count(room))
   return counted.by.get(k)
 }
-const count = (room) => { const all = { jobs: house.jobs, projects: { projects: house.projects ?? [], waiting: house.projectWaits }, starts: null }, p = partsOf(room === 'all' ? all : inPlace(all, room)); return p.you.length + p.way.length }
+// a project is one thing, however many of its steps wait: as many stand on the page, and the mark of what waits has its own number
+const count = (room) => { const all = { jobs: house.jobs, projects: { projects: house.projects ?? [], waiting: house.projectWaits }, starts: null }, p = partsOf(room === 'all' ? all : inPlace(all, room)); return new Set([...p.you, ...p.way].map((r) => (/^p\d/.test(r.group) ? r.group : r.key.replace(/^whole/, 'p')))).size }
 export function viewsOf(room) {
   const all = room === 'all', p = all ? null : placeOf(room), boards = (house.boards ?? []), out = []
   if (!all && (!p || p.kind === 'app')) return out

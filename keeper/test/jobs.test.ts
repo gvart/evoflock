@@ -633,3 +633,22 @@ test('hours in which the home was off are nobody\'s time at a job, also when it 
   next.beat(); now.t += MIN; next.beat()
   assert.equal(next.calls(me(2)).ms, c.ms + MIN, 'from then on it counts again')
 })
+
+test('of one that repeats, the results that nobody saw are counted until the job is looked at', () => {
+  const { jobs, act, now } = world(), seven = Date.UTC(2026, 11, 25, 6, 30)
+  const j = jobs.give({ text: 'The news', who: 2, repeat: { days: EVERY.days, time: '07:30' } }), missed = () => jobs.get(j.id).missed
+  const day = (n: number) => { now.t = seven + n * DAY; jobs.settle(); const was = missed(); act(2, 'take'); act(2, 'hand_in', { title: `Day ${n}`, text: 'News' }); return was }
+  day(0)
+  assert.equal(missed(), undefined, 'there is only the newest')
+  day(1); day(2)
+  assert.equal(missed(), 2)
+  assert.equal(day(3), 3, 'also while the next one is made')
+  jobs.see(j.id)
+  assert.equal(missed(), undefined)
+  day(4); day(5)
+  assert.equal(missed(), 1, 'only those since then')
+  jobs.good(j.id)
+  assert.equal(missed(), undefined, 'who answered the newest had the choice')
+  day(6)
+  assert.equal(missed(), undefined)
+})
