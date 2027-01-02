@@ -59,7 +59,7 @@ export default {
   leave(cx) { cx.state.off?.(); cx.state.off = null },
   view(cx) {
     const { list } = looks(), wrong = cx.state.wrong, bare = plain()
-    const add = html`<label class="btn${list.length ? '' : ' pri'} xcf">Add a look from a file<input type="file" class="vh" multiple accept=".json,application/json,.html,.css,.js,.mjs,.svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf,.txt" onchange=${(e, el) => void pickFile(cx, el)}></label>`
+    const add = html`<label class="btn${list.length ? '' : ' pri'} xcf">Add from a file<input type="file" class="vh" multiple accept=".json,application/json,.html,.css,.js,.mjs,.svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf,.txt" onchange=${(e, el) => void pickFile(cx, el)}></label>`
     return frame(cx, { title: 'Extensions', tabs: extensionTabs(cx, 'app'), line: list.length ? 'What changes how Evoflock looks. A change is tried first and goes back by itself unless you keep it.' : 'Extensions can change how Evoflock itself looks.', body: html`<div class="xcg">
 <section key="list">${wrong ? html`<div class="xcx" role="alert" key="wrong">${icon('warn', 18)}<div><b>It was not added.</b><ul>${wrong.map((w) => html`<li key=${w}>${w}</li>`)}</ul></div><button type="button" class="btn" onclick=${() => cx.set({ wrong: null })}>Close</button></div>` : ''}
 ${list.length ? html`<ul class="xcl" key="cards">${list.map(card)}</ul><div class="xct" key="add">${add}</div>` : html`<div class="xce" key="none"><p class="lead">None yet. A look gives the app other colours and corners. You try it for half a minute, and it stays only when you keep it.</p>${add}</div>`}</section>

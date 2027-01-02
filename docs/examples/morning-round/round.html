@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Who is awake</title>
+<style>
+  /* The app gives its colours in the address: ?look=dark&bg=…&text=…&quiet=…&line=…&acc=… */
+  body { margin: 0; padding: 18px; font: 15px/1.5 system-ui, sans-serif; background: var(--bg, #111); color: var(--text, #eee); }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  li { padding: 8px 0; border-top: 1px solid var(--line, #333); list-style: none; display: flex; justify-content: space-between; }
+  ul { margin: 0; padding: 0; }
+  small, p { color: var(--quiet, #999); }
+</style>
+<h1>Who is awake</h1>
+<p id="none">Waiting for the home. If nothing comes, say yes to “Let it see them” above this page.</p>
+<ul id="agents"></ul>
+<script>
+  // No network in here: the page gets everything from the app, as a message, and only what "rights" name
+  // and the person allowed.
+  const given = new URLSearchParams(location.search)
+  for (const name of ['bg', 'text', 'quiet', 'line', 'acc']) if (/^#[0-9a-f]{6}$/i.test(given.get(name) ?? '')) document.documentElement.style.setProperty(`--${name}`, given.get(name))
+  addEventListener('message', (e) => {
+    if (e.data?.evoflock !== 'home' || !Array.isArray(e.data.agents)) return
+    document.getElementById('none').hidden = true
+    const list = document.getElementById('agents')
+    list.replaceChildren(...e.data.agents.map((a) => {
+      const li = document.createElement('li'), name = document.createElement('b'), state = document.createElement('small')
+      name.textContent = a.name; state.textContent = a.state
+      li.append(name, state)
+      return li
+    }))
+  })
+</script>
+</html>
