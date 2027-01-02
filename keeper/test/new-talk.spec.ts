@@ -1007,6 +1007,27 @@ test('Find looks in the chat that is open first, and in every one when asked', a
   await expect(box.getByRole('listitem').first()).toContainText('for the other room')
 })
 
+test('with a slow home the box is free at once, messages go out in order, and one that does not go out is in the box again', async ({ page }) => {
+  await enter(page); const r = await room(page), line = page.locator('.body:not([inert]) .cgo'), to = `**/api/chat/rooms/${r.id}/messages`
+  let fails = false
+  await page.route(to, async (x) => { if (x.request().method() !== 'POST') return x.continue(); await new Promise((f) => setTimeout(f, 1200)); await (fails ? x.abort() : x.continue()) })
+  await words(page).fill('First to go'); await words(page).press('Enter')
+  await expect(words(page)).toHaveValue('', { timeout: 800 })
+  await expect(line).toContainText('First to go')
+  await words(page).fill('Second to go'); await words(page).press('Enter')
+  await words(page).press('Enter') // pressed twice: it goes out once
+  await expect(front(page)).toContainText('Second to go')
+  await expect(line).toHaveCount(0)
+  expect((await api<{ messages: { kind: string; text: string }[] }>(page, 'GET', `/chat/rooms/${r.id}/messages?limit=9`)).messages.filter((m) => m.kind === 'said').map((m) => m.text)).toEqual(['First to go', 'Second to go'])
+  fails = true
+  await words(page).fill('Lost on the way'); await words(page).press('Enter')
+  await expect(line).toContainText('Lost on the way')
+  await words(page).fill('and more')
+  await expect(words(page)).toHaveValue('Lost on the way\nand more')
+  await expect(line).toHaveCount(0)
+  await expect(page.getByRole('alert').first()).toBeVisible()
+})
+
 test('what was sent counts as sent, also when the chat can’t be read right after it', async ({ page }) => {
   await enter(page); const r = await room(page)
   await page.route(`**/api/chat/rooms/${r.id}/messages?*`, (x) => x.abort())
