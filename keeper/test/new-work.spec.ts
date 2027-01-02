@@ -270,6 +270,8 @@ test('agents that all stopped are one line with one press, and do not hide a que
   await expect(again).toContainText(/\d agents have stopped/)
   await expect(waits.getByRole('link', { name: /Review the data model/ })).toBeVisible()
   await expect(waits.getByText('Its program does not run.')).toHaveCount(0)
+  // together they are one thing to do, also in the number
+  await expect(waits.getByRole('heading')).toHaveText(`Waits for you ${await waits.getByRole('listitem').count()}`)
   await again.click()
   await expect.poll(() => told.length).toBeGreaterThan(3)
   // the page goes on asking while the house is closed after this

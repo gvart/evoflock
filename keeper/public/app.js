@@ -21,7 +21,7 @@ import { askShared, sharedWords } from './lib/published.js'
 import { purpose } from './lib/purpose.js'
 import { farSays, rests, stepNow } from './lib/work-card.js'
 import { draw, html, raw } from './lib/view.js'
-import { allWaiting, entriesIn, fromBefore, stops } from './lib/waiting.js'
+import { allWaiting, countOf, entriesIn, fromBefore, stops } from './lib/waiting.js'
 import { initEdge, showEdge, talkTo } from './edge.js'
 import { around } from './pages/app-frame.js'
 import { addedTabs, hasHero, ownTabs } from './pages/home-head.js'
@@ -73,7 +73,7 @@ function entryHere() {
   return route.name === 'projects' && !here.sub[0] ? 'projects' : (['jobs', 'talk', 'whiteboards'].includes(route.menu) || (route.menu === 'talks' && isPhone())) ? 'all' : route.menu
 }
 function menu() {
-  const at = entryHere(), me = chosen(), warn = house.needs?.machine?.length ?? 0, talk = has('talk'), all = talk ? allWaiting().map((x) => x.e) : [], waits = talk ? all.length : 0, hot = stops(all)
+  const at = entryHere(), me = chosen(), warn = house.needs?.machine?.length ?? 0, talk = has('talk'), all = talk ? allWaiting().map((x) => x.e) : [], waits = talk ? countOf(all) : 0, hot = stops(all)
   if (!isPhone()) return side(at, agentHere(), waits, warn, hot)
   const one = size() === 'one' && me, on = (m) => (at === m ? 'page' : null)
   const tab = (to, m, pic, name, n = 0, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span>${says === 'new' ? html`<span class="dt" aria-hidden="true"></span>` : html`<span class=${`wtn${hot ? '' : ' g'}`} aria-hidden="true">${n}</span>`}` : ''}</a>`

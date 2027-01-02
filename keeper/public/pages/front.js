@@ -6,7 +6,7 @@ import { head, live, num, segs, whose } from '../lib/parts.js'
 import { OVER, shared } from '../lib/places.js'
 import { chat, roomWith } from '../lib/chat.js'
 import { flat } from '../lib/rich.js'
-import { allWaiting, linkTo } from '../lib/waiting.js'
+import { allWaiting, countOf, linkTo, MANY } from '../lib/waiting.js'
 import { atWork, doing } from '../lib/trainings.js'
 import { has } from '../lib/features.js'
 import { arranged, changedBy, inOrder, onOwnLook } from '../lib/own-look.js'
@@ -27,7 +27,7 @@ const tile = (key, to, label, inner, cls = '') => html`<li key=${key}><a class=$
 const big = (answer, line) => html`<span class="fr-b"><b>${answer}</b>${line ? html`<span>${line}</span>` : ''}</span>`
 
 /** How many things wait: the number of the menu. What waits in a project is among them. */
-const waitsNow = () => (has('talk') && chat.loaded ? allWaiting().length : waitsIn(house.needs))
+const waitsNow = () => (has('talk') && chat.loaded ? countOf(allWaiting().map((x) => x.e)) : waitsIn(house.needs))
 /** What one says or asks, short, in its own voice. */
 const voice = (text) => html`<span class="fr-v sf">${text}</span>`
 /** How what was said begins: its first paragraph, without a table or code that follows. */
@@ -53,7 +53,7 @@ function agent(cx, c, row) {
   return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
 }
 /** Agents that stopped and ask nothing else: many at once have one cause, and are one tile; Everything starts them again. */
-const MANY = 3, halted = (row) => !!row && row.reasons.some((x) => x.what === 'stopped') && row.reasons.every((x) => x.what === 'stopped' || x.kind === 'wrote')
+const halted = (row) => !!row && row.reasons.some((x) => x.what === 'stopped') && row.reasons.every((x) => x.what === 'stopped' || x.kind === 'wrote')
 /** `all`: how many stopped, with those that have a tile of their own because they ask for something else too. */
 function stopped(cx, l, all) {
   const says = `${all} agents have stopped`, rest = all - 2

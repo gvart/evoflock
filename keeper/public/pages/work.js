@@ -6,6 +6,7 @@ import { usd } from '../lib/jar.js'
 import { roomOf } from '../lib/chat.js'
 import { has } from '../lib/features.js'
 import { byId, house, nameOf, refresh, takeProjects } from '../lib/house.js'
+import { halted, MANY } from '../lib/waiting.js'
 import { face as faceOf, titleOf } from '../lib/need-list.js'
 import { inPlace, placeOf } from '../lib/places.js'
 import { ago, clock, dayKey } from '../lib/time.js'
@@ -77,7 +78,6 @@ function projects(cx, p) {
   return html`<section aria-label="Projects"><div class="wph"><h2>Projects${views ? '' : html` <small>${p.active}</small>`}</h2>${views}</div>${p.cards.length ? html`<div class="wpj">${columns(p.cards).map((l, i) => html`<ul key=${i}>${l.map(([x, w]) => projectCard(cx, x, w))}</ul>`)}</div>` : html`<p class="sm">No project is active just now.</p>`}${p.more.length ? html`<ul class="wjs" aria-label="More projects">${p.more.map((r) => line(cx, r))}</ul>` : ''}</section>`
 }
 /** Several that stopped, as after a restart of the computer: one trouble and one press, so that it does not hide what is asked of you. */
-const halted = (x) => x.e.items[0].kind === 'failed' && x.e.items[0].reason?.what === 'stopped', MANY = 3
 const halt = (l) => { const names = l.map((x) => x.e.items[0].name); return html`<li key="halt"><button type="button" class="wyc w" onclick=${() => did(() => Promise.all(l.map((x) => of(x.e.items[0].id).post('/command', { do: 'wake-now' }))), 'Trying to start them again.').then((ok) => ok && refresh())}><span class="wyf">${faceOf(l[0].e.items[0], 64)}${icon('undo', 24)}</span><b>Start them again</b><span class="wyt">${names.length} agents have stopped</span><span class="sm">${names.slice(0, 2).join(', ')} and ${names.length - 2} more</span></button></li>` }
 /** Of one agent: the projects of several that it is part of, each with what it does there now. */
 const PART = { asks: 'asks you', shown: 'shows you', stuck: 'is stuck', working: 'at work' }
@@ -88,9 +88,9 @@ function partIn(cx, its) {
   return html`<section aria-label="In projects"><h2>In projects <small>${l.length}</small></h2><ul class="wjs">${l.map((p) => { const [what, how, need] = doing(p); return html`<li key=${p.id}><a class="wjl inp" href=${cx.href('projects', { sub: p.id })}><span class="wjf">${p.team.slice(0, 3).map((w) => whoIs(w, 24))}</span><span class="wjt el">${p.name}</span><span class="wjh"><span class="el">${what}${how ? html`, <span class=${need ? 'ned' : null}>${how}</span>` : ''}</span></span><span class="wjw sm el">${farSays(p)}</span></a></li>` })}</ul></section>`
 }
 function list(cx, d, parts, asks, its) {
-  const s = cx.state, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter(halted), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS), count = all.length + (many ? down.length - 1 : 0)
+  const s = cx.state, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter((x) => halted(x.e)), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x.e))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
   const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
-  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${count}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${count}</button>` : ''}</section>` : ''}
+  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
 ${any ? projects(cx, p) : ''}
 ${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
 ${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length}</span></button>`)}</div>

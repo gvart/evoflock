@@ -121,6 +121,7 @@ test('agents that all stopped are one tile, and one that stopped alone has its o
   const tiles = page.getByRole('list', { name: 'Your home now' }).getByRole('link'), one = tiles.filter({ hasText: '3 agents have stopped' })
   await expect(one).toHaveCount(1)
   await expect(one).toContainText('Start them again on the page Everything')
+  await expect(tiles.filter({ hasText: 'thing waits for you' })).toContainText('1 thing waits for you')
   await expect(tiles.filter({ hasText: 'Can’t work' })).toHaveCount(0)
   await one.click()
   await expect(page).toHaveURL(/#\/work$/)

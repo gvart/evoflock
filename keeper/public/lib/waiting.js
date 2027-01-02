@@ -39,6 +39,9 @@ export function allWaiting() {
   return made.all
 }
 export const entriesIn = (room) => allWaiting().filter((x) => String(x.room) === String(room)).map((x) => x.e)
+/** An agent whose program stopped. Many at once have one cause and one press that helps, so together they are one thing that waits. */
+export const halted = (e) => e.items[0].kind === 'failed' && e.items[0].reason?.what === 'stopped', MANY = 3
+export const countOf = (l) => { const n = l.filter(halted).length; return n < MANY ? l.length : l.length - n + 1 }
 export const stops = (l) => l.some((e) => e.part === 'stops')
 export const nameOfRoom = (room) => (room === APP ? 'Evoflock' : roomOf(room) ? roomName(roomOf(room)) : 'Talk')
 export const mark = (l) => (l.length ? html`<span class=${`pnn ${stops(l) ? 'w' : 'g'}`}>${l.length}<span class="vh"> waiting</span></span>` : '')
