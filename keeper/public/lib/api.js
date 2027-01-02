@@ -78,6 +78,8 @@ async function send(method, path, body, signal, at, early) {
   try { text = await res.text(); data = JSON.parse(text) } catch (err) { if (err.name === 'AbortError') { noAnswer(); throw err } /* else: not every answer has a body */ }
   // not the home's own words: whatever stands before it gave up waiting
   if (data === null && [502, 503, 504].includes(res.status)) noAnswer()
+  // a page of something that stands between: a sign-in of the network, a proxy. It is no answer, and nothing was done
+  if (res.ok && data === null && text.trim()) { noAnswer(); throw new Failed('Evoflock can’t be reached: something else answers at its address.', 0) }
   if (!res.ok || data?.ok === false) throw new Failed(data?.error ?? `It didn’t work (${res.status}).`, res.status, data)
   if (method === 'GET' && data !== null) keep(path, text, at)
   return data
