@@ -87,7 +87,7 @@ export const NEWS: readonly New[] = [
     text: "A video for YouTube, and a post for Instagram or TikTok, can now be planned: everyone sees it only from a time you name, and connection_guide shows how. So you can make several ahead, have the yes for each, and they come out one by one." },
   { id: "side-by-side", from: [455], when: (h) => connected(h, /^YouTube$/), tools: [],
     text: "The YouTube connection can put your last videos side by side, each in its own first days, with what is usual for the channel. Look at that before you choose the next video; connection_guide has it." },
-  { id: "timeline-file", from: [999], when: (h) => h.films, tools: ["timeline_file"],
+  { id: "timeline-file", from: [459], when: (h) => h.films, tools: ["timeline_file"],
     text: "timeline_file hands a film over for DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and your person gets one zip with timeline, files and subtitles. It makes subtitles alone too, also from the times ElevenLabs gives with a voice." },
 ];
 
