@@ -41,12 +41,14 @@ export type Saved = Prefs & {
   oldFine: string | null
   /** a house that is newer than this app, which was said once: its address, its version and that of the app */
   toldAhead: string | null
+  /** what was opened from evoflock.com while the app had no house yet: kept until there is one, also when the app or the computer starts anew for Docker */
+  opened: string | null
   /** since the app is dark at first: files from before hold 'system' although nobody chose it */
   darkFirst: boolean
 }
 export const DEFAULTS: Saved = {
   startWithComputer: false, onClose: 'live', onNap: 'wait', edge: true, tellWrote: true, tellNeeds: true, tellAsks: true, tellDone: true, tellDrew: false, key: 'Alt+Space', theme: 'dark', lookForUpdates: true,
-  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null, oldFine: null, toldAhead: null, darkFirst: true,
+  origin: null, bounds: null, away: [], pausedHere: [], pausedByClose: false, toldVersion: null, oldFine: null, toldAhead: null, opened: null, darkFirst: true,
 }
 
 const MODIFIERS = ['Control', 'Alt', 'Shift', 'Super', 'Command']
@@ -69,6 +71,7 @@ const VALID: { [K in keyof Saved]: (v: unknown) => boolean } = {
   origin: (v) => { try { return v === null || (typeof v === 'string' && originFrom(v) === v) } catch { return false } },
   bounds: (v) => v === null || (typeof v === 'object' && v !== null && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger((v as Record<string, unknown>)[k]))),
   away: strings, pausedHere: strings, pausedByClose: bool, toldVersion: (v) => v === null || typeof v === 'string', oldFine: (v) => v === null || typeof v === 'string', toldAhead: (v) => v === null || typeof v === 'string', darkFirst: bool,
+  opened: (v) => v === null || (typeof v === 'string' && /^#\/(?:agent|pair|version\/new)(?:\/@?[a-z0-9-]{1,60}){2,4}$/i.test(v)),
 }
 
 /** Only known choices with a value they can have; throws for anything else. */

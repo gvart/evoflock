@@ -678,6 +678,29 @@ test('the small chat has faces and commands, and shares what you began to write 
   expect(wrong).toEqual([])
 })
 
+test('the small chat keeps its place at the edge while words of yours are not sent, and finds a room whatever its accents', async ({ page }) => {
+  const wrong = await enter(page), load = () => page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+  const mine = (await api<{ room: { id: number; name: string } }>(page, 'POST', '/chat/rooms', { name: 'Łódź café', members: [1, 2] })).room
+  // more wrote than have room there
+  for (let i = 0; i < 7; i++) { const r = (await api<{ room: { id: number } }>(page, 'POST', '/chat/rooms', { name: `Loud ${i}`, members: [1, 2] })).room; v.say(2, r.id, 'Hello.') }
+  await page.evaluate(() => { location.hash = '#/c/2' }); await load()
+  await page.getByRole('button', { name: /^Everyone else/ }).click()
+  await page.getByRole('searchbox', { name: 'Find someone' }).fill('cafe lod')
+  await expect(page.locator('.ldr .go')).toHaveCount(1)
+  await page.locator('.ldr .go').click()
+  await page.getByLabel('Your words').fill('Half a sentence')
+  await page.keyboard.press('Escape')
+  const head = page.getByRole('button', { name: `Talk to ${mine.name}, your words are not sent yet` })
+  await expect(head).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Talk to Loud/ }).first()).toBeVisible()
+  await head.click()
+  await expect(page.getByLabel('Your words')).toHaveValue('Half a sentence')
+  await page.getByLabel('Your words').fill('')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: `Talk to ${mine.name}`, exact: true })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 test('when the words don’t come, it says so and tries again', async ({ page }) => {
   await enter(page)
   const { room: r } = await api<{ room: { id: number } }>(page, 'POST', '/chat/rooms', { name: 'Fog', members: [1, 2] })

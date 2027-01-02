@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { forBrowser, onThisComputer, originFrom, placeFromLink, sameOrigin } from '../src/address.ts'
+import { forBrowser, onThisComputer, originFrom, placeFromLink, whoIn, sameOrigin } from '../src/address.ts'
 
 test('an address is taken as a person types it, and only its origin is kept', () => {
   for (const [typed, origin] of [
@@ -29,4 +29,10 @@ test('a link of the app leads to the page of an agent, and nowhere else', () => 
 test('it knows whether the observatory is on this computer', () => {
   for (const here of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) assert.ok(onThisComputer(here), here)
   for (const there of [null, 'http://evoflock.local:8080', 'http://127.0.0.1.example:8080']) assert.ok(!onThisComputer(there), String(there))
+})
+
+test('who a place from a link is about', () => {
+  assert.deepEqual(whoIn('#/agent/@ada-l/marlow/3'), ['@ada-l/marlow'])
+  assert.deepEqual(whoIn('#/pair/@ada-l/marlow/@bo/oslo'), ['@ada-l/marlow', '@bo/oslo'])
+  assert.deepEqual(whoIn(''), [])
 })

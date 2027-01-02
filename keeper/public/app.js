@@ -4,7 +4,7 @@ import { atOnce, get, lookBack, of, onSignedOut } from './lib/api.js'
 import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat, unsent } from './lib/chat.js'
 import { colourOf, creature, drafted } from './lib/creature.js'
 import { atWork, lineOf } from './lib/trainings.js'
-import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, nameOf, onHouse, refresh, start, stateOf, stop, takesJobs, unborn, unset, untried, waitsIn } from './lib/house.js'
+import { askDrafts, askHome, askPlaces, byId, choose, chosen, house, living, mean, nameOf, onHouse, refresh, start, stateOf, stop, takesJobs, unborn, unset, untried, waitsIn } from './lib/house.js'
 import { has, hiddenBy, onFeatures, saveFeatures, features } from './lib/features.js'
 import { initKeyboard } from './lib/keyboard.js'
 import { initLook, onLook, size } from './lib/look.js'
@@ -305,9 +305,10 @@ async function open() {
   offAt = ''
   if (unset() && !BEFORE.includes(to?.page?.name)) {
     // a link from evoflock.com is offered again once somebody lives here
-    if (['agent', 'pair'].includes(to?.page?.name)) house.meant = location.hash
+    if (['agent', 'pair'].includes(to?.page?.name)) mean(location.hash)
     return location.replace(href('start'))
   }
+  if (house.meant && house.meant === location.hash) mean(null)
   if (!to) {
     const at = moved(location.hash)
     if (!at) return show(null, None('There is no such page', '#/', 'Go home'))

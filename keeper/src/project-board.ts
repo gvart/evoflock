@@ -83,7 +83,7 @@ export const NUMBERS = ['done', 'pace', 'sentBack', 'plan', 'waiting', 'open', '
 export type NumberId = typeof NUMBERS[number]
 /** `value` and `than` are counted in the same way: `than` is the seven days before, or what it is a part of. `unit`: how the page writes them. */
 export type NumberView = { id: NumberId; value: number | null; than: number | null; unit: 'count' | 'ms' | 'share' | 'usd'; against: 'before' | 'of' | 'limit' }
-export const PANELS = ['waits', 'board', 'lately', 'team', 'runs', 'tickets', 'bars', 'note', 'limits', 'files', 'extension'] as const
+export const PANELS = ['waits', 'board', 'lately', 'team', 'runs', 'tickets', 'bars', 'note', 'limits', 'files', 'money', 'extension'] as const
 export type PanelKind = typeof PANELS[number]
 /** `tickets`: those of one column or one of the team. `bars`: one number, day by day. `note`: words. `extension`: one part of the panel a connected extension brings to a project, by the extension's id and the part's name. */
 export type Panel = { kind: PanelKind; column?: string; who?: number; number?: NumberId; text?: string; extension?: string; part?: string }

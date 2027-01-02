@@ -24,6 +24,9 @@ const LINUX = [['look', 'See what is here'], ['parts', 'Fetch what runs a small 
 const SAME = { folders: 'start', runtime: 'start', ready: 'open' }
 const WHAT = { missing: 'Docker is missing', off: 'Docker is not running', denied: 'Docker does not let you in', kind: 'Docker is set up in another way', failed: 'That did not work' }
 function drawHere() {
+  const who = s.opened ?? []
+  $('opened').hidden = !who.length
+  $('opened').textContent = who.length ? `${who.join(' and ')} from evoflock.com ${who.length > 1 ? 'wait' : 'waits'} at the door until your home is ready.` : ''
   $('here-needs').textContent = s.home.way !== 'docker' ? 'The app sets everything up. No Docker is needed.' : `The app sets everything up. It needs ${s.platform === 'darwin' ? 'Docker Desktop, OrbStack or Colima' : s.platform === 'win32' ? 'Docker Desktop' : 'Docker'}.`
   const h = s.home, now = h.way === 'linux' ? h.step === 'ready' ? 'open' : h.step : SAME[h.step] ?? h.step, t = h.trouble
   $('here-title').textContent = h.old ? t ? 'The house is still the old version' : 'Bringing the house up to date' : h.open && !['parts', 'bodies'].includes(now) ? 'Opening the house' : h.open ? 'Bringing the house up to date' : 'Making a house on this computer'

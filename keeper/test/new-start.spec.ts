@@ -258,6 +258,10 @@ test('an agent that was opened from evoflock.com before the welcome is offered a
   })
   await enter(page, '#/agent/@ada-l/marlow')
   await expect(page).toHaveURL(/#\/start$/)
+  // it is said at once, and not forgotten when the app starts again on the way
+  await expect(page.getByText('@ada-l/marlow from evoflock.com waits at the door.')).toBeAttached()
+  await page.reload()
+  await expect(page.getByText('@ada-l/marlow from evoflock.com waits at the door.')).toBeAttached()
   await to(page, '#/start/2')
   await press(page, 'Start')
   await expect(page.getByRole('link', { name: /^See what you opened/ })).toHaveAttribute('href', '#/agent/@ada-l/marlow')

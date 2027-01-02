@@ -179,3 +179,22 @@ test('whoever wrote while you were away says so on Home, before those who only r
   expect(wrong).toEqual([])
   } finally { await house.close(); house = all }
 })
+
+test('a room in which something was written has a tile, until it was read', async ({ page }) => {
+  const wrong = await enter(page), api = (path: string, data: object) => page.request.post(`${house.base}/api${path}`, { data, headers: { origin: house.base } })
+  const room = (await (await api('/chat/rooms', { name: 'Harbour talk', members: [1, 2] })).json()).room.id
+  const { Chat } = await import('../src/chat.ts'), { join } = await import('node:path')
+  const c = new Chat(join(house.keeperData, 'board', 'chat.db'), Date.now, { ids: () => [1, 2, 3], name: (i) => ['Alba', 'Moss', 'Pip'][i - 1] ?? null, life: () => ({ id: 1, bornAt: 0, alone: false }) })
+  c.sayIn({ creature: 1, life: 1 }, room, 'The quay is dry.', []); c.sayIn({ creature: 2, life: 1 }, room, 'The **crane** is up.', []); c.close()
+  const tiles = page.getByRole('list', { name: 'Your home now' }), tile = tiles.getByRole('link', { name: 'Room Harbour talk, 2 new messages' })
+  await page.reload()
+  await expect(tile).toContainText('Moss wrote last')
+  await expect(tile).toContainText('The crane is up.')
+  expect(await sideways(page)).toBe(false)
+  await tile.click()
+  await expect(page).toHaveURL(new RegExp(`#/talk/${room}$`))
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click()
+  await expect(tiles).toHaveCount(1)
+  await expect(tiles.getByRole('link', { name: /^Room Harbour talk/ })).toHaveCount(0)
+  expect(wrong).toEqual([])
+})

@@ -40,3 +40,4 @@
 .pom { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: var(--sp-2) 0 0; border-top: 1px solid var(--line) } .pom h3 { margin: 0; font-size: var(--fs-1); font-weight: var(--fw-2); color: var(--t3) } .pom p { margin: 0 } .pom p.bad { color: var(--danger-t) } .pom .tx { justify-self: start }
 .pomb { display: flex; gap: 2px; height: 8px; border-radius: var(--r-1); overflow: hidden; background: var(--raised) } .pomb i { min-width: 0 } .pomb .pd { background: var(--ok) } .pomb .pr { background: var(--t3) }
 .pomf { display: grid; gap: var(--sp-1) } .pomf label { font-size: var(--fs-1); color: var(--t3) } .pomf input { width: 100%; min-width: 0 } .pomf .tg { margin-top: var(--sp-1) }
+.pom.own { margin: 0; padding: 0; border: 0 }

@@ -36,6 +36,9 @@ export function placeFromLink(link: string): string | null {
   return m ? `#/agent/@${m[1]}/${m[2]}${m[3] ? `/${m[3]}` : ''}` : null
 }
 
+/** Who such a place is about, as a person reads it: "@ada-l/juniper", or two of them. */
+export const whoIn = (place: string): string[] => place.match(/@[a-z0-9-]+\/[a-z0-9-]+/gi) ?? []
+
 /** Whether the observatory runs on this computer, so that its sleep is the creatures' sleep. */
 export function onThisComputer(origin: string | null): boolean {
   if (origin === null) return false
