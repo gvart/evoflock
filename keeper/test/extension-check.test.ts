@@ -143,3 +143,43 @@ test('a page of one’s own is opened as the app would: what it says before and 
   // an extension without a page of its own has none to open
   assert.match((await tryPages(ERRANDS)).lines.join('\n'), /brings no page of its own/)
 })
+
+test('the example with a choice: a try takes the first that the service names for the choice, and says what the tile and the board would show', async () => {
+  const at = join(import.meta.dirname, '../../docs/examples/greenhouse')
+  const r = await tryProgram(at), all = r.lines.join('\n')
+  assert.equal(r.ok, true, all)
+  assert.match(all, /choose\.house: a person is asked “House\?” with 2 to choose from \(North house, Glass house\)\. Tried here with "North house", as \{house\} = "north"/)
+  assert.match(all, /reads\.plants: 3 items/)
+  assert.doesNotMatch(all, /reads\.plants: wants/)
+  assert.match(all, /widget “Plants”: counts 1 thirsty, 2 fine/)
+  assert.match(all, /panel “Beds”: a board with the columns 2 Bed 1, 1 Bed 2/)
+  assert.match(all, /cards\.0: the link https:\/\/greenhouse\.example\/p\/4 gives .*"house":"north".*"id":"4"/)
+  assert.match(all, /buttons\.0 “Water it”: asks “Water it at Greenhouse, in your name\?”, and after the yes uses water_plant with \{"id":"4"\}/)
+  // a choice whose value the service never gives is named
+  const dir = mkdtempSync(join(tmpdir(), 'ext-')); cpSync(at, dir, { recursive: true })
+  const file = join(dir, 'evoflock-extension.json'), v = JSON.parse(readFileSync(file, 'utf8'))
+  v.reads.houses.pick.id = 'number'; writeFileSync(file, JSON.stringify(v))
+  const bad = await tryProgram(dir)
+  assert.equal(bad.ok, false)
+  assert.match(bad.lines.join('\n'), /reads\.houses\.pick\.id: no item has "number"\. An item has: id, name/)
+})
+
+test('what a home does not use yet is said with the check: a service with a key, and mentions, starts and news', () => {
+  const at = join(import.meta.dirname, '../../docs/examples/greenhouse')
+  const dir = mkdtempSync(join(tmpdir(), 'ext-')); cpSync(at, dir, { recursive: true })
+  const file = join(dir, 'evoflock-extension.json'), v = JSON.parse(readFileSync(file, 'utf8'))
+  assert.doesNotMatch(check(dir).lines.join('\n'), /yet/)
+  delete v.choose; delete v.cards; delete v.widget; delete v.panel
+  v.connect = { sign: 'key', base: 'https://greenhouse.example/v1', how: 'bearer' }
+  v.reads = { plants: { get: '/plants', items: 'plants', pick: { title: 'name' } } }
+  v.reads = { plants: { get: '/plants', items: 'plants', pick: { title: 'name' }, every: '15m' } }
+  v.news = { read: 'plants', say: '{new} new plants' }
+  writeFileSync(file, JSON.stringify(v))
+  const r = check(dir), all = r.lines.join('\n')
+  assert.equal(r.ok, true, all)
+  assert.match(all, /A home can’t connect it yet: nowhere can a person type the key/)
+  assert.match(all, /A home does not use "news" of an extension yet/)
+  // the shape of "leave" is said, not only that something is missing
+  v.leave = 'https://greenhouse.example/settings'; delete v.news; writeFileSync(file, JSON.stringify(v))
+  assert.match(check(dir).lines.join('\n'), /leave: the page where a person removes Evoflock at the service, as \{ "page": "https:\/\/…" \}/)
+})

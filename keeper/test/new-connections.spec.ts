@@ -682,3 +682,23 @@ test('a newer version that the home found is said in the list and leads to the u
   expect(put).toEqual([{ on: false }, { on: true }])
   expect(wrong).toEqual([])
 })
+
+test('the sheet of an extension for a service with only a key says that a home can’t take the key yet, and promises nothing', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const from = { owner: 'jo', repo: 'evoflock-greenhouse', commit: 'abc1234'.padEnd(40, '0'), path: '' }
+  await page.route('**/api/extension-look**', (route) => route.fulfill({ json: { from, about: { id: 'greenhouse', name: 'Greenhouse', version: '0.1.0', maker: 'jo', about: null }, adds: [], problems: [],
+    reach: { hosts: ['api.greenhouse.example'], sign: 'key', at: 'https://api.greenhouse.example/v1', program: null, alone: ['/plants'], reads: null, changes: [], holds: false, guide: 'Plants.', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } }))
+  await page.goto(`${house.base}/#/findmore`)
+  await page.getByRole('textbox', { name: /repository/i }).fill('jo/evoflock-greenhouse')
+  await page.keyboard.press('Enter')
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('heading', { name: 'Add “Greenhouse”?' })).toBeVisible()
+  await expect(sheet).toContainText('a service with a key, at https://api.greenhouse.example/v1')
+  await expect(sheet).toContainText('A home can’t take a key for an extension from a repository yet. You can add it, but nothing of it will show until that is built.')
+  await expect(sheet).not.toContainText('a tool server you connect')
+  await expect(sheet).toContainText('Nothing you see yet.')
+  if (process.env.PICS) await sheet.screenshot({ path: `${process.env.PICS}/sheet-key-service.png` })
+  for (const w of [1100, 390]) { await page.setViewportSize({ width: w, height: 844 }); const r = (await sheet.boundingBox())!; expect(r.x, `${w}`).toBeGreaterThanOrEqual(0); expect(r.x + r.width, `${w}`).toBeLessThanOrEqual(w) }
+  await sheet.getByRole('button', { name: 'Not now' }).click()
+  expect(wrong).toEqual([])
+})

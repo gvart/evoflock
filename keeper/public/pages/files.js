@@ -200,7 +200,7 @@ export default {
   leave(cx) { page = null; removeEventListener('pagehide', hide); unlook(cx); cx.state.sound?.el.pause(); cx.state.sound = null },
   drawn(cx) {
     const frame = cx.el.querySelector('.flv'), live = cx.state.live
-    if (frame && live?.url && !frame.firstChild) load(frame, live.url, 'Its web page, running', () => cx.state.live === live)
+    if (frame && live?.url && !frame.firstChild) load(frame, live.url, 'Its web page, running', () => cx.state.live === live, { key: `web:${cx.data?.project?.id ?? ''}:${live.path}` })
     const box = cx.el.querySelector('[data-fill]')
     if (!box || box.firstChild) return
     const d = cx.state.doc, id = cx.data.project.id, kind = box.dataset.fill, here = (p) => files(cx).some((f) => f.path === p)

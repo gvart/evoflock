@@ -40,6 +40,11 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    for a button that is not always there), a tile and the first things after the sign-in. Its `answers.json` says what
    the service's tools would answer, so `npm run check-extension -- <your folder> --run` fills the card and says what
    each button would do, without the service.
+   `docs/examples/greenhouse/` adds what a service with several teams or places needs: a choice the person makes once
+   (`choose`), a tile that counts and a project's board, both only of what was chosen.
+   In a home such an extension works with the tool server that the person connected under Services by signing in, at
+   exactly the address in `connect.at`. A service that has only a key can't be connected by an extension from a
+   repository yet, and `mentions`, `starts` and `news` are checked but not used yet: the check says so.
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
    file that the home runs in a closed box. It gives a card, a tile on Home and a panel for a project. Its `server.js`
    says in its first lines what a program must answer. `npm run check-extension -- <your folder> --run` starts your
@@ -61,7 +66,7 @@ until the person adds it again and says yes to its sheet.
 | --- | --- |
 | `extension` | `1`, the number of this format |
 | `id`, `name`, `version`, `maker`, `about` | who it is |
-| `connect` | `{ "sign": "mcp", "at": … }` for a tool server one signs in to, `{ "sign": "key", "base": …, "how": "bearer" }` for a key, `{ "sign": "none" }` with a program |
+| `connect` | `{ "sign": "mcp", "at": … }` for a tool server one signs in to, `{ "sign": "key", "base": …, "how": "bearer" }` for a key (not connected by a home yet), `{ "sign": "none" }` with a program |
 | `reaches` | every host that is called for it. Nothing else is called |
 | `guide` | what agents are told about the service, up to 6,000 letters |
 | `program` | a tool server of its own, which runs in a closed box (below) |

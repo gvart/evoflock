@@ -393,7 +393,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
       if (x.place !== 'menu') bad(`${at}.replaces`, 'only a screen of the menu stands in for a page')
     }
   })
-  if (v.leave !== undefined) { if (!isObj(v.leave)) bad('leave', 'a page is needed'); else { keys(v.leave, 'leave', ['page']); if (!web(v.leave.page)) bad('leave.page', 'an address that begins with https://') } }
+  if (v.leave !== undefined) { if (!isObj(v.leave)) bad('leave', 'the page where a person removes Evoflock at the service, as { "page": "https://…" }'); else { keys(v.leave, 'leave', ['page']); if (!web(v.leave.page)) bad('leave.page', 'an address that begins with https://') } }
   return out
 }
 
