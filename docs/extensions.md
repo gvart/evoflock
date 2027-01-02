@@ -43,8 +43,9 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    `docs/examples/greenhouse/` adds what a service with several teams or places needs: a choice the person makes once
    (`choose`), a tile that counts and a project's board, both only of what was chosen.
    In a home such an extension works with the tool server that the person connected under Services by signing in, at
-   exactly the address in `connect.at`. A service that has only a key can't be connected by an extension from a
-   repository yet, and `mentions`, `starts` and `news` are checked but not used yet: the check says so.
+   exactly the address in `connect.at`. `mentions`, `starts` and `news` are checked but not used yet: the check says so.
+   `docs/examples/harbour-weather/` is one for a service that has no sign-in, only a key: it reads by path, and its
+   `answers.json` names paths in place of tools ("A service with a key" below).
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
    file that the home runs in a closed box. It gives a card, a tile on Home and a panel for a project. Its `server.js`
    says in its first lines what a program must answer. `npm run check-extension -- <your folder> --run` starts your

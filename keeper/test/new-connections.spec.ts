@@ -729,6 +729,11 @@ test('an extension for a service with only a key: the sheet says the key is only
   if (process.env.PICS) await row.screenshot({ path: `${process.env.PICS}/key-row-set.png` })
   // a long line about the key is cut short; it never pushes the row's buttons out of the window
   { const r = (await row.boundingBox())!, b = (await row.getByRole('button', { name: 'Remove Greenhouse' }).boundingBox())!, v = page.viewportSize()!; expect(b.x + b.width).toBeLessThanOrEqual(r.x + r.width + 1); expect(r.x + r.width).toBeLessThanOrEqual(v.width) }
+  // the service says no to the key: the row says so, and changing the key is the bright button
+  Object.assign(key, { refused: true }); await page.reload()
+  await expect(row).toContainText('the service at api.greenhouse.example refused your key, which ends in 89ab, so it shows nothing new')
+  await expect(row.getByRole('button', { name: 'Change the key for Greenhouse' })).toHaveClass(/pri/)
+  delete (key as { refused?: boolean }).refused; await page.reload()
   // taken away again
   await row.getByRole('button', { name: 'Change the key for Greenhouse' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Take the key away' }).click()
