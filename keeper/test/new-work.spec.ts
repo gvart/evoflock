@@ -226,3 +226,50 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
     }
   }
 })
+
+test('the box for a team stands at the top with all it asks, and at the foot again for one', async ({ page }) => {
+  const wrong = await enter(page, '#/work')
+  await what(page).fill('A book about the sea')
+  const pickWho = async (name: string) => { await page.getByRole('combobox', { name: 'Who does it' }).click(); await page.getByRole('option', { name }).click() }
+  await pickWho('A team, together')
+  await expect(page.getByRole('button', { name: 'Make the plan' })).toBeInViewport({ ratio: 1 })
+  await expect(what(page)).toBeFocused()
+  await expect(page.locator('.wkf_')).toHaveCount(0)
+  await pickWho('Whoever fits best')
+  await expect(page.locator('.wkf_').getByRole('button', { name: 'Give it' })).toBeInViewport({ ratio: 1 })
+  // what is said about it does not lie over the box
+  await page.getByRole('button', { name: 'Give it' }).click()
+  // once it has come up
+  await expect.poll(async () => { const said = await page.locator('.cxt').boundingBox(), box = await page.locator('.wkf_ form').boundingBox(); return said!.y + said!.height - box!.y }).toBeLessThanOrEqual(0)
+  // a second line makes the box higher, and both are seen
+  await pickWho('A team, together')
+  await what(page).fill('A book about the sea'); await what(page).press('Enter'); await page.keyboard.type('eight pages')
+  expect(await what(page).evaluate((t: HTMLTextAreaElement) => [t.scrollTop, t.scrollHeight - t.clientHeight])).toEqual([0, 0])
+  // after a project the box asks for a job again
+  await what(page).press('Control+Enter')
+  await expect(page).toHaveURL(/#\/projects\/\d+$/)
+  await page.evaluate(() => { location.hash = '#/work' })
+  await expect(page.locator('.body:not([inert]) .wkf_').getByRole('combobox', { name: 'Who does it' })).toContainText('Whoever fits best')
+  expect(wrong).toEqual([])
+})
+
+test('agents that all stopped are one line with one press, and do not hide a question', async ({ page }) => {
+  busy()
+  await page.route('**/api/needs', async (r) => {
+    const a = await r.fetch(), v = await a.json(), stopped = (id: number, name: string) => ({ kind: 'failed', what: 'stopped', level: 'danger', at: Date.now() - 60_000, text: 'Its program does not run.', name, id })
+    const had = new Set(v.creatures.map((c: { id: number }) => c.id))
+    for (const c of v.creatures) c.reasons.unshift(stopped(c.id, c.name))
+    for (const [id, name] of [[3, 'Pip'], [4, 'Juno'], [5, 'Rook'], [6, 'Fern']] as const) if (!had.has(id)) v.creatures.push({ id, name, host: null, level: 'danger', at: 1, reasons: [stopped(id, name)] })
+    await r.fulfill({ json: v })
+  })
+  const told: string[] = []
+  await page.route('**/command', async (r) => { told.push(r.request().url()); await r.fulfill({ json: { ok: true } }) })
+  await enter(page, '#/work')
+  const waits = page.getByRole('region', { name: 'Waits for you' })
+  const again = waits.getByRole('button', { name: /Start them again/ })
+  await expect(again).toContainText(/\d agents have stopped/)
+  await expect(waits.getByRole('link', { name: /Review the data model/ })).toBeVisible()
+  await expect(waits.getByText('Its program does not run.')).toHaveCount(0)
+  await again.click()
+  await expect.poll(() => told.length).toBeGreaterThan(3)
+})

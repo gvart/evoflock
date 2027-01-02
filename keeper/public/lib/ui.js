@@ -101,6 +101,12 @@ export const toggle = ({ on, label, onchange, disabled = false }) => html`<butto
 
 // ---- a short message at the bottom, with Undo where something can be taken back
 let toast = null, toastTimer = 0
+/** Where you write at the foot of a page (Talk, Work, a project), a message stands above the box, also when the page changes under it. */
+function overBox() {
+  const box = document.querySelector('#page > .body:not([inert]) :is(.tcm, .wkf_ form)')?.getBoundingClientRect()
+  if (toast) toast.style.bottom = box && box.top > innerHeight / 2 ? `${Math.max(12, innerHeight - box.top + 12)}px` : ''
+}
+addEventListener('hashchange', () => { if (toast?.isConnected) for (const ms of [300, 900]) setTimeout(overBox, ms) })
 /** say('Paused.', { undo: () => resume() }) */
 export function say(words, { undo, bad = false } = {}) {
   toast?.remove(); clearTimeout(toastTimer)
@@ -110,8 +116,7 @@ export function say(words, { undo, bad = false } = {}) {
   line(words, undo)
   top().append(t)
   // where you write, it stands above the box and not on it
-  const box = document.querySelector('#page > .body:not([inert]) .tcm')?.getBoundingClientRect()
-  if (box) t.style.bottom = `${Math.max(12, innerHeight - box.top + 12)}px`
+  overBox()
   toastTimer = setTimeout(() => t.remove(), undo ? 8000 : 5000)
 }
 /** Does something and says what came of it: await did(() => post(...), 'Paused.') Gives the answer, or null when it failed. */

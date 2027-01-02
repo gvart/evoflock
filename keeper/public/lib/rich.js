@@ -102,3 +102,8 @@ export function question(text, head = (x) => html`<p class="nct">${x}</p>`) {
 export const table = (head, rows) => html`<div class="rtb" tabindex="0"><table><thead><tr>${head.map((c) => html`<th>${c}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${head.map((_, i) => html`<td>${r[i] ?? ''}</td>`)}</tr>`)}</tbody></table></div>`
 /** The same without its marks, for a line that only tells of it. */
 export const bare = (text) => text.replace(/```\w*|\*\*|~~|`/g, '').replace(/(?<![\w*\\])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])/g, '$1').replace(/^\s*(#{1,6}|>|[-*+])\s+/gm, '').replace(/\[([^\]\n]+)\]\(https?:[^)\s]+\)/g, '$1')
+/** The same in one line, for a list: the cells of a table one after the other. */
+export function flat(text) {
+  const t = bare(text), cells = t.replace(/\|(?:[ :]{0,5}-{2,}[ :]{0,5}\|)+/g, '|')
+  return (cells === t ? t : cells.replace(/[\s|]+/g, (x) => (x.includes('|') ? ', ' : ' ')).replace(/([:.!?]),/g, '$1')).replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '')
+}

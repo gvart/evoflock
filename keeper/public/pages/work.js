@@ -1,19 +1,20 @@
 // Everything (#/work), and the work of one agent (#/work/in/<its room>): what is for you, then each active project as a card (project-card.js; the finished ones on a press), the jobs of today as lines, and folded below them what
 // begins by itself, what comes later and what is done; and the form for something new. A press opens it: jobs.js, projects.js, starts.js.
-import { get } from '../lib/api.js'
+import { get, of } from '../lib/api.js'
 import { menuFor } from '../lib/menu.js'
 import { usd } from '../lib/jar.js'
 import { roomOf } from '../lib/chat.js'
 import { has } from '../lib/features.js'
-import { byId, house, nameOf, takeProjects } from '../lib/house.js'
+import { byId, house, nameOf, refresh, takeProjects } from '../lib/house.js'
 import { face as faceOf, titleOf } from '../lib/need-list.js'
 import { inPlace, placeOf } from '../lib/places.js'
 import { ago, clock, dayKey } from '../lib/time.js'
 import { hill, live, seg, segs } from '../lib/parts.js'
-import { icon, isPhone } from '../lib/ui.js'
+import { did, icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { chosen, form } from './jobs-form.js'
+import { chosen, form, spreads } from './jobs-form.js'
 import { able, copy, face, remove, short } from './jobs-parts.js'
+import { farSays } from '../lib/work-card.js'
 import { aboutWaits, linkTo, nameOfRoom, others } from './talk-waiting.js'
 import { appMark } from './talk-parts.js'
 import { projectCard } from './project-card.js'
@@ -37,7 +38,7 @@ function forYou(cx, r) {
 }
 /** What is asked in a chat and is no work: it is answered there. */
 const HOW_ = { stops: 'Your answer', calm: 'When you have a moment', look: 'Look at it', know: 'Good to know' }
-const asked = ({ e, room }) => html`<li key=${`e${e.key}`}><a class=${`wyc ${e.part === 'stops' ? 'w' : 'r'}`} href=${linkTo(e)}><span class="wyf">${e.items[0].id === null ? appMark(54) : faceOf(e.items[0], 64)}${icon(e.part === 'look' ? 'eye' : 'ask', 24)}</span><b>${HOW_[e.part]}</b><span class="wyt">${titleOf(e)}</span><span class="sm">${[nameOfRoom(room), e.at ? ago(e.at) : ''].filter(Boolean).join(', ')}</span></a></li>`
+const asked = ({ e, room }) => html`<li key=${`e${e.key}`}><a class=${`wyc ${e.part === 'stops' ? 'w' : 'r'}`} href=${linkTo(e)}><span class="wyf">${e.items[0].id === null ? appMark(54) : faceOf(e.items[0], 64)}${icon(e.part === 'look' ? 'eye' : 'ask', 24)}</span><b>${e.items[0].kind === 'failed' ? 'Can’t work' : HOW_[e.part]}</b><span class="wyt">${titleOf(e)}</span><span class="sm">${[nameOfRoom(room), e.at ? ago(e.at) : ''].filter(Boolean).join(', ')}</span></a></li>`
 const OVER = ['done', 'ended'], LOOP = 'M4 9a6.500 6.500 0 0 1 11.500-2.500L17 8M17 4v4h-4M16 11a6.500 6.500 0 0 1-11.500 2.500L3 12M3 16v-4h4', SOME_CARDS = 5
 /** So many projects are cards; the rest are lines below them. */
 const CARDS = 6, PIECES = 12
@@ -75,12 +76,23 @@ function projects(cx, p) {
   const to = (over) => () => cx.set({ over }), views = p.past ? seg([{ name: `Active ${p.active}`, on: !p.over, onclick: to(false) }, { name: html`<span>Finished ${p.past}${p.fresh ? html` <span class="nwd" role="img" aria-label="new"></span>` : ''}</span>`, on: p.over, onclick: to(true) }], 'Which projects') : ''
   return html`<section aria-label="Projects"><div class="wph"><h2>Projects${views ? '' : html` <small>${p.active}</small>`}</h2>${views}</div>${p.cards.length ? html`<div class="wpj">${columns(p.cards).map((l, i) => html`<ul key=${i}>${l.map(([x, w]) => projectCard(cx, x, w))}</ul>`)}</div>` : html`<p class="sm">No project is active just now.</p>`}${p.more.length ? html`<ul class="wjs" aria-label="More projects">${p.more.map((r) => line(cx, r))}</ul>` : ''}</section>`
 }
-function list(cx, d, parts, asks) {
-  const s = cx.state, p = sorted(d, parts, s.over), any = p.active + p.past > 0, all = [...asks.filter((x) => x.e.part === 'stops').map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS)
+/** Several that stopped, as after a restart of the computer: one trouble and one press, so that it does not hide what is asked of you. */
+const halted = (x) => x.e.items[0].kind === 'failed' && x.e.items[0].reason?.what === 'stopped', MANY = 3
+const halt = (l) => { const names = l.map((x) => x.e.items[0].name); return html`<li key="halt"><button type="button" class="wyc w" onclick=${() => did(() => Promise.all(l.map((x) => of(x.e.items[0].id).post('/command', { do: 'wake-now' }))), 'Trying to start them again.').then((ok) => ok && refresh())}><span class="wyf">${faceOf(l[0].e.items[0], 64)}${icon('undo', 24)}</span><b>Start them again</b><span class="wyt">${names.length} agents have stopped</span><span class="sm">${names.slice(0, 2).join(', ')} and ${names.length - 2} more</span></button></li>` }
+/** Of one agent: the projects of several that it is part of, each with what it does there now. */
+const PART = { asks: 'asks you', shown: 'shows you', stuck: 'is stuck', working: 'at work' }
+function partIn(cx, its) {
+  const l = (cx.data.projects?.projects ?? []).filter((p) => !p.alone && !OVER.includes(p.state) && p.team.some((w) => String(w.id) === String(its.id)))
+  if (!l.length) return ''
+  const doing = (p) => { if (p.state === 'planned' && String(p.lead?.id) === String(its.id)) return ['Its plan', 'waits for your yes', true]; const mine = p.steps.filter((x) => String(x.who?.id) === String(its.id)), now = ['asks', 'shown', 'stuck', 'working'].map((k) => mine.find((x) => x.state === k)).find(Boolean), next = mine.find((x) => x.state === 'ready'); return now ? [now.title, PART[now.state], now.state !== 'working'] : next ? [next.title, 'next', false] : [String(p.lead?.id) === String(its.id) ? 'Is in charge' : 'Has nothing there right now', '', false] }
+  return html`<section aria-label="In projects"><h2>In projects <small>${l.length}</small></h2><ul class="wjs">${l.map((p) => { const [what, how, need] = doing(p); return html`<li key=${p.id}><a class="wjl inp" href=${cx.href('projects', { sub: p.id })}><span class="wjf">${p.team.slice(0, 3).map((w) => whoIs(w, 24))}</span><span class="wjt el">${p.name}</span><span class="wjh"><span class="el">${what}${how ? html`, <span class=${need ? 'ned' : null}>${how}</span>` : ''}</span></span><span class="wjw sm el">${farSays(p)}</span></a></li>` })}</ul></section>`
+}
+function list(cx, d, parts, asks, its) {
+  const s = cx.state, p = sorted(d, parts, s.over), any = p.active + p.past > 0, down = asks.filter(halted), many = down.length >= MANY, all = [...(many ? [halt(down)] : []), ...asks.filter((x) => x.e.part === 'stops' && !(many && halted(x))).map(asked), ...p.you.map((r) => forYou(cx, r)), ...asks.filter((x) => x.e.part !== 'stops').map(asked)], few = s.cards ? all : all.slice(0, SOME_CARDS), count = all.length + (many ? down.length - 1 : 0)
   const folds = [['self', 'By themselves', LOOP], ['later', 'Not started', 'day'], ['done', 'Finished jobs', 'check']].filter(([k]) => p[k].length), open = folds.find(([k]) => k === s.open), l = open ? p[open[0]] : [], some = s.more ? l : l.slice(0, SOME)
-  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${all.length}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${all.length}</button>` : ''}</section>` : ''}
+  return html`${all.length ? html`<section aria-label="Waits for you"><h2>Waits for you <small>${count}</small></h2><ul class="wy">${few}</ul>${few.length < all.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ cards: true })}>Show all ${count}</button>` : ''}</section>` : ''}
 ${any ? projects(cx, p) : ''}
-${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">Nobody works on anything just now.</p>`}
+${p.jobs.length ? html`<section aria-label="Jobs today"><h2>Jobs today <small>${p.jobs.length}</small></h2><ul class="wjs">${p.jobs.map((r) => line(cx, r))}</ul></section>` : any ? '' : html`<p class="sm">${its ? `${nameOf(its)} has no job of its own just now.` : 'Nobody works on anything just now.'}</p>`}${its ? partIn(cx, its) : ''}
 ${folds.length ? html`<section class="wf"><div>${folds.map(([k, name, pic]) => html`<button type="button" aria-expanded=${String(s.open === k)} onclick=${() => cx.set({ open: s.open === k ? null : k, more: false })}>${icon(pic, 20)}<span class="el">${name}</span><span class="sm">${p[k].length}</span></button>`)}</div>
 ${open ? html`<ul aria-label=${open[1]}>${some.map((r) => row(cx, r))}</ul>${some.length < l.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ more: true })}>Show all ${l.length}</button>` : ''}` : ''}</section>` : ''}`
 }
@@ -119,9 +131,9 @@ export default {
     if (room !== null && !its) return html`<div class="none"><h1>No work of its own</h1><p>${roomOf(room) ? 'Work belongs to an agent or to a project. Here they only talk.' : 'There is no such place any more. What was said there is kept.'}</p><a class="btn pri" href=${roomOf(room) && has('talk') ? cx.href('talk', { sub: room }) : cx.href('work')}>${roomOf(room) && has('talk') ? 'Go to their talk' : 'See everything'}</a></div>`
     const can = its ? able().some((c) => c.id === its.id) : able().length > 0, any = p.any || asks.length > 0
     if (!can && !any) return html`<div class="none">${hill(4)}<h1>Work</h1><p>${its ? `${nameOf(its)} can’t take a job now.` : house.creatures.some((c) => c.alive) ? 'Nobody here can take a job now.' : 'Nobody lives here yet who could take a job.'}</p>${its ? '' : html`<a class="btn pri" href=${cx.href('birth')}>Wake one</a>`}</div>`
-    const box = can ? form(cx, !p.any, its?.id ?? null) : '', new_ = cx.sub[0] === 'new'
+    const box = can ? form(cx, !p.any, its?.id ?? null) : '', new_ = cx.sub[0] === 'new' || (!its && spreads())
     // the box stands at the foot as in Talk; over it, while there is nothing yet or a job is being written with a team, there is room
     return html`<div class="mainx jbp wk">${h1}${any && !new_ ? '' : box}
-${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks) : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
+${d.missing.length ? html`<p class="sm" role="status">The ${d.missing.join(' and the ')} can’t be shown just now.</p>` : ''}${any ? list(cx, d, p, asks, its) : its ? html`${partIn(cx, its)}${HOW}` : HOW}${room === null && has('talk') ? aboutWaits(cx.state, cx.draw) : ''}${any && !new_ && box ? html`<div class="wkf_">${box}</div>` : ''}</div>`
   },
 }

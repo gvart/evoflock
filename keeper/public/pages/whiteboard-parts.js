@@ -4,7 +4,7 @@ import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
 import { when } from '../lib/time.js'
 import { inline } from '../lib/rich.js'
-import { dialog, icon, say } from '../lib/ui.js'
+import { dialog, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
 const pic = (d, size = 16) => html`<svg class="ic" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d}/></svg>`
@@ -154,13 +154,15 @@ export async function earlier(cx, S, shown, done) {
 /** Shows a whiteboard, or one thing on it, in a room of Talk. Those in the room who are not on it are put on it. */
 export async function share(cx, b, item) {
   let rooms = []
-  try { rooms = (await get('/chat')).rooms.filter((r) => !r.closed) } catch (err) { return fail(err) }
+  try { rooms = (await get('/chat')).rooms.filter((r) => !r.closed && !r.among && (r.kind === 'room' || byId(r.creature)?.alive)) } catch (err) { return fail(err) }
   const name = (r) => r.name || (r.members ?? []).map((m) => nameOf(byId(m.creature)) || m.name || `Agent ${m.creature}`).join(', ') || nameOf(byId(r.creature)) || 'A room'
+  // the room that is on it first, then where something was said last
+  rooms.sort((x, y) => (y.id === b.room) - (x.id === b.room) || (y.last?.at ?? 0) - (x.last?.at ?? 0))
   let room = rooms[0]?.id ?? null, text = '', busy = false, whole = !item
   const label = item ? (item.data.title || item.data.text || item.data.caption || 'a thing').slice(0, 60).replace(/[\]\n]/g, ' ') : ''
   await dialog({ label: 'Share in Talk', view: (close, draw) => {
     const r = rooms.find((x) => x.id === room), missing = r && b.own === null ? r.members.filter((m) => !b.members.some((x) => x.creature === m.creature)) : []
-    return html`<h2 class="dlh">Share in Talk</h2>${rooms.length ? html`<label class="lab wbdl" for="wbsr">Where</label><select id="wbsr" class="fd wbdf" onchange=${(_e, s) => { room = Number(s.value); draw() }}>${rooms.map((x) => html`<option value=${x.id} ?selected=${x.id === room}>${name(x)}</option>`)}</select>
+    return html`<h2 class="dlh">Share in Talk</h2>${rooms.length ? html`<span class="lab wbdl" aria-hidden="true">Where</span>${pick({ id: 'wbsr', value: room, label: 'Where', options: rooms.map((x) => ({ value: x.id, label: name(x) })), onchange: (v) => { room = Number(v); draw() } })}
 ${item ? html`<fieldset class="wbfs"><legend class="lab">What</legend><label><input type="radio" name="wbwhat" ?checked=${whole} onchange=${() => { whole = true; draw() }}>The whole whiteboard</label><label><input type="radio" name="wbwhat" ?checked=${!whole} onchange=${() => { whole = false; draw() }}>Only “${label}”</label></fieldset>` : ''}
 <label class="lab wbdl" for="wbsx">Your words with it</label><input id="wbsx" class="fd wbdf" maxlength="500" value=${text} oninput=${(_e, t) => { text = t.value }}>
 ${b.own !== null ? html`<p class="sm">This one is ${nameOf(byId(b.own)) || 'an agent'}’s own: others in the room see the card, but cannot open it.</p>` : missing.length ? html`<p class="sm">${missing.map((m) => nameOf(byId(m.creature)) || `Agent ${m.creature}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} put on the whiteboard too, to look. The room stands as one row under who is on it, where you say what it may do.</p>` : ''}` : html`<p class="dlt">There is no room in Talk yet to share it in.</p>`}

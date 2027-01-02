@@ -184,9 +184,9 @@ for (const width of [1440, 1100]) test(`the mark in the menu lies behind the pla
   }
 })
 
-test('on a phone there are four places, and the rest is under More', async ({ page }) => {
+test('on a phone there are five places, and the rest is under More', async ({ page }) => {
   await enter(page, '#/c/1/story', { size: 'team', width: 320, height: 700 })
-  expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Everything', 'Projects', 'Agents', 'More'])
+  expect(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').locator('.el').allInnerTexts()).toEqual(['Home', 'Everything', 'Projects', 'Agents', 'More'])
   await expect(page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Story' })).toHaveAttribute('aria-current', 'page')
   const settings = page.getByRole('navigation', { name: 'Pages of Alba' }).getByRole('link', { name: 'Settings' })
   await settings.click()

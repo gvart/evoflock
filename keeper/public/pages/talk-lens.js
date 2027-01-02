@@ -1,27 +1,21 @@
-// Beside what is in front: the places to stand, who has heard it, what was said aside.
+// Beside what is in front: who has heard it, what was said aside.
 // Or, when you were away, what you missed.
 import { del, get, post } from '../lib/api.js'
 import { send, words } from '../lib/chat.js'
 import { lastOfYours, waitsFor } from '../lib/chat-state.js'
 import { canWake, wakeNow } from '../lib/chat-parts.js'
 import { colourOf } from '../lib/creature.js'
-import { byId, hearsAt, nameOf } from '../lib/house.js'
+import { byId, hearsAt } from '../lib/house.js'
 import { askable, spend, tooLittle } from '../lib/jar.js'
 import { media } from '../lib/media.js'
 import { rich } from '../lib/rich.js'
 import { when } from '../lib/time.js'
-import { did, icon, pick } from '../lib/ui.js'
+import { icon, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { all, who } from './talk-parts.js'
 
 /** What a message has besides its words and what came with it: "a question for all, 2 aside" */
 export const holds = (m, asides = 0) => [m.ask && !m.asks ? 'a question for all' : '', asides ? `${asides} aside` : ''].filter(Boolean).join(', ')
-function places(S, m) {
-  return html`<div key="ask"><h2 class="lab">Stand where you agree</h2>${m.ask.map((o, i) => {
-    const me = o.who.includes(0), n = o.who.length
-    return html`<button type="button" class="pnd" key=${i} aria-pressed=${String(me)} onclick=${() => did(() => words.answer(m.room, m.id, me ? null : i))}><span><b>${o.text}</b><span class="sm">${n === 0 ? 'Nobody yet' : n > 3 ? `${n} are here` : n === 1 && me ? 'You are here' : `${all(o.who.map((w) => (w === 0 ? 'you' : nameOf(byId(w)) || 'someone')))} ${n > 1 ? 'are' : 'is'} here`}</span></span><span class="fcs">${o.who.slice(0, 4).map((w) => html`<span class="fal" key=${w}>${who(w, 36)}</span>`)}</span></button>`
-  })}</div>`
-}
 /** Who has heard it, and when the others will. */
 function heard(m, room) {
   // how it is with your last words stands above the place where you write
@@ -46,7 +40,7 @@ function aside(S, m, l) {
 /** What is beside a message; '' when there is nothing. `asides`: what was said aside about it. */
 export function lens(S, m, room, asides) {
   if (!m || m.gone) return ''
-  return html`${m.ask && !m.asks ? places(S, m) : ''}${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
+  return html`${room.closed ? '' : heard(m, room)}${asides.length || S.asideOf === m.id ? aside(S, m, asides) : ''}`
 }
 
 // ---- what you missed

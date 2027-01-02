@@ -4,10 +4,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { wire } from "../src/packages.ts";
+import { browserAt, wire } from "../src/packages.ts";
 
 const at = (t: { after(f: () => void): void }) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "packs-"))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const put = (p: string, text: string) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+
+test("the shared browser is started by a program of its own, and one that was there before stays", (t) => {
+  const d = at(t), home = path.join(d, "home"), set = path.join(d, "set");
+  fs.mkdirSync(path.join(set, "browser", "chromium"), { recursive: true }); fs.mkdirSync(home);
+  fs.writeFileSync(path.join(set, "browser", "chromium", "chromium"), "#!/bin/sh\necho \"$LD_LIBRARY_PATH|$*\"\n", { mode: 0o755 });
+  const bin = browserAt(set, home);
+  assert.equal(execFileSync(browserAt(set, home), ["a b"], { encoding: "utf8" }).trim(), `${set}/browser/lib|--no-sandbox --disable-dev-shm-usage --disable-gpu a b`);
+  fs.writeFileSync(bin, "mine");
+  assert.throws(() => browserAt(set, home), /was not made by this/);
+});
 
 test("a folder is led to shared packages: programs of Node and of Python find them, and another call takes their place", (t) => {
   const d = at(t), home = path.join(d, "home"), shared = path.join(d, "shared");

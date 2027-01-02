@@ -68,6 +68,13 @@ test('things are put, find a free place, change, and go with their arrows', () =
   no(() => w.all.alter(b, w.me(2), a.id, {}), /what should change/)
   w.all.remove(b, w.me(1), a.id)
   assert.deepEqual(w.all.get(b, null)!.items.map((i) => i.id), [s.id, c.id, out.id], 'the arrow went with it')
+  const all = w.all.get(b, null)!.items.length
+  assert.equal(w.all.putBack(b, null, a.id).data.text, 'A very old keeper')
+  assert.ok(w.all.get(b, null)!.items.some((i) => i.id === line.id), 'and comes back with it')
+  assert.equal(w.all.get(b, null)!.items.length, all + 2)
+  no(() => w.all.putBack(b, null, 999), /no such thing/, 404)
+  w.all.remove(b, null, line.id); w.all.remove(b, null, a.id)
+  no(() => w.all.putBack(b, null, line.id), /no longer here/)
   no(() => w.all.alter(b, null, line.id, { label: 'x' }), /no such thing/, 404)
 })
 

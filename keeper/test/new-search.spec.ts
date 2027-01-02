@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { demo, type Demo } from './fixtures/demo.ts'
-import { change, enter, unreadable } from './fixtures/new-house.ts'
+import { change, enter, NEEDS, unreadable } from './fixtures/new-house.ts'
 
 let house: Demo
 test.beforeAll(async () => { house = await demo({ size: 12 }) })
@@ -111,4 +111,25 @@ test('every page that it can lead to is there', async ({ page }) => {
     await field(page).fill(q!)
     await expect(box(page).locator(`a[href="#/${to}"]`).first()).toBeVisible()
   }
+})
+
+test('what was said stands in the results as words, without signs for its form', async ({ page }) => {
+  house.brain(2, (db) => db.prepare("INSERT INTO messages (direction, text, at) VALUES ('out', ?, ?)").run('I compared **three harbours**:\n\n| Place | High |\n|---|---|\n| Dover | 06:12 |', Date.now()))
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' })
+  await page.evaluate(() => fetch('/api/chat'))
+  await page.keyboard.press('Control+k')
+  await field(page).fill('harbours')
+  await expect(row(page, /three harbours/)).toContainText('“I compared three harbours: Place, High, Dover, 06:12”')
+  expect(wrong).toEqual([])
+})
+
+test('what waits for you is found by its words, and opens where it is answered', async ({ page }) => {
+  await change(page, '/needs', NEEDS)
+  const wrong = await enter(page, house.base, '#/work', { size: 'lab' })
+  await page.keyboard.press('Control+k')
+  await field(page).fill('lamp book')
+  await expect(row(page, /^A lamp or a book/)).toContainText('needs you')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#\/talk\//)
+  expect(wrong).toEqual([])
 })

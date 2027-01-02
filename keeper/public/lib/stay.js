@@ -26,10 +26,10 @@ export function stays() {
       else if (up) self.end = false
       return had !== self.end
     },
-    /** Goes there without a jump. */
+    /** Goes there without a jump; far away at once, since anything drawn on a long way there would end it. */
     glide(view, top) {
       if (Math.abs(view.scrollTop - top) < 1) return
-      if (still()) { view.scrollTop = top; return }
+      if (still() || Math.abs(view.scrollTop - top) > 3 * view.clientHeight) { view.scrollTop = top; return }
       glided = Date.now(); view.scrollTo({ top, behavior: 'smooth' })
     },
     /** `room`: another one begins at its end. `last`: the newest, so that a new one glides in. `from`: how much of the top is

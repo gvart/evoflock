@@ -1147,7 +1147,7 @@ A feature that is switched off takes its view, or the flask, with it. `public/li
 ## Search
 
 Press Search in the menu, or `Ctrl K` (`Cmd K` on a Mac) on any page; on a phone it is at the top of More. It finds agents, work, whiteboards and files, what was said in Talk and on the boards, what
-they remember, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
+they remember, what waits for your answer, and pages, settings, connections and models. Up and down choose, Enter opens. The last row gives what you typed as a job to whoever fits best.
 
 | | |
 |---|---|
@@ -1281,6 +1281,7 @@ An endless surface for you and your agents (`#/whiteboards`): notes, text, shape
 | `PATCH /api/whiteboards/<id>` | `{title, about, add, remove, closed}`; `closed: true` archives it, `false` brings it back; with `add`, `level` says what those may do (0 look, 1 comment, 2 edit, 3 manage); `levels: {"<agent>": 0 to 3}` changes it for those on it; `room: <id of a room in Talk>` puts that room on it as one row with `level` (look when left out), `room: null` takes it off with all who came with it; `roomLevel: 0 to 3` changes what all of the room may do |
 | `POST /api/whiteboards/<id>/items` | a thing: `{kind, x, y, w, h, ...}`; `kind` is `note`, `text`, `shape`, `line`, `picture`, `doc`, `section`, `table` or `app` (with `title` and `html`) |
 | `PATCH`, `DELETE /api/whiteboards/<id>/items/<n>` | changes it (`draft: true` begins a new draft of a document; `html` a new version of an app, `version` an earlier one again), takes it away |
+| `POST /api/whiteboards/<id>/items/<n>/back` | puts back what was taken away, with the arrows that went with it |
 | `GET /api/whiteboards/<id>/items/<n>/drafts` | the drafts of a document, or the versions of an app without their pages |
 | `POST /api/whiteboards/<id>/items/<n>/live` | `{url, version}`: an address under `/canvas/` at which the app runs in a frame, for this login and half an hour. `?version=<n>`: an earlier one. Only from the app itself |
 | `GET`, `PUT /api/whiteboards/<id>/items/<n>/state` | what an app keeps: `{state, rev}`; `PUT {state}` keeps it and answers `rev` |
@@ -2332,6 +2333,7 @@ Programs often need packages from npm (Node) or PyPI (Python). An agent asks for
 - **Exact versions.** Each package is kept with its version and checksum, so it is the same next month. A version younger than three days is passed over, since most stolen packages are found by then. An agent that names no version gets the one that is here already.
 - **Nobody can change them.** The folder is read-only for all agents, and each set stands by itself: another version for one agent changes nothing for the others. The same file in two sets is kept once.
 - **Another processor.** A backup has the list with versions and checksums, not the packages. A home that moved to another computer fetches the same versions again, made for its processor, when an agent asks for them.
+- **A browser** comes the same way, for agents that look at pages, try what they built or film it: `use_packages` with `browser`. It is large, so you are asked for it once for the whole home, with its size, also by an agent that has the internet: 160 MB to download, 440 MB on the disk. Until a yes nothing is fetched and the image of the agents stays as it is. It is Chromium from Debian with its libraries and fonts, of which apt checks who signed them; no script of theirs runs. In the container it is started with `~/.local/bin/chromium`. It gives no internet: an agent without it opens only its own pages, such as files or a server it started itself. Of an old browser the holes are known, so while it is used the home fetches the newest about once a month, without another question. The walls that Chromium puts around each page need rights that nobody has in a container, so they are off, and the container is what keeps a harmful page in: one that breaks the browser could do what this agent can do. An agent that lives on the computer itself uses the browser of that computer. Chinese, Japanese and Korean fonts don't come along.
 - **Settings, Environments, Shared packages** shows them, their size and who uses them. You can remove any; an agent that needs it asks again. What nobody uses any more goes after 30 days. One set can have up to 3 GB.
 
 What this can't promise: a package is a program by somebody else. Its checksum says that it is the one from npm or PyPI, not that it is harmless. When a program uses it, it can do what that agent can do, and no more.
