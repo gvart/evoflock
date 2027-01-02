@@ -37,6 +37,7 @@ import { Afar, readTalk, withAfar } from './afar.ts'
 import { jobRoutes, type JobRoutes } from './web-jobs.ts'
 import type { Tested } from './job-fit.ts'
 import { holdsOf, reachOf, silent } from './reach.ts'
+import type { Looked } from './search.ts'
 import { searchRoutes, type Memory } from './web-search.ts'
 import { projectRoutes, type TeamProjects } from './web-projects.ts'
 import { whiteboardRoutes, type WhiteboardRoutes } from './web-whiteboards.ts'
@@ -2832,7 +2833,12 @@ function makeSite(o: SiteOptions) {
   const knows = (): string[] => knowsNow() ?? []
   const knowsNow = (): string[] | null => brain((db) => (db.prepare("SELECT substr(text, 1, 300) AS text FROM nodes WHERE archived = 0 AND kind IN ('belief', 'preference', 'skill', 'person', 'project') ORDER BY strength DESC, id DESC LIMIT 400").all() as { text: string }[]).map((r) => r.text))
   /** What is still on its mind and may have these words, the strongest first; null when it can't be read. */
-  const memoriesLike = (like: string[], most: number): Memory[] | null => brain((db) => db.prepare(`SELECT id, kind, substr(text, 1, ${TEXT_CAP}) AS text, created_at AS at FROM nodes WHERE archived = 0 ${like.map(() => 'AND text LIKE ?').join(' ')} ORDER BY strength DESC, id DESC LIMIT ?`).all(...like, most) as Memory[])
+  const memoriesLike = (l: Looked, most: number): Memory[] | null => brain((db) => {
+    // a brain is read by another thread, so what may fit is looked at here; a limit there would count what does not
+    const may = l.may('text'), rows = db.prepare(`SELECT id, kind, substr(text, 1, ${TEXT_CAP}) AS text, created_at AS at FROM nodes WHERE archived = 0 AND ${may.sql} ORDER BY strength DESC, id DESC LIMIT 20000`).all(...may.args) as Memory[], out: Memory[] = []
+    for (const r of rows) { if (out.length === most) break; if (l.in(r.text)) out.push(r) }
+    return out
+  })
   /** What it works on now, in its own words. */
   /** Its goals that are not reached, each with what is left to do; null when its brain can't be read. */
   const openGoals = () => brain((db) => goalsWithSteps(db, 200).filter((g) => g.status === 'active').map((g) => ({ text: g.text, steps: g.steps.filter((s) => s.status === 'pending').map((s) => s.text) })))
@@ -3222,10 +3228,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
       try { const v = s?.short(); return !s || !v || v.copy || v.state === 'empty' ? null : { id: c.id, name: v.name, alive: v.state !== 'dead', goals: v.state === 'dead' ? [] : s.goalsNow() } } catch (err) { console.error('web: creature', c.id, err); return null }
     } })),
     afar: () => (fed?.fed.creatures() ?? []).filter((c) => !c.copy).map((c) => ({ id: c.id, name: typeof c.name === 'string' ? c.name : null, alive: c.alive === true })),
-    memories: (id, like, most) => siteOf(id)?.memoriesLike(like, most) ?? null,
+    memories: (id, l, most) => siteOf(id)?.memoriesLike(l, most) ?? null,
     jobs: jobs.list, olderJobs: jobs.olderLike, projects: work.list, starts: () => starts?.list() ?? [], candidates: jobs.everyone, tests: testMarks,
     freshTalk: chat.fresh, rooms: () => chat.chat().rooms().map((r) => ({ id: r.id, kind: r.kind, name: r.name, closed: r.closed, members: r.members.map((m) => ({ id: chat.key(m.creature), name: m.name })) })),
-    said: (words, most) => chat.chat().find(words, { limit: most }), files: (like, most) => chat.chat().findFiles(like, most).map((x) => ({ ...x, creature: x.creature === null ? null : chat.key(x.creature) })), key: chat.key,
+    said: (l, most) => chat.chat().find(l, { limit: most }), files: (l, most) => chat.chat().findFiles(l, most).map((x) => ({ ...x, creature: x.creature === null ? null : chat.key(x.creature) })), key: chat.key,
     posts: boards.find, whiteboards: whiteboards.find, now: o.clock ?? systemNow, json: say,
   }) : undefined
   const handOver = chat && work && whiteboards ? handOverRoute({

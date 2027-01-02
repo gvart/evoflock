@@ -20,17 +20,17 @@ export type SearchContext = {
   here(): { id: number; read(): Here | null }[]
   /** those on paired computers */
   afar(): (Who & { alive: boolean })[]
-  /** what of its memories may fit, the strongest first; null when its brain can't be read */
-  memories(id: number, like: string[], most: number): Memory[] | null
-  jobs(): JobView[]; /** those too old for that list which may have the words */ olderJobs(like: string[], most: number): JobView[]; projects(): ProjectView[]; starts(): StartView[]
+  /** what of its memories fits, the strongest first; null when its brain can't be read */
+  memories(id: number, l: Looked, most: number): Memory[] | null
+  jobs(): JobView[]; /** those too old for that list which have the words */ olderJobs(l: Looked, most: number): JobView[]; projects(): ProjectView[]; starts(): StartView[]
   /** everyone who can be judged by earlier jobs, tests and what they know */
   candidates(tests: Map<number, Tested[]>): Candidate[]
   tests(): Promise<Map<number, Tested[]>>
   /** what was said in private is taken over from their brains first */
   freshTalk(): void
   rooms(): { id: number; kind: 'one' | 'room'; name: string | null; closed: boolean; members: Who[] }[]
-  said(words: string, most: number): WordView[]
-  files(like: string[], most: number): { word: number; room: number; name: string; at: number; creature: Key | null; by: string | null }[]
+  said(l: Looked, most: number): WordView[]
+  files(l: Looked, most: number): { word: number; room: number; name: string; at: number; creature: Key | null; by: string | null }[]
   /** a creature as the page names it */
   key(id: number): Key
   posts(l: Looked, most: number): PostFound[]
@@ -82,6 +82,8 @@ export function searchRoutes(c: SearchContext) {
     })
     for (const a of c.afar()) { const f = a.name === null ? null : l.fits(a.name); if (f !== null) hits.push({ fits: f, at: a.alive ? 1 : 0, item: { ...a, why: null } }) }
     const out = best(hits), has = new Set(out.map((x) => x.id))
+    // that one is asked with the words as they are, and had nothing to say
+    if (l.close) return out
     const good = goodAt(q, await (k.candidates ??= c.tests().then((t) => c.candidates(t)))) ?? []
     // everybody knows a little of many things: that counts only when nobody has more to do with it
     const more = good.flatMap((g) => { const why = g.why.find((w) => w.kind !== 'knows') ?? (out.length ? undefined : g.why[0]); return !has.has(g.id) && why ? [{ id: g.id, name: g.name, alive: true, why }] : [] })
@@ -90,7 +92,7 @@ export function searchRoutes(c: SearchContext) {
   }
   function work(l: Looked, all: () => ProjectView[]): Record<string, unknown>[] {
     const hits: Hit[] = []
-    for (const j of [...c.jobs(), ...c.olderJobs(l.like, MANY * 4)]) {
+    for (const j of [...c.jobs(), ...c.olderJobs(l, MANY * 4)]) {
       const r = j.run?.result, f = l.fits(j.text, [j.came?.name, j.came?.title, r?.title, r?.about, r?.text, ...(r?.files.map((x) => x.name) ?? []), ...(r?.items.map((x) => `${x.title} ${x.about}`) ?? [])].filter(Boolean).join('\n'))
       if (f !== null) hits.push({ fits: f, at: j.run?.since ?? j.createdAt, item: { kind: 'job', id: j.id, title: short(j.text), state: j.state, group: j.group, series: j.series, who: j.who, nextAt: j.nextAt, at: j.run?.since ?? j.createdAt } })
     }
@@ -109,7 +111,7 @@ export function searchRoutes(c: SearchContext) {
   function boards(l: Looked): Record<string, unknown>[] {
     const hits = c.whiteboards(l).map((b): Hit => ({ fits: b.fits, at: b.changedAt, item: { kind: 'whiteboard', id: b.id, title: b.title, closed: b.closed, members: b.members, text: b.text, at: b.changedAt } }))
     const rooms = open()
-    for (const f of c.files(l.like, MANY * 4)) {
+    for (const f of c.files(l, MANY * 4)) {
       if (!rooms.has(f.room)) continue
       const fits = l.fits(f.name)
       if (fits !== null) hits.push({ fits, at: f.at, item: { kind: 'file', id: f.word, room: f.room, title: f.name, who: f.creature === null ? null : { id: f.creature, name: f.by }, at: f.at } })
@@ -119,7 +121,7 @@ export function searchRoutes(c: SearchContext) {
   function talk(l: Looked): Record<string, unknown>[] {
     const rooms = open(), named: Hit[] = [], said: Hit[] = []
     for (const r of rooms.values()) { const f = r.kind === 'room' && r.name ? l.fits(r.name) : null; if (f !== null) named.push({ fits: f, at: 0, item: { kind: 'room', id: r.id, title: r.name, members: r.members } }) }
-    for (const w of c.said(l.words, MANY * 4)) {
+    for (const w of c.said(l, MANY * 4)) {
       const r = rooms.get(w.room)
       if (!r) continue
       said.push({ fits: 3, at: w.at, item: { kind: 'said', id: w.id, room: w.room, in: r.kind === 'room' ? r.name : null, with: r.kind === 'one' ? r.members[0]?.name ?? null : null, text: l.part(w.text), who: w.creature === null ? null : { id: c.key(w.creature), name: w.name }, at: w.at } })
@@ -133,7 +135,7 @@ export function searchRoutes(c: SearchContext) {
       if (!a.alive) continue
       await breath()
       if (gone()) break
-      const found = c.memories(a.id as number, l.like, EACH)
+      const found = c.memories(a.id as number, l, EACH)
       if (!found) { unread.push({ id: a.id, name: a.name }); continue }
       // each one's strongest first, so that nobody's many memories hide those of the others
       let n = 0
@@ -143,18 +145,22 @@ export function searchRoutes(c: SearchContext) {
   }
 
   async function answer(q: string, only: Part | null, gone: () => boolean) {
-    const l = lookFor(q), missing: Part[] = []
-    let unread: Who[] = []
+    const missing = new Set<Part>()
+    let unread: Who[] = [], close = false
     const parts: { part: Part; found: number; more: boolean; items: Record<string, unknown>[] }[] = []
     let asked: ProjectView[] | null = null
     const projects = () => asked ??= c.projects()
     const of: Record<Part, (l: Looked) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>> = { agents: (l) => agents(q, l, projects), work: (l) => work(l, projects), boards, talk, memories: async (l) => { const m = await memories(l, gone); unread = m.unread; return m.items } }
-    if (l) for (const part of only ? [only] : PARTS) {
+    const look = async (l: Looked) => { for (const part of only ? [only] : PARTS) {
       if (gone()) break
       // one thing that can't be read takes nothing from the others
-      try { const all = await of[part](l); if (all.length) parts.push({ part, found: Math.min(all.length, MANY), more: all.length > MANY, items: all.slice(0, only ? MANY : FEW) }) } catch (err) { console.error('web: search', part, err); missing.push(part) }
-    }
-    return { q, parts, missing, /** those whose memories were not looked through */ unread }
+      try { const all = await of[part](l); if (all.length) parts.push({ part, found: Math.min(all.length, MANY), more: all.length > MANY, items: all.slice(0, only ? MANY : FEW) }) } catch (err) { console.error('web: search', part, err); missing.add(part) }
+    } }
+    const l = lookFor(q)
+    if (l) await look(l)
+    // what comes close is an offer for when there is nothing else; what could not be read may have had the words themselves
+    if (l && !parts.length && !missing.size && !gone()) { await look(lookFor(q, true)!); close = parts.length > 0 }
+    return { q, parts, missing: [...missing], ...(close ? { /** nothing has the words as they were written, and this comes close */ close } : {}), /** those whose memories were not looked through */ unread }
   }
 
   return async (_req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<boolean> => {

@@ -9,6 +9,7 @@ import { plainSteps } from '../src/job-how.ts'
 import { nextTime, tonight, type Repeat } from '../src/job-times.ts'
 import { Jobs } from '../src/jobs.ts'
 import type { Step } from '../src/steps.ts'
+import { lookFor } from '../src/search.ts'
 
 const T0 = Date.UTC(2026, 11, 24, 9), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR // a Thursday
 function world() {
@@ -29,7 +30,9 @@ function world() {
   const heard = new Map<number, number>()
   const news = (id: number) => { const v = chat.next(me(id), heard.get(id) ?? 0, 0); chat.knows(me(id), 'jobs'); heard.set(id, v.seen); return v.events.filter((e) => e.kind === 'job').map((e) => [e.what, e.job, e.wakes]) }
   const file = (by: number | null, name: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); return chat.keep(id, by === null ? null : me(by), name, 1).id }
-  return { jobs, chat, now, who, me, act, news, file, comes }
+  /** the same jobs, for a program that begins anew */
+  const again = () => new Jobs(join(dir, 'jobs.db'), () => now.t, people, () => chat, () => 'Europe/Berlin')
+  return { jobs, chat, now, who, me, act, news, file, comes, again }
 }
 const no = (fn: () => unknown, m: RegExp, status?: number) => assert.throws(fn, (e) => e instanceof No && m.test(e.message) && (status === undefined || e.status === status), String(m))
 const EVERY: Repeat = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '07:30', zone: 'Europe/Berlin' }
@@ -583,8 +586,8 @@ test('finished jobs that are too old for the list are brought page by page, and 
   assert.deepEqual([over.length, jobs.olderThanList(), list.some((j) => j.id === waits)], [200, 7, true])
   const old = jobs.older(over.at(-1)!.id)
   assert.deepEqual([old.jobs.length, old.older, old.jobs.at(-1)!.id, old.jobs.some((j) => j.id === waits)], [7, 0, first, false])
-  const found = (...w: string[]) => jobs.olderLike(w.map((x) => `%${x}%`), 10).map((j) => j.id)
-  assert.deepEqual([found('kettle', 'balcony'), found('kettle', 'landlord'), found('letter', 'landlord'), found('plants'), found('shelf 204')], [[first], [], [second], [], []])
+  const found = (...w: string[]) => jobs.olderLike(lookFor(w.join(' '))!, 10).map((j) => j.id)
+  assert.deepEqual([found('kettle', 'balcony'), found('kettle', 'landlord'), found('letter', 'landlord'), found('uberlauf'), found('plants'), found('shelf 204')], [[first], [], [second], [second], [], []])
   jobs.remove(over[0]!.id)
   assert.equal(jobs.olderThanList(), 6, 'one moves up into the list')
 })
@@ -606,4 +609,27 @@ test('a page that was left open does not answer what it never showed', () => {
   no(() => jobs.again(j.id, { text: 'Once more' }, result), /changed since you looked/, 409)
   // an older page says nothing of it, and is taken as before
   assert.equal(jobs.good(j.id, null).state, 'good')
+})
+
+test('hours in which the home was off are nobody\'s time at a job, also when it begins anew', () => {
+  const { jobs, now, comes, me, act, again } = world()
+  comes.set(2, true)
+  const { task } = jobs.call(me(1), { who: 2, text: 'Cut the film' }) as { task: number }
+  for (let i = 0; i < 60; i++) { jobs.beat(); now.t += 3000 }
+  act(2, 'take', { job: task })
+  for (let i = 0; i < 60; i++) { jobs.beat(); now.t += 3000 }
+  assert.equal(jobs.calls(me(2)).ms, 3 * MIN)
+  // the computer sleeps for two days and wakes: the same program goes on
+  now.t += 2 * DAY
+  jobs.beat(); jobs.settle()
+  assert.deepEqual(jobs.calls(me(2)).work, true, 'it is not given up for a day without a word')
+  assert.ok(Math.abs(jobs.calls(me(2)).ms - 3 * MIN) < 5000)
+  // the power goes, and a new program begins on what was kept
+  now.t += 3 * HOUR
+  const next = again()
+  next.beat(); next.settle()
+  const c = next.calls(me(2))
+  assert.ok(c.work && Math.abs(c.ms - 3 * MIN) < 35_000, String(c.ms))
+  next.beat(); now.t += MIN; next.beat()
+  assert.equal(next.calls(me(2)).ms, c.ms + MIN, 'from then on it counts again')
 })

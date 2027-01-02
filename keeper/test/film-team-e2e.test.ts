@@ -118,3 +118,19 @@ test('one video, from a sentence in Talk to its first numbers', async (t) => {
   await lena.use('say', { text: 'The first three days: 1,204 views.' })
   await quiet(3, 60 * MINUTE)
 })
+
+test('the power goes while the film is cut: hours later whoever was called goes on, and is not stopped for the time in between', async (t) => {
+  const w = await world(t), { lena, cut } = w
+  for (let i = 0; i < 2; i++) await w.minute()
+  await w.call('POST', `/chat/rooms/${w.chat.roomWith(lena.id)}/messages`, { text: 'Have it cut.' })
+  await w.minute({ Lena: async () => { await lena.use('call_agent', { do: 'call', who: 'Cut', text: 'Cut it to one minute.' }) } })
+  let begun = false
+  for (let i = 0; i < 5 && !begun; i++) await w.minute({ Cut: async () => { await cut.use('job', { do: 'take' }); begun = true; cut.put('film.mp4', 'half of i'); await w.restart(3 * 60 * MINUTE); await new Promise(() => {}) } })
+  assert.ok(begun)
+  let told = ''
+  for (let i = 0; i < 5 && !told; i++) told = (await w.minute({ Cut: async () => { await cut.use('job', { do: 'hand_in', text: 'Cut to one minute.', files: [cut.put('film2.txt', 'whole')] }) } })).Cut ?? ''
+  assert.match(told, /cut off before you could rest\. You were unconscious for about 3 hours/); assert.match(told, /You are at it/)
+  let back = ''
+  for (let i = 0; i < 5 && !back; i++) back = (await w.minute()).Lena ?? ''
+  assert.match(back, /handed in the task you called it for.*Cut to one minute\./); assert.doesNotMatch(back, /stopped after/)
+})
