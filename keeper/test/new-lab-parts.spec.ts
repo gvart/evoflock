@@ -18,12 +18,15 @@ for (const width of [1440, 960, 390, 320]) test(`the lab leads to its eight part
     await new Promise((r) => { css.onload = r; document.head.append(css) })
     house.labWaits = 2
     const el = document.createElement('div'); el.className = 'body'; document.getElementById('page')!.replaceChildren(el)
-    draw(el, labPage({}, 'family', [html`<h2>Who comes from whom</h2>`, glass(html`<p>Glass</p>`, { height: 300, label: 'The family' })], html`<h2>Beside it</h2>`))
+    draw(el, labPage({ state: {}, el }, 'family', [html`<h2>Who comes from whom</h2>`, glass(html`<p>Glass</p>`, { height: 300, label: 'The family' })], html`<h2>Beside it</h2>`))
   })
   await expect(page.locator('#page h1')).toHaveText('Lab: Family')
   const nav = page.getByRole('navigation', { name: 'The lab' })
   await expect(nav.getByRole('link')).toHaveCount(8)
   await expect(nav.locator('[aria-current=page]')).toContainText('Family')
+  // one row, and the open part is in sight also where the row is wider than the window
+  await expect(nav.locator('[aria-current=page]')).toBeInViewport({ ratio: 0.95 })
+  expect((await nav.boundingBox())!.height).toBeLessThan(70)
   await expect(nav.getByRole('link', { name: /^Train/ })).toContainText('2 to decide')
   await expect(page.getByRole('group', { name: 'The family' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Beside it' })).toBeVisible()
