@@ -162,3 +162,15 @@ test('what one did in the lab stands on its first page: what it adds to its mode
   await expect(lab).not.toContainText('75')
   if (process.env.SHOT) { await page.screenshot({ path: process.env.SHOT, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await lab.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT.replace('.png', '-m.png') }) }
 })
+
+test('a disk without room is said on Home, above everything, with the way to the computer', async ({ page }) => {
+  await change(page, '/needs', (b) => ({ ...b, machine: [{ kind: 'disk', level: 'warn', at: null, text: 'The disk of this computer has only 1.2 GB left. Without room your agents can’t save what they do and learn. Delete something there that you don’t need.' }] }))
+  const wrong = await enter(page, house.base, '#/')
+  const said = page.locator('#page').getByRole('alert')
+  await expect(said.locator('b')).toHaveText('The disk of this computer has only 1.2 GB left.')
+  await expect(said).toContainText('Delete something there that you don’t need.')
+  await fits(page)
+  expect(wrong).toEqual([])
+  await said.getByRole('link', { name: 'See the computer' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Environments' })).toBeVisible()
+})

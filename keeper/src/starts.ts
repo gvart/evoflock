@@ -12,6 +12,7 @@ import type { Result } from './helper.ts'
 import type { Came, JobView } from './jobs.ts'
 import { HIDDEN, isObj, line, only, text } from './projects.ts'
 import { online, visit, type Visit } from './site-visit.ts'
+import { wentWrong } from './full.ts'
 
 /** What starts a job by itself (KEEPER_DATA/starts.db): a call from another program, a new e-mail, something on
  *  GitHub (an issue, a pull request, a label, a build that failed), a website that stops answering, a new or changed file in a folder. The owner says once what should be done and by whom; each time it happens, that is given as a job.
@@ -313,7 +314,7 @@ export class Starts {
       if (!r.is_on) throw new No('this is switched off', 409)
       if (e.text.length > MAX_CAME) throw new No(`the text may have ${MAX_CAME} characters`, 413)
       // the program is told, but may not say it to anybody: so it stands here too
-      try { const x = await this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] }); this.wrong(r, null); return x } catch (err) { this.wrong(r, err instanceof No ? err.message : 'it failed; the log has the details', 1); throw err }
+      try { const x = await this.happened(r, { key: e.once, title: e.title || `A call from ${r.name}`, text: e.text, link: null, files: [] }); this.wrong(r, null); return x } catch (err) { this.wrong(r, err instanceof No ? err.message : wentWrong(err, 'it failed; the log has the details'), 1); throw err }
     })
   }
   /** What came of a job that this program began. */
@@ -341,7 +342,7 @@ export class Starts {
       let trouble: string | null = null
       try { await (onHub(r.kind) ? this.lookHub(r) : r.kind === 'site' ? this.lookSite(r, sites.get(id)) : r.kind === 'mail' ? this.lookMail(r) : this.lookFiles(r)) } catch (err) {
         if (!(err instanceof No)) console.error('starts:', err)
-        trouble = err instanceof No ? err.message : 'it failed; the log has the details'
+        trouble = err instanceof No ? err.message : wentWrong(err, 'it failed; the log has the details')
       }
       this.wrong(r, trouble ?? (this.gone(r) ? NOBODY : null))
     }).catch((err) => console.error('starts:', err))

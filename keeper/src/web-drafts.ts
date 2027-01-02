@@ -9,6 +9,7 @@ import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import { isCategory, type Purposes } from './purposes.ts'
 import { MOST, type Prepared, type Publications } from './publications.ts'
+import { wentWrong } from './full.ts'
 
 /** The agents that were written here and not woken: /api/drafts. They lie in three places, and nobody would look for them there:
  *  in the home of the agent that wrote them, in the messages it sent them with, and with the files of the lab (what a practice
@@ -143,7 +144,7 @@ export function draftRoutes(c: {
         try { c.chat()?.tellAnswer(p.by, b?.done === true ? `Your person published ${p.draft} with what you prepared for its page, changed where they liked.` : `Your person read what you prepared for the page of ${p.draft} and sent it back: “${note}” Change it and hand it in again with prepare_publication.`, b?.done !== true) } catch (err) { console.error('web: telling of a publication', err) }
         c.log({ do: 'publication-said', ok: true, draft: said[1], state: b?.done === true ? 'done' : 'back' })
         c.json(res, 200, { ok: true })
-      } catch (err) { console.error('web: drafts', err); c.json(res, 500, { ok: false, error: 'it failed; the log has the details' }) }
+      } catch (err) { console.error('web: drafts', err); c.json(res, 500, { ok: false, error: wentWrong(err, 'it failed; the log has the details') }) }
       return true
     }
     const m = /^\/api\/drafts(?:\/([0-9a-f]{16}))?$/.exec(path), method = req.method ?? 'GET'
@@ -163,7 +164,7 @@ export function draftRoutes(c: {
         c.json(res, 200, { ok: true })
       }
       else { const { status, ...r } = await bring(m[1]); c.json(res, status, { ok: status === 200, ...r }) }
-    } catch (err) { console.error('web: drafts', err); c.json(res, 500, { ok: false, error: 'it failed; the log has the details' }) }
+    } catch (err) { console.error('web: drafts', err); c.json(res, 500, { ok: false, error: wentWrong(err, 'it failed; the log has the details') }) }
     return true
   }
 }

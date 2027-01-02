@@ -48,6 +48,7 @@ import type { CatchAnswer } from './catch-up.ts'
 import type { MixAnswer, MixCommand } from './mixing.ts'
 import type { TrainingAnswer } from './trainings.ts'
 import type { TrialAnswer } from './trials.ts'
+import { wentWrong } from './full.ts'
 
 export { listBackups } from './version-list.ts'
 
@@ -288,7 +289,7 @@ function tell<T>(fn: () => T): T {
   try { return fn() } catch (err) {
     if (err instanceof Invalid) throw err
     console.error('a model could not be given:', err instanceof Error ? err.message : err)
-    throw new Refused(500, 'its model could not be read or saved; the log has the details')
+    throw new Refused(500, wentWrong(err, 'its model could not be read or saved; the log has the details'))
   }
 }
 

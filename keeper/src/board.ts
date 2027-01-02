@@ -126,7 +126,7 @@ export class Board {
   }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
-    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }
+    try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw err }
   }
   /** In the transaction that is open, or in one of its own. */
   private within<T>(fn: () => T): T { return this.db.isTransaction ? fn() : this.tx(fn) }

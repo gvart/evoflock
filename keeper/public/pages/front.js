@@ -2,7 +2,7 @@
 // A tile says the answer in one sentence and draws how it stands; pressing it opens the thing. CLAUDE.md, "The look".
 import { creature, drafted } from '../lib/creature.js'
 import { byId, house, living, nameOf, reachWords, stateOf, waitsIn } from '../lib/house.js'
-import { head, live, num, segs, whose } from '../lib/parts.js'
+import { head, live, note, num, segs, whose } from '../lib/parts.js'
 import { OVER, shared, talks } from '../lib/places.js'
 import { chat, roomName, roomOf, roomWith } from '../lib/chat.js'
 import { flat } from '../lib/rich.js'
@@ -101,6 +101,9 @@ let brought = []
 /** Tiles that extensions bring, ready drawn: [{ key, to, label, inner }]. They stand where 'extensions' is in the order. */
 export function extensionTiles(list) { brought = list ?? [] }
 
+/** The disk has no room left: it stands above everything, as nothing else here can be kept then. */
+const noRoom = (cx) => (m) => { const [what, ...more] = m.text.split(/(?<=\.) /); return html`<div class="fr-n" key=${what}>${note('failed', what, { more: more.join(' '), action: html`<a class="btn xs" href=${cx.href('computers')}>See the computer</a>` })}</div>` }
+
 export default {
   css: true,
   every: 15_000,
@@ -127,6 +130,7 @@ export default {
       planned: () => few(team?.planned).map((r) => planned(cx, r)),
       extensions: () => [...brought, ...tilesNow(() => cx.draw(), { sign })].map((t) => tile(`x${t.key}`, t.to, t.label, t.inner ?? html`${whose(t.whose)}${big(t.answer, t.line)}${t.drawn ?? ''}`)),
     }
-    return html`${head({ title: 'Home', line })}<div class="mainx fr"><ul class="fr-g" aria-label="Your home now">${kinds.map((k) => by[k]())}</ul>${agents.length > SOME || projects.length > SOME ? html`<p class="fr-a">${kinds.includes('agents') ? more(agents.length, cx.href('agents'), 'agents') : ''}${kinds.includes('projects') ? more(projects.length, cx.href('work'), 'projects') : ''}</p>` : ''}${home ? changedBy() : ''}</div>`
+    const full = (house.needs?.machine ?? []).filter((m) => m.kind === 'disk')
+    return html`${head({ title: 'Home', line })}<div class="mainx fr">${full.map(noRoom(cx))}<ul class="fr-g" aria-label="Your home now">${kinds.map((k) => by[k]())}</ul>${agents.length > SOME || projects.length > SOME ? html`<p class="fr-a">${kinds.includes('agents') ? more(agents.length, cx.href('agents'), 'agents') : ''}${kinds.includes('projects') ? more(projects.length, cx.href('work'), 'projects') : ''}</p>` : ''}${home ? changedBy() : ''}</div>`
   },
 }

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { No } from './chat.ts'
 import { isObj } from './projects.ts'
 import { MAX_CAME, type Starts } from './starts.ts'
+import { wentWrong } from './full.ts'
 
 /** What starts jobs by itself: /api/starts for the owner, and /api/call/<number>, which other programs call with a key. */
 type Needs = { starts: Starts; json(res: ServerResponse, status: number, v: unknown): void; readBody(req: IncomingMessage): Promise<unknown> }
@@ -31,7 +32,7 @@ export function startRoutes({ starts, json, readBody }: Needs) {
     try { json(res, ...(await fn())) } catch (err) {
       if (!(err instanceof No)) console.error('web: starts', err)
       if (res.destroyed) return
-      json(res, err instanceof No ? err.status : 500, err instanceof No ? { ok: false, error: err.message, ...err.more } : { ok: false, error: 'it failed; the log has the details' })
+      json(res, err instanceof No ? err.status : 500, err instanceof No ? { ok: false, error: err.message, ...err.more } : { ok: false, error: wentWrong(err, 'it failed; the log has the details') })
     }
   }
   return {

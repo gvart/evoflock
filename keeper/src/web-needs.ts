@@ -15,6 +15,7 @@ import type { Said } from './web-roles.ts'
 import type { StartView } from './starts.ts'
 import type { WhiteboardRoutes } from './web-whiteboards.ts'
 import type { Waits } from './whiteboards.ts'
+import { wentWrong } from './full.ts'
 
 /** What waits for an answer of the person, from everywhere it can come from, in one shape; and the one address where any of
  *  it is answered. Whoever keeps the question decides about the answer: here it is only passed on. */
@@ -223,7 +224,7 @@ export async function answerNeed(a: Answering, req: IncomingMessage, res: Server
     if (typeof b !== 'object' || b === null || Array.isArray(b)) throw new No('say your answer')
     r = await answer(a, need, b as Record<string, unknown>)
   } catch (err) {
-    if (!(err instanceof No)) { console.error('web: needs', err); return c.json(res, 500, { ok: false, error: 'the answer failed; the log has the details' }) }
+    if (!(err instanceof No)) { console.error('web: needs', err); return c.json(res, 500, { ok: false, error: wentWrong(err, 'the answer failed; the log has the details') }) }
     r = { status: err.status, body: { ok: false, error: err.message, ...err.more } }
   }
   if (r.status === 200) try { keep(b as Record<string, unknown>) } catch (err) { console.error('web: keeping an answer', err) }

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Command, ModelCommand, Result } from './helper.ts'
 import type { CreatureKey } from './web-society.ts'
 import { checkPatch, type PartIn, type Patch } from './settings.ts'
+import { wentWrong } from './full.ts'
 
 /** Doing something with many creatures at once. Each step is for one creature, and what undoes them is a list of steps
  *  again, for the same address. */
@@ -144,7 +145,7 @@ export async function doMany(steps: Step[], here: (id: number) => Doer | null, t
     }
     const d = here(s.creature)
     let r: Did
-    try { r = d ? await doStep(d, s) : no('no such creature') } catch (err) { console.error('web: many', s.creature, err); r = no('something failed; the log has the details') }
+    try { r = d ? await doStep(d, s) : no('no such creature') } catch (err) { console.error('web: many', s.creature, err); r = no(wentWrong(err, 'something failed; the log has the details')) }
     done.set(s.creature, r.ok ? { creature: s.creature, ok: true, ...(r.same ? { same: true } : {}) } : { creature: s.creature, ...r })
     if (r.ok && r.undo) undo.push(r.undo)
   }

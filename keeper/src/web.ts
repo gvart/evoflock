@@ -74,6 +74,7 @@ import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
+import { diskTrouble, isFull, wentWrong } from './full.ts'
 import { nightlyPages } from './web-nightly.ts'
 import { packagePages } from './web-packages.ts'
 import { lookPages, proposed, pageFile } from './web-looks.ts'
@@ -127,6 +128,8 @@ export type WebOptions = {
   mtls?: { key: string; cert: string; ca: string; peer(): string | null; forget(): void }
   port: number
   host?: string
+  /** for tests: what is free on the disk of a folder, in bytes */
+  room?(dir: string): number
   passwordHash: string
   /** The hash of the key by which the desktop app comes in that set this house up. A password chosen later leaves it as it is. */
   appKeyHash?: string
@@ -221,10 +224,10 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
 }
 export type Web = { server: Server; port: number; /** reads every creature's log ahead of the first page, one at a time */ warm(): void; close(): Promise<void> }
 const LONG_KINDS = new Set<Lead['kind']>(['process', 'unit', 'timer', 'cron', 'port'])
-export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'unmentioned'; at: number | null; text: string; /** said only where somebody looks at the computer itself: nothing they had is missing */ quiet?: true }
+export type Alert = { kind: 'chain' | 'tampered' | 'login' | 'pause-undone' | 'gap' | 'sensors' | 'mirror' | 'nightly' | 'disk' | 'unmentioned'; at: number | null; text: string; /** said only where somebody looks at the computer itself: nothing they had is missing */ quiet?: true }
 /** How loud an alert is on Now: danger needs the owner, warn is worth a look. Security alerts cannot be put away. */
 const ALERT_LEVEL: Record<Alert['kind'], 'danger' | 'warn'> = {
-  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn', nightly: 'warn',
+  chain: 'danger', tampered: 'danger', 'pause-undone': 'danger', unmentioned: 'danger', login: 'warn', gap: 'warn', sensors: 'warn', mirror: 'warn', nightly: 'warn', disk: 'warn',
 }
 const SECURITY_ALERTS = new Set<Alert['kind']>(['chain', 'tampered', 'pause-undone'])
 export const withLevel = (a: Alert) => ({ ...a, level: ALERT_LEVEL[a.kind], security: SECURITY_ALERTS.has(a.kind) })
@@ -788,6 +791,11 @@ function makeSite(o: SiteOptions) {
     return t && { kind: 'nightly', ...t }
   }
 
+  function diskAlert(): Alert | null {
+    const text = setupData ? diskTrouble(setupData, o.room) : null
+    return text === null ? null : { kind: 'disk', at: null, text }
+  }
+
   /** Only what can keep running or run again later, or was done as another person of the computer (other files and connections stay leads in the tab), and was not called fine. */
   function hotLeads(soon = false): Marked[] {
     const hot = leadsFor(ASLEEP_DAYS, soon).leads.filter((l) => l.highlight && (l.persistent || (LONG_KINDS.has(l.kind) && (l.kind !== 'process' || l.longRunning || l.outward))))
@@ -922,7 +930,7 @@ function makeSite(o: SiteOptions) {
     const alerts = watch.alerts(local)
     const c = chainAlert(soon)
     if (c) alerts.unshift(c)
-    for (const f of [gapAlert, sensorsAlert, mirrorAlert, nightlyAlert, ...(soon ? [] : [unmentionedAlert])]) {
+    for (const f of [gapAlert, sensorsAlert, mirrorAlert, nightlyAlert, diskAlert, ...(soon ? [] : [unmentionedAlert])]) {
       try { const a = f(); if (a) alerts.push(a) } catch (err) { console.error('web: alert', err) }
     }
     return alerts
@@ -3124,7 +3132,8 @@ export function startWeb(o: WebOptions): Promise<Web> {
     },
     talk: (id, count, before) => siteOf(id)?.talkRows(count, before) ?? null,
     feelings: (id) => siteOf(id)?.feelings() ?? null,
-    talkUnread: (id) => withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0),
+    // on a full disk its marks cannot even be opened: the chat is shown without the numbers then
+    talkUnread: (id) => { try { return withReads((r) => siteOf(id)?.talkUnread(r, id) ?? 0) } catch (err) { if (isFull(err)) return 0; throw err } },
     markTalk: (id) => withReads((r) => siteOf(id)?.markTalk(r, id)),
     tell: async (id, c, about) => {
       // its own host keeps it in the log there
@@ -3416,7 +3425,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     site.route(req, res).catch((err) => {
       if (!res.headersSent) {
         res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
-        res.end('{"error":"internal error"}')
+        res.end(JSON.stringify({ error: wentWrong(err, 'internal error') }))
       } else res.end()
       console.error('web:', err)
     })

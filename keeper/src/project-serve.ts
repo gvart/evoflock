@@ -7,6 +7,7 @@ import { MAX_CALL, type Cost, type Projects, type Stretch, type ToCall } from '.
 import { stretchUse, type StretchUse } from './plan-use.ts'
 import { openBrain } from './brain-read.ts'
 import { readSmall, type How } from './role-serve.ts'
+import { wentWrong } from './full.ts'
 
 /** The projects of a team as its creatures reach them: under /project on the board's address, with the same token. One that is
  *  in none gets the answer of any address that is not there. */
@@ -67,7 +68,7 @@ export function projectForCreature(o: ProjectServe) {
       } else throw new No('not found', 404)
     } catch (err) {
       if (!(err instanceof No)) console.error('project:', err)
-      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : 'that failed' })
+      send(res, err instanceof No ? err.status : 500, { error: err instanceof No ? err.message : wentWrong(err, 'that failed') })
     }
     return true
   }

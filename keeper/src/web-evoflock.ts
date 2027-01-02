@@ -4,6 +4,7 @@ import type { Result } from './helper.ts'
 import { NotDone, parseSaid, refFrom, sameAgent, type Evoflock } from './evoflock.ts'
 import { MAX_GENOME, parseGenome } from './genes.ts'
 import { oddOf } from './genome-check.ts'
+import { wentWrong } from './full.ts'
 
 /** evoflock.com for the pages: /api/evoflock. The key of the account never comes out. */
 export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promise<Result>; json(res: ServerResponse, status: number, v: unknown): void; readBody(req: IncomingMessage, max?: number): Promise<unknown>; log(payload: Record<string, unknown>): void }) {
@@ -78,7 +79,7 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
       c.json(res, 200, { ok: true, ...await DOES[does]!(req, q) as object })
     } catch (err) {
       if (!(err instanceof NotDone)) console.error('web: evoflock', err)
-      c.json(res, err instanceof NotDone ? err.status : 500, { ok: false, error: err instanceof NotDone ? err.message : 'it failed; the log has the details' })
+      c.json(res, err instanceof NotDone ? err.status : 500, { ok: false, error: err instanceof NotDone ? err.message : wentWrong(err, 'it failed; the log has the details') })
     }
     return true
   }

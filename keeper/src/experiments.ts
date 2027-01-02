@@ -101,7 +101,7 @@ export function makeExperiments(file: string, h: ExperimentHost) {
   const all = <T>(sql: string, ...a: V[]) => db.prepare(sql).all(...a) as unknown as T[]
   const one = <T>(sql: string, ...a: V[]) => db.prepare(sql).get(...a) as unknown as T | undefined
   const run = (sql: string, ...a: V[]) => db.prepare(sql).run(...a)
-  const once = (fn: () => void) => { db.exec('BEGIN IMMEDIATE'); try { fn(); db.exec('COMMIT') } catch (err) { db.exec('ROLLBACK'); throw err } }
+  const once = (fn: () => void) => { db.exec('BEGIN IMMEDIATE'); try { fn(); db.exec('COMMIT') } catch (err) { if (db.isTransaction) db.exec('ROLLBACK'); throw err } }
   // a birth that this helper had just begun when it stopped: nobody knows its place, so another is made
   run("UPDATE members SET state = 'next' WHERE state = 'coming' AND creature IS NULL")
 

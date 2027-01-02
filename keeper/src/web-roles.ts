@@ -14,6 +14,7 @@ import { PREPARE, TRAIN } from './access.ts'
 import { startOf } from './lab-own.ts'
 import type { TeamProjects } from './web-projects.ts'
 import { HOUSEKEEPER, PRESETS, TOOLS, type ActView, type RoleCommand, type Tool } from './roles.ts'
+import { wentWrong } from './full.ts'
 
 /** The addresses for roles, for what waits for a yes, and for commands. The helper decides all of it; here it gets names,
  *  and what the person did is kept in the log. */
@@ -254,7 +255,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     } catch (err) {
       // the yes came to nothing, so the question waits as before
       await ask({ do: 'access-right-again', id })
-      if (!(err instanceof No)) { console.error('web: a project that was asked for', err); return { status: 500, body: { ok: false, error: 'the project could not be started; the log has the details' } } }
+      if (!(err instanceof No)) { console.error('web: a project that was asked for', err); return { status: 500, body: { ok: false, error: wentWrong(err, 'the project could not be started; the log has the details') } } }
       return { status: err.status, body: { ok: false, error: err.message } }
     }
     const lab = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.lab : undefined
