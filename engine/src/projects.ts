@@ -105,6 +105,16 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 const quoted = (s: string) => JSON.stringify(s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s);
 const filesText = (f: File[] | undefined) => (f?.length ? ` [files, get_file brings one to your home: ${f.map((x) => `${quoted(x.name)} (id ${x.id})`).join(", ")}]` : "");
 const person = (s: string) => (s === "you" || s === "your person" ? s : quoted(s));
+/** Of a long project: all that is not done, the latest done steps, and the done ones that a step still to do rests on. */
+export const DONE_SHOWN = 20;
+export function shortOf<S extends { step: number; state: string; after?: number[] }>(steps: S[]): { steps: S[]; left: number } {
+  const done = steps.filter((s) => s.state === "done");
+  if (done.length <= DONE_SHOWN) return { steps, left: 0 };
+  const keep = new Set(done.slice(-DONE_SHOWN).map((s) => s.step));
+  for (const s of steps) if (s.state !== "done") for (const n of s.after ?? []) keep.add(n);
+  const out = steps.filter((s) => s.state !== "done" || keep.has(s.step));
+  return { steps: out, left: steps.length - out.length };
+}
 const STATES: Record<string, string> = { waits: "waits for others", ready: "ready to begin", working: "being done", asks: "waits for an answer from your person", shown: "handed in, your person looks at it", stuck: "stuck", done: "done" };
 
 const day = (at: string | null | undefined) => (at ? at.slice(0, 10) : "later");
@@ -328,14 +338,18 @@ export function projectTools(server: McpServer, brain: Brain, projects: ProjectC
     learned: z.string().max(1000).optional().describe("only in a project without an end: how you know, and what to keep in mind the next time"),
     look_in: z.number().int().min(1).max(90).optional().describe("for hand_in, when only later can be seen how it did, such as a video or a post: in how many days you are woken to look and to tell your person. Count from now; numbers of a channel often come two or three days after people can see it. For leave, with the reason in text: in how many days you go on with it. In a project without an end it stands in place of helped"),
   };
-  reg("project_look", "See a project you work on, or one that you handed over to a team: its steps, who does each, how far they are and what came of those that are done.", { project }, async (a) => {
+  reg("project_look", "See a project you work on, or one that you handed over to a team: its steps, who does each, how far they are and what came of those that are done. Of a long project it shows every step that is not done, the latest done ones and those that open steps rest on; give step to see any other one in full.", { project, step: z.number().int().optional().describe("the number of one step, to see it in full: for a done one that the list leaves out") }, async (a) => {
     let none: unknown;
     const own = (await projects.read().catch((e) => { if (e?.status !== 404) throw e; none = e; return { projects: [] as TeamProject[] }; })).projects, over = await projects.handed(), all = [...own, ...over];
     if (!all.length && none) throw none;
     // one it works on and one it handed over can have the same number: then it sees both
     const found = a.project === undefined && all.length === 1 ? all : all.filter((x) => x.project === a.project);
     if (!found.length) throw new Error(`say which: ${all.map((x) => `${x.project} ${quoted(x.name)}${over.includes(x) ? " (handed over)" : ""}`).join(", ")}`);
-    return found.map((p) => JSON.stringify({ ...(over.includes(p) ? { handedOver: "its team does this one, and you only read it" } : {}), ...p, steps: p.steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })) })).join("\n");
+    if (a.step !== undefined && !found.some((p) => p.steps.some((s) => s.step === a.step))) throw new Error(`there is no step ${a.step} in it`);
+    return found.map((p) => {
+      const { steps, left } = a.step !== undefined ? { steps: p.steps.filter((s) => s.step === a.step), left: 0 } : shortOf(p.steps);
+      return JSON.stringify({ ...(over.includes(p) ? { handedOver: "its team does this one, and you only read it" } : {}), ...p, steps: steps.map((s) => ({ ...s, state: STATES[s.state] ?? s.state })), ...(left ? { doneBefore: `${left} more ${left === 1 ? "step is" : "steps are"} done and left out here: see one with step, by its number` } : {}) });
+    }).join("\n");
   });
   reg("project_step", "Work on a step of a project that is yours. take: you begin with it. hand_in: it is done; say in text what came of it and give the files that belong to it, and everyone in the team can have them. If its work is a pull request at GitHub, give it in pull_request: in a team with a checker, that is what is checked, merged and sent out. Say there, too, where everything in it that is not your own work is from, and its licence. What came of it is shown formatted, as in say: the result first, then short paragraphs or a list. progress: how far you are, in text, or with done and of when you can count it, and with files of what there is so far: your person can look at it. ask: something only your person can decide, in text, with options when it is a choice; the step waits until they answer. Decide small things yourself. comment: write on the ticket of a step, yours or another one of the project, in text: a finding, an answer to what somebody wrote there, what you need from whoever does it. Your person and the team read it on the ticket; it is not for what belongs into the result. decide: in a project where your person is not asked, keep what you decided without them and why, in text, so that they can read it later. stuck: you cannot go on; say why in text. leave: you put it down. With the reason in text, such as \"your person said not now\", it is put aside: it rests, and you are not told to do it, until you take it up again or your person wants it. Without text it stays yours to do next. wait: it can go on only when the lab has a result of drafts you train; name them in drafts, and you are woken for it when all are there. In a project without an end, say with hand_in whether it helped (helped and learned), or in how many days that can be seen (look_in).",
     {

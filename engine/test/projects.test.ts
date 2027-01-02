@@ -172,6 +172,23 @@ test("a project it handed over can be read, and only read, also by one that is i
   assert.match(await call("project_look", { project: 7 }), /not found/);
 });
 
+test("a long project is shown without its older done steps, and any one of them can be asked for", async () => {
+  const steps = [...Array.from({ length: 60 }, (_, i) => step(i + 1, { state: "done", result: `result ${i + 1}` })), step(61, { state: "ready", after: [3] }), step(62, { state: "working" })];
+  const client: any = { read: async () => ({ working: true, projects: [mine({ project: 1, steps } as any).projects[0]!] }), handed: async () => [] };
+  const call = toolsOf((s) => projectTools(s, { state: () => null } as any, client, async () => []));
+  const seen = JSON.parse(await call("project_look", {}));
+  // the latest twenty done, the one an open step rests on, and the two that are not done
+  assert.deepEqual(seen.steps.map((x: { step: number }) => x.step), [3, ...Array.from({ length: 20 }, (_, i) => 41 + i), 61, 62]);
+  assert.equal(seen.doneBefore, "39 more steps are done and left out here: see one with step, by its number");
+  const one = JSON.parse(await call("project_look", { step: 7 }));
+  assert.deepEqual(one.steps.map((x: { step: number; result: string }) => [x.step, x.result]), [[7, "result 7"]]);
+  assert.equal(one.doneBefore, undefined);
+  assert.match(await call("project_look", { step: 99 }), /there is no step 99 in it/);
+  // a short one is shown whole
+  const few: any = { read: async () => ({ working: true, projects: [mine({ project: 1, steps: steps.slice(0, 20) } as any).projects[0]!] }), handed: async () => [] };
+  assert.equal(JSON.parse(await toolsOf((s) => projectTools(s, { state: () => null } as any, few, async () => []))("project_look", {})).steps.length, 20);
+});
+
 test("before a project is handed over, it sees which ones are there", async () => {
   const sent: any[] = [];
   const call = toolsOf((s) => rightsTools(s, { handOver: async (v: any) => { sent.push(v); return v.looked ? { project: 8, lead: "Moss" } : { state: "exists", projects: [{ project: 7, name: "The shop", about: "sells", state: "running", lead: "Moss" }] }; } } as any));
