@@ -118,5 +118,5 @@ export function media(files) {
   if (!files.length) return ''
   // what can't be shown or played here is a file to save
   const bad = files.filter((f) => (sort(f) === 'pic' ? seenOf(f).bad : sort(f) === 'film' && filmOf(f).bad)), by = (k) => files.filter((f) => sort(f) === k && !bad.includes(f)), pics = by('pic')
-  return html`<div class="mda" key="media">${pics.length ? pictures(pics) : ''}${by('film').map(film)}${by('snd').map(sound)}${[...bad, ...by('file')].map((f) => html`<span class="mcw" key=${f.id}>${bad.includes(f) ? plain(f, files, sort(f) === 'film' ? 'Can\u2019t be played here' : 'Can\u2019t be shown here') : card(f, files)}</span>`)}</div>`
+  return html`<div class="mda" key="media">${pics.length ? pictures(pics) : ''}${by('film').map(film)}${by('snd').map(sound)}${bad.length || by('file').length ? html`<div class="mfs" key="docs">${[...bad, ...by('file')].map((f) => html`<span class="mcw" key=${f.id}>${bad.includes(f) ? plain(f, files, sort(f) === 'film' ? 'Can\u2019t be played here' : 'Can\u2019t be shown here') : card(f, files)}</span>`)}</div>` : ''}</div>`
 }

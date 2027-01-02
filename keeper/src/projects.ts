@@ -1549,7 +1549,7 @@ export class Projects {
         if (!result) throw new No('say in a few words what came of it')
         const pull = pullOf(v.pull_request)
         // everyone in the team hears of it, and can have the files; one alone has nobody to tell but its person, who sees it in the project
-        const single = this.alone(p), files = single ? this.chat().filesBy(v.files ?? [], me) : this.chat().sayIn(me, p.room, `Step ${s.n} is done: ${result}`, v.files ?? [])
+        const single = this.alone(p), files = single ? this.chat().filesBy(v.files ?? [], me) : this.chat().sayIn(me, p.room, `**${s.title.replace(/[*_`]/g, '')}** is done (step ${s.n}):${/\n|^\s*(#|[-*+] |\d+[.)] |>|\||`{3})/.test(result) ? '\n\n' : ' '}${result}`, v.files ?? [])
         return this.tx(() => {
           const now = mineStep(['ready', 'working'])
           if (now.state !== 'working') this.begin(p, now, me, from)

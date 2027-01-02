@@ -69,7 +69,7 @@ test('steps begin when what they rest on is done, and only whoever does them is 
   no(() => act(1, 'take', { step: 3 }), /in no project/, 404)
   assert.equal(all.seenBy({ creature: 1, life: 1 }), null)
   // the team hears of each result in the room
-  assert.ok(chat.words(p.room).some((w) => w.text === 'Step 1 is done: Seven recordings.' && w.creature === 2))
+  assert.ok(chat.words(p.room).some((w) => w.text === '**' + p.steps[0]!.title + '** is done (step 1): Seven recordings.' && w.creature === 2))
 })
 
 test('a no goes back to the same one with the reason, and what rests on it waits on', () => {
