@@ -372,7 +372,10 @@ export class Evoflock {
     if (r.status !== 200) throw new NotDone(`${this.host} did not give the file. Try again later.`, 502)
     if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
     let genome: unknown, files: BroughtFile[]
-    try { genome = JSON.parse(r.body.toString('utf8')); files = parseGenome(genome).files ?? [] } catch { throw new NotDone('That file is no .genome file.', 502) }
+    try { genome = JSON.parse(r.body.toString('utf8')) } catch { throw new NotDone('That file is no .genome file.', 502) }
+    // a form that came after this app is the commonest reason, and the person can do something about it
+    if (isObj(genome) && typeof genome.v === 'number' && genome.v > 1) throw new NotDone('This agent needs a newer version of Evoflock. Update the app and the home your agents live in, then bring it in.', 409)
+    try { files = parseGenome(genome).files ?? [] } catch (err) { throw new NotDone(`Its file can’t be read here: ${line((err as Error).message, 200)}.`, 502) }
     const pieces: { sha256: string; data: Buffer }[] = [], left = files.map((f, n) => ({ ...f, n })).filter((f, i) => files.findIndex((x) => x.sha256 === f.sha256) === i)
     await Promise.all(Array.from({ length: 4 }, async () => {
       for (let f = left.shift(); f; f = left.shift()) {
