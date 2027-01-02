@@ -1,9 +1,10 @@
 // What Talk and Boards share, and the boxes that open over Talk: a room, finding something, passing it on.
 import { get, patch, post, del } from '../lib/api.js'
 import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
+import { lastSaid, oneLine } from '../lib/chat-parts.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
-import { bare, flat } from '../lib/rich.js'
+import { bare } from '../lib/rich.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
@@ -12,19 +13,11 @@ const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 
 /** The night over the whole page. */
 export const night = () => html`<div class="tksky" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 1440 836" preserveAspectRatio="xMidYMin slice"><g class="st">${STARS}</g></svg><svg width="100%" height="100%" viewBox="0 0 1440 430" preserveAspectRatio="none"><path class="h1" d="M0 300Q240 236 520 288T1010 270T1440 286V430H0z"/><path class="h2" d="M0 342Q360 316 720 340T1440 330V430H0z"/></svg></div>`
 
+export { lastSaid }
 export const rooms = () => openRooms().filter((r) => r.kind === 'room' || byId(r.creature)?.alive)
 /** Whose home it is first, then the rooms of several, then each agent alone. */
 const rank = (r) => (r.kind === 'room' ? 1 : byId(r.creature)?.home ? 0 : 2)
 export const inOrder = () => rooms().sort((a, b) => rank(a) - rank(b))
-/** What was said, as one line: its words without their form, or the names of its files. */
-const oneLine = (m) => flat(m.text) || m.files.map((f) => f.name).join(', ')
-/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
-export function lastSaid(r) {
-  const m = r.last
-  if (!m || m.kind !== 'said') return ''
-  const by = m.creature === null ? 'You' : r.kind === 'room' ? nameOf(byId(m.creature)) || m.name || 'Someone' : '', words = m.gone ? 'taken back' : oneLine(m)
-  return by ? `${by}: ${words}` : words
-}
 /** The talk with the one that looks after the home. */
 export const homeRoom = () => rooms().find((r) => rank(r) === 0) ?? null
 export const openRoom = async (cx) => { const id = await roomDialog(); if (id) cx.go('talk', { sub: id }) }
