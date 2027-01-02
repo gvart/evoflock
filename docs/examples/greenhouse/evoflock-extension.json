@@ -1,0 +1,25 @@
+{
+  "extension": 1,
+  "id": "greenhouse",
+  "name": "Greenhouse",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "Plants in houses: one house is chosen once, then a tile, a board and a card.",
+  "connect": { "sign": "mcp", "at": "https://greenhouse.example/mcp" },
+  "reaches": ["greenhouse.example"],
+  "guide": "Greenhouse keeps plants in houses. list_plants gives the plants of one house, get_plant one plant, water_plant waters one.",
+  "choose": { "house": { "name": "House", "per": "connection", "read": "houses", "value": "id", "show": "title" } },
+  "reads": {
+    "houses": { "tool": "list_houses", "items": "houses", "pick": { "id": "id", "title": "name" } },
+    "plants": { "tool": "list_plants", "input": { "house": "{house}" }, "items": "plants", "pick": { "title": "name", "state": "state", "bed": "bed", "link": "link" }, "every": "15m" },
+    "plant": { "tool": "get_plant", "input": { "id": "{id}" }, "pick": { "title": "name", "state": "state", "soil": "soil", "watered": "watered", "thirsty": "thirsty" } }
+  },
+  "cards": [
+    { "link": "https://greenhouse.example/p/{id}", "read": "plant",
+      "show": [ { "title": "{title}" }, { "chip": "{state}" }, { "progress": "{soil}", "name": "Soil" }, { "time": "{watered}", "name": "Watered" } ],
+      "buttons": [ { "name": "Water it", "tool": "water_plant", "input": { "id": "{id}" }, "if": "thirsty" }, { "name": "Open in Greenhouse", "open": "https://greenhouse.example/p/{id}" } ] }
+  ],
+  "widget": { "name": "Plants", "read": "plants", "show": "count", "by": "state", "empty": "No plants in this house." },
+  "panel": { "name": "Beds", "read": "plants", "show": "board", "by": "bed" },
+  "leave": { "page": "https://greenhouse.example/settings/apps" }
+}

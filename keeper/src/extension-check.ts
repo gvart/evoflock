@@ -53,6 +53,9 @@ export function check(at: string): { ok: boolean; lines: string[] } {
     ...(app.frame?.rights.length ? [`  Its own page asks to see: ${list(app.frame.rights)}`] : []),
     ...(r.program ? ['  It brings a program, which runs in the closed box.'] : []),
     ...(app.frame ? ['  Its own pages are taken only from a file chosen under Extensions, Your app. From a repository a home takes everything else and says that they stay off.'] : []),
+    // what the format lets one write and a home does not use yet: said here, so that nobody waits for it in a home
+    ...(e.connect.sign === 'key' ? ['  A home can’t connect it yet: nowhere can a person type the key of a service that only an extension names, so nothing of this would show. Until that is built, work with a tool server that one signs in to ("sign": "mcp") or bring a program ("sign": "none").'] : []),
+    ...((['mentions', 'starts', 'news'] as const).filter((k) => e[k] !== undefined && !(Array.isArray(e[k]) && !(e[k] as unknown[]).length)).map((k) => `  A home does not use "${k}" of an extension yet. It is checked and kept, and does nothing until that is built.`)),
   ] }
 }
 
@@ -76,18 +79,45 @@ async function tryWith(e: Extension, tools: Tool[], use: (tool: string, input: u
     for (const x of items) if (typeof x.link === 'string') links.push(x.link)
     return items
   }
+  // what a person chooses once ("Which one?"): here the first that the service names stands in for the person's choice
+  const chosen: Vars = {}, got = new Map<string, Item[]>()
+  const readOf = (name: string) => { const ways = (e.reads ?? {})[name]; return (Array.isArray(ways) ? ways[0] : ways) as Read | undefined }
+  for (const [k, ch] of Object.entries(e.choose ?? {})) {
+    const r = readOf(ch.read)
+    if (!r?.tool || wants(r).some((w) => chosen[w] === undefined)) continue
+    const items = await ask(ch.read, r, chosen)
+    if (!items?.length) continue
+    got.set(ch.read, items)
+    const value = items[0]![ch.value]
+    if (value === undefined || value === null) { wrong.push(`choose.${k}.value: the first item of "${ch.read}" has no "${ch.value}", so nothing could be chosen`); continue }
+    chosen[k] = String(value)
+    lines.push(`  choose.${k}: ${items.length === 1 ? 'the service names one, so nobody is asked' : `a person is asked “${ch.name}?” with ${items.length} to choose from (${items.slice(0, 4).map((x) => String(x[ch.show] ?? x[ch.value])).join(', ')}${items.length > 4 ? ', …' : ''})`}. Tried here with ${short(String(items[0]![ch.show] ?? value))}, as {${k}} = ${short(chosen[k])}`)
+  }
   for (const [name, ways] of Object.entries(e.reads ?? {})) {
     const r = (Array.isArray(ways) ? ways[0] : ways) as Read
     if (!r?.tool) continue
-    if (wants(r).length) { lines.push(`  reads.${name}: wants {${wants(r).join('}, {')}}, so it is asked when a card or a search gives that`); continue }
-    const items = await ask(name, r, {})
+    const open = wants(r).filter((w) => chosen[w] === undefined)
+    if (open.length) { lines.push(`  reads.${name}: wants {${open.join('}, {')}}, so it is asked when a card or a search gives that`); continue }
+    const items = got.get(name) ?? await ask(name, r, chosen)
+    if (items) got.set(name, items)
     if (items?.length) lines.push(`  reads.${name}: ${items.length} ${items.length === 1 ? 'item' : 'items'}, the first is ${short(items[0])}`)
   }
+  // the tile on Home and the strip of a project, in words: what they would count or list from those answers
+  const tally = (items: Item[], by: string) => { const n = new Map<string, number>(); for (const x of items) { const v = String(x[by] ?? 'none'); n.set(v, (n.get(v) ?? 0) + 1) } return [...n].map(([v, c]) => `${c} ${v}`).join(', ') }
+  const drawn = (at: string, p: { name?: string; read?: string; show?: string; by?: string }) => {
+    const items = p.read ? got.get(p.read) : undefined
+    if (!p.read) return
+    if (!items) { lines.push(`  ${at}${p.name ? ` “${p.name}”` : ''}: its read "${p.read}" was not asked here, so it is not shown`); return }
+    lines.push(`  ${at}${p.name ? ` “${p.name}”` : ''}: ${p.by && items.length ? `${p.show === 'board' ? 'a board with the columns' : 'counts'} ${tally(items, p.by)}` : `${items.length} ${items.length === 1 ? 'line' : 'lines'}${items.length ? `, the first says ${short(String(Object.values(items[0]!)[0]))}` : ''}`}`)
+    if (p.by && items.length && !items.some((x) => x[p.by!] !== undefined)) wrong.push(`${at}.by: the read "${p.read}" picks no "${p.by}", so there is nothing to count by`)
+  }
+  if (e.widget) drawn('widget', e.widget as never)
+  if (e.panel) for (const [i, part] of ((e.panel as { parts?: unknown[] }).parts ?? [e.panel]).entries()) drawn((e.panel as { parts?: unknown[] }).parts ? `panel.parts.${i}` : 'panel', part as never)
   for (const [i, card] of (e.cards ?? []).entries()) {
     if (!card.link) continue
     const link = links.find((l) => linked(card, l))
     if (!link) { lines.push(`  cards.${i}: none of the links your reads gave (${links.length}) fits "${card.link}", so it was not tried. Pick a "link" in a read to try a card here`); continue }
-    const vars = linked(card, link)!, name = Array.isArray(card.read) ? card.read[0] : card.read, ways = name ? (e.reads ?? {})[name] : undefined, r = (Array.isArray(ways) ? ways[0] : ways) as Read | undefined
+    const vars = { ...chosen, ...linked(card, link)! }, name = Array.isArray(card.read) ? card.read[0] : card.read, ways = name ? (e.reads ?? {})[name] : undefined, r = (Array.isArray(ways) ? ways[0] : ways) as Read | undefined
     if (!r?.tool || !name) continue
     const items = await ask(name, r, vars)
     if (!items?.length) continue

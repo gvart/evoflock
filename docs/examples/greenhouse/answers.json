@@ -1,0 +1,9 @@
+{
+  "list_houses": { "houses": [ { "id": "north", "name": "North house" }, { "id": "glass", "name": "Glass house" } ] },
+  "list_plants": { "plants": [
+    { "name": "Tomato", "state": "thirsty", "bed": "Bed 1", "link": "https://greenhouse.example/p/4" },
+    { "name": "Basil", "state": "fine", "bed": "Bed 1", "link": "https://greenhouse.example/p/5" },
+    { "name": "Fig", "state": "fine", "bed": "Bed 2", "link": "https://greenhouse.example/p/6" } ] },
+  "get_plant": { "name": "Tomato", "state": "thirsty", "soil": 22, "watered": "2027-01-01T07:00:00Z", "thirsty": true },
+  "changes": ["water_plant"]
+}
