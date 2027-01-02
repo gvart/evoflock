@@ -659,7 +659,7 @@ reaches the goal must show it with `more` as well: whoever is chosen by a test l
 never changes can be tested and trained, but not changed. Nobody is told that they were tested.
 
 **Money.** All of it counts to the lab's day, and the relay stops it there. `most` is firm too: the most that a call can cost
-is set aside before it begins. What stopped, also because the helper started again, keeps what it has and goes on with `more`. Up to
+is set aside before it begins. What stopped keeps what it has and goes on with `more`. What a restart or an update of Evoflock stopped goes on by itself a minute later, within the same `most`; after three restarts in a row with nothing done in between it waits for you. Up to
 four run at a time. A model that each creature signs in to for itself cannot be asked. The genes of whoever is tested go to the provider of the model, without
 what must stay in this house.
 

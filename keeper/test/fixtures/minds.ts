@@ -48,9 +48,11 @@ export function mindWorld(o: { claude?: NonNullable<StewardOptions['models']>['c
     central: centralFor(accounts, 1),
     disconnect: () => takeBack(connections, 1),
   }
-  const s = makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, connections, ...(o.lab ? { lab: o.lab } : {}), models: { dir: models, relayPort: o.relayPort ?? 8091,
+  /** Another one over the same house, as after a restart. */
+  const again = () => makeSteward({ roots: c.roots, host: c.host, one, clock: e.clock, owner: () => e.owner, accounts, connections, ...(o.lab ? { lab: o.lab } : {}), models: { dir: models, relayPort: o.relayPort ?? 8091,
     lists: async (provider, ids, key) => { listed.asked.push([provider, ids, key]); const now = typeof listed.now === 'function' ? listed.now(key) : listed.now; if (now instanceof Error) throw now; return Object.assign(now.filter((m) => ids.includes(m.id)), (now as Prices).open ? { open: true as const } : {}) },
     ...(o.test ? { test: o.test } : {}), ...(o.free ? { free: o.free } : {}), ...(o.plan ? { plan: o.plan } : {}), ...(o.claude ? { claude: o.claude } : {}) } })
+  const s = again()
   const mindOf = (id: number) => { const t = read(join(id === 1 ? e.dataDir : pathsOf(c.roots, id).data, 'control', 'mind.json')); return t ? JSON.parse(t) : null }
   const wake = (kind = 'wake') => {
     const db = new DatabaseSync(brain)
@@ -69,5 +71,5 @@ export function mindWorld(o: { claude?: NonNullable<StewardOptions['models']>['c
   }
   mkdirSync(join(e.dataDir, 'control'), { recursive: true })
   engineAt(e.creatureHome)
-  return { ...c, l, e, s, one, models, accounts, connections, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
+  return { ...c, l, e, s, again, one, models, accounts, connections, envFile, services, broken, program, brain, mindOf, wake, add, addPaid, saved, listed, env: () => read(envFile), envOf: (id: number) => read(pathsOf(c.roots, id).envFile), dataOf: (id: number) => pathsOf(c.roots, id).data }
 }
