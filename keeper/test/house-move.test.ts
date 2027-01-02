@@ -1,13 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { readRegistry } from '../src/creatures.ts'
 import { readLives } from '../src/lives.ts'
 import { readPause } from '../src/pause.ts'
-import type { HouseFile } from '../src/moving.ts'
+import { makeMoving, placesHere, type Home, type HouseFile } from '../src/moving.ts'
 
 const SECRET = 'a password for the file'
 async function entered(d: Demo) {
@@ -140,6 +141,38 @@ test('what cannot be saved is said, and everybody goes on', async () => {
     assert.equal(existsSync(join(a.dataOf(1), 'control', 'pause')), false)
     assert.deepEqual(readdirSync(join(a.places.roots.keeperData, 'moving')), [])
   } finally { await a.close() }
+})
+
+test('a move that is cut off by a start leaves nobody asleep, and its person is told', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cut-')), asleep = new Set<number>(), places = { ...placesHere(join(dir, 'keeper')), one: { can: false, home: join(dir, 'h'), data: join(dir, 'd'), env: join(dir, 'e') } }
+  let end: ((why: Error) => void) | null = null
+  const home: Home = {
+    clock: Date.now, roots: places.roots, gone: () => 0, used: () => true, where: () => null, ready: async () => {},
+    pause: async (id) => { asleep.add(id) }, resume: async (id) => { asleep.delete(id) }, paused: (id) => asleep.has(id),
+    // the third sleeps because its person wanted it so. The copy of the first mind never comes to its end: then the power goes
+    guests: async () => [2, 3, 4].map((id) => ({ id, name: null, uid: 1, bornAt: 0, awake: id !== 3, owner: { uid: 1, gid: 1 }, still: (fn) => fn(), copyMind: () => new Promise<void>((_, no) => { end = no }) })),
+  }
+  asleep.add(3)
+  const left = join(places.roots.keeperData, 'moving'), make = () => makeMoving({ places, begin: () => {}, spare: 0 }, home), before = make()
+  await before.handle({ do: 'house-save', password: SECRET, moving: true })
+  for (let i = 0; i < 500 && !end; i++) await new Promise((r) => setTimeout(r, 20))
+  assert.equal(asleep.size, 3)
+  assert.ok(existsSync(join(left, 'house.evoflock.part')))
+  // the next start knows nothing but what is on the disk
+  const after = make()
+  await after.settle()
+  assert.deepEqual([...asleep], [3])
+  assert.match((await after.handle({ do: 'house-state' })).error!, /cut off.*Everybody goes on as before/)
+  assert.deepEqual(readdirSync(left), [])
+  // once a file is whole they sleep because they moved, whatever is cut off then
+  for (const [f, v] of [['saving.json', { asleep: [2] }], ['made.json', { at: 1, size: 1, moving: true, until: Date.now() + 1e6 }], ['house.evoflock', 1]] as const) writeFileSync(join(left, f), JSON.stringify(v))
+  asleep.add(2)
+  const moved = make()
+  await moved.settle()
+  assert.ok(asleep.has(2))
+  assert.equal((await moved.handle({ do: 'house-state' })).error, null)
+  assert.equal(existsSync(join(left, 'saving.json')), false)
+  end!(new Error('the test is over'))
 })
 
 test('a file that is damaged on its way changes nothing, and one that breaks off leaves an empty house', async () => {
