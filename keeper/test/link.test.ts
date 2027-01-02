@@ -31,7 +31,8 @@ test('a paired computer that can’t be reached calls the house itself, and the 
     assert.deepEqual(fed.hosts().map((h) => [h.id, h.status, h.linked]), [['h1', 'unreachable', false]])
     links = keepLinks({ state: () => ({ hostId: a.id, observatory: w.base }), tls: () => ({ key: a.key, cert: a.cert }), give: (s) => a.server.emit('connection', s), idle: 2, now: () => T0, log: (l) => said.push(l) })
     await until(() => fed.links.linked('h1'))
-    await fed.poll()
+    // it is asked as soon as it calls, not only in the next round
+    await until(() => fed.hosts()[0]!.status === 'online')
     assert.deepEqual(fed.hosts().map((h) => [h.id, h.status, h.linked]), [['h1', 'online', true]])
     assert.deepEqual(fed.creatures().map((c) => [c.id, c.name]), [['h1:1', 'Moss'], ['h1:2', null]])
     assert.deepEqual(said, ['connected to the house'])

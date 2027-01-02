@@ -81,6 +81,7 @@ test("other hosts' creatures are listed and reached by global id, through their 
     const born = await call('POST', '/api/creatures', { runtime: 'container', host: 'h1', message: 'hello' })
     // its id as the observatory knows it, and the body without the host field
     assert.deepEqual([born.status, born.body], [200, { ok: true, lifeId: 4, creatureId: 'h1:3', got: { runtime: 'container', message: 'hello' } }])
+    assert.ok(a.seen.lastIndexOf('GET /api/creatures') > a.seen.lastIndexOf('POST /api/creatures'), 'the host was asked at once who lives there now')
     const unknown = await call('POST', '/api/creatures', { runtime: 'container', host: 'h9' })
     assert.deepEqual([unknown.status, unknown.body.ok], [409, false])
     const cmd = await call('POST', '/api/c/h1:2/command?x=1', { do: 'pause' })

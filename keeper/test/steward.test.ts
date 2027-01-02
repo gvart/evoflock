@@ -1,12 +1,16 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { containerWorld } from './fixtures/container.ts'
 import { badBrain, pauser } from './fixtures/brain.ts'
 import { lifeWorld, T } from './fixtures/life.ts'
 import { MAX_CREATURES, pathsOf, readRegistry, writeRegistry } from '../src/creatures.ts'
+import { createServer } from 'node:http'
+import { forgetAgent, pairAgent } from '../src/agent.ts'
+import { Hosts } from '../src/pairing.ts'
 import { makeSteward } from '../src/steward.ts'
 import { writeSetup } from '../src/setup.ts'
 import { readLives } from '../src/lives.ts'
@@ -21,6 +25,14 @@ function world() {
   const now = { t: T }
   const s = makeSteward({ roots: c.roots, host: c.host, one, clock: () => now.t, owner: () => e.owner })
   return { ...c, s, one, e, now }
+}
+
+/** Joins this world's computer to a house elsewhere, as install.sh --host-agent does. */
+async function pairedHere(keeperData: string) {
+  const hosts = new Hosts(mkdtempSync(join(tmpdir(), 'house-')), () => 1, { boardPort: 8443 })
+  const door = createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => res.end(JSON.stringify(hosts.accept(JSON.parse(b))))) })
+  await new Promise<void>((r) => door.listen(0, '127.0.0.1', r))
+  try { await pairAgent(join(keeperData, 'agent'), { observatory: `http://127.0.0.1:${(door.address() as { port: number }).port}`, code: hosts.newCode().code, url: 'https://127.0.0.1:8444', name: 'attic' }) } finally { door.close() }
 }
 
 test('a command goes to the creature it names; without one, to creature 1; an unknown creature is refused', async () => {
@@ -92,6 +104,12 @@ test('a refused container birth leaves no creature behind', async () => {
   assert.deepEqual(r, { ok: false, error: 'finish setting up first' })
   assert.deepEqual(readRegistry(w.roots.keeperData), [])
   assert.deepEqual(w.s.ids(), [1])
+  // a computer that joined a house elsewhere was never set up by itself: that house did it
+  await pairedHere(w.roots.keeperData)
+  assert.deepEqual(await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' }), { ok: true, lifeId: 1, creatureId: 2 })
+  await helper.lastBirth
+  forgetAgent(join(w.roots.keeperData, 'agent'))
+  assert.equal((await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })).ok, false)
 })
 
 test("a container creature's birth cut off by a restart of the helper is marked failed, as creature 1's is", async () => {

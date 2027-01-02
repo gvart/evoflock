@@ -55,7 +55,7 @@ export class Links {
   private readonly idle = new Map<string, Socket[]>()
   private readonly waiting = new Map<string, ((s: Socket) => void)[]>()
   private readonly last = new Map<string, number>()
-  private readonly o: { pinOf(hostId: string): string | null; now(): number; most?: number }
+  private readonly o: { pinOf(hostId: string): string | null; now(): number; most?: number; /** a paired computer opened one */ came?(hostId: string): void }
   constructor(o: Links['o']) { this.o = o }
 
   /** A request to open one, on the house's own port. Answers it, and keeps the connection if it is from a paired computer. */
@@ -68,6 +68,7 @@ export class Links {
     s.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: ${LINK}\r\n\r\n`)
     s.setKeepAlive(true, 20_000)
     this.last.set(id, this.o.now())
+    setImmediate(() => this.o.came?.(id))
     const next = this.waiting.get(id)?.shift()
     if (next) return next(s)
     const list = this.idle.get(id) ?? []
