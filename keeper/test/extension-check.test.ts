@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { check, tryProgram } from '../src/extension-check.ts'
+import { check, tryPages, tryProgram } from '../src/extension-check.ts'
 import { framed } from '../src/web-looks.ts'
 import { screenProblems } from '../src/screen-rules.ts'
 import { arrangeProblems } from '../src/arrange-rules.ts'
@@ -119,4 +119,27 @@ test('a try with written answers names a button that is not shown, a tool that i
   const bare = mkdtempSync(join(tmpdir(), 'ext-'))
   writeFileSync(join(bare, 'evoflock-extension.json'), readFileSync(join(ERRANDS, 'evoflock-extension.json')))
   assert.match((await tryProgram(bare)).lines.join('\n'), /write answers\.json beside it/)
+})
+
+// the browser of the page tests; where there is none, the check says how to get one, and these tests have nothing to open
+const BROWSER = process.env.CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : '')
+test('a page of one’s own is opened as the app would: what it says before and after it is told, what it asks the network for, what it throws', { skip: !BROWSER && 'no browser here' }, async () => {
+  process.env.CHROMIUM = BROWSER
+  const ok = await tryPages(EXAMPLE), all = ok.lines.join('\n')
+  assert.equal(ok.ok, true, all)
+  assert.match(all, /screens\.1 “Who is awake” \(round\.html\): opened\. Before it is told anything it says: “Who is awake Waiting for the home/)
+  assert.match(all, /told 3 agents, as after the person's yes, it says: “Who is awake Echo awake Moss asleep Pip working”/)
+  // a page that does not listen, fetches something and throws: each is named
+  const dir = mkdtempSync(join(tmpdir(), 'ext-')), file = join(dir, 'evoflock-extension.json')
+  cpSync(EXAMPLE, dir, { recursive: true })
+  const page = '<!doctype html><title>x</title><p>Always the same</p><script>fetch("https://elsewhere.example/data").catch(() => {}); undefinedThing()</script>'
+  writeFileSync(join(dir, 'round.html'), page)
+  const e = JSON.parse(readFileSync(file, 'utf8')); e.frame.files['round.html'] = createHash('sha256').update(page).digest('hex'); writeFileSync(file, JSON.stringify(e))
+  const bad = await tryPages(dir), said = bad.lines.join('\n')
+  assert.equal(bad.ok, false, said)
+  assert.match(said, /it looks the same after it was told its agents\. A page listens with addEventListener\('message'/)
+  assert.match(said, /it asked for https:\/\/elsewhere\.example\/data\. A page has no network/)
+  assert.match(said, /it threw “undefinedThing is not defined”/)
+  // an extension without a page of its own has none to open
+  assert.match((await tryPages(ERRANDS)).lines.join('\n'), /brings no page of its own/)
 })
