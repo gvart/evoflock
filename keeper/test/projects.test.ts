@@ -1548,3 +1548,36 @@ test('a long queue before the check is said once to whoever is in charge; a new 
   all.settle()
   assert.equal(all.get(p.id).queue, null)
 })
+
+test('a ticket can have a day that cannot move, told to whoever is in charge three days before; and it can wait for somebody outside without being stuck', () => {
+  const { all, act, news, now } = world()
+  const p = all.start(all.create({ name: 'Wedding', team: [1, 2, 3], lead: 1, most: 5, steps: [{ title: 'Sign the contract', who: 2, after: [] }, { title: 'Book the office', who: 3, after: [] }] }).id)
+  const at = (n: number) => step(all, p.id, n), day = (d: number) => { const t = new Date(now.t + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  assert.deepEqual([at(1).due, at(1).outside], [null, null], 'a ticket has neither until somebody sets it')
+  // its person sets the day; nobody is told anew for that
+  news(1); news(2)
+  all.stepChange(p.id, at(1).id, { due: day(10), dueWhy: 'the hall is free only until then' })
+  assert.deepEqual([at(1).due, news(2)], [{ on: day(10), why: 'the hall is free only until then', left: 10 }, []])
+  assert.throws(() => all.stepChange(p.id, at(1).id, { due: 'Friday' }), /written like/)
+  all.settle(); assert.deepEqual(news(1), [], 'ten days before, nothing is said')
+  now.t += 7 * 86_400_000; all.settle()
+  const told = news(1).filter((n) => n[0] === 'due')
+  assert.equal(told.length, 1); assert.equal(at(1).due?.left, 3)
+  assert.match(all.log(p.id).find((l) => l.what === 'due')!.words!, /has to be done by .+, in 3 days: the hall is free only until then/)
+  all.settle(); assert.equal(news(1).filter((n) => n[0] === 'due').length, 0, 'said once')
+  // whoever is in charge sets one too, and takes it away
+  act(1, 'ticket', { step: 2, due: day(1), due_why: 'the office closes' }); assert.equal(at(2).due?.left, 1)
+  assert.throws(() => act(2, 'ticket', { step: 2, due: day(2) }), /in charge/)
+  act(1, 'ticket', { step: 2, due: null }); assert.equal(at(2).due, null)
+  // waiting for somebody outside: put aside with whom, and woken on the day
+  act(3, 'take', { step: 2 })
+  assert.throws(() => act(3, 'leave', { step: 2, outside: 'The registry office' }), /what you asked them for/)
+  act(3, 'leave', { step: 2, text: 'Asked by mail for 11:00 on 14 June.', outside: 'The registry office', look_in: 7 })
+  assert.deepEqual([at(2).state, at(2).outside?.who, at(2).outside!.look! - now.t], ['waits', 'The registry office', 7 * 86_400_000])
+  assert.ok(all.log(p.id).some((l) => l.what === 'waits outside' && /^The registry office: Asked by mail/.test(l.words ?? '')))
+  assert.equal(all.waiting().some((w) => w.kind === 'stuck'), false, 'it is not stuck, and does not come to its person')
+  // taken up again, it waits for nobody
+  act(3, 'take', { step: 2 }); assert.equal(at(2).outside, null)
+  // done, its day is told no more
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Signed.' })
+})
