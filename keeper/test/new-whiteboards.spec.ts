@@ -591,6 +591,17 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   expect(wrong).toEqual([])
 })
 
+test('a copy of one opens, and is changed without the first', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Kitchen plan', team: [1] }, null).id; w.put(id, null, { kind: 'note', text: 'An oven' })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: 'More: Kitchen plan' }).click()
+  await page.getByRole('button', { name: /^Make a copy/ }).click()
+  await expect(page.getByRole('heading', { name: 'Copy of Kitchen plan' })).toBeVisible()
+  await expect(page.getByRole('group', { name: /Note: An oven/ })).toBeVisible()
+  expect(page.url()).not.toMatch(new RegExp(`/${id}$`))
+  expect(wrong).toEqual([])
+})
+
 test('archive and delete: from the list and from an open one; an archived one is only looked at', async ({ page }) => {
   const { w } = agents(), id = w.create({ title: 'Old harbour', team: [1] }, null).id, other = w.create({ title: 'Second harbour', team: [1] }, null).id
   w.put(id, null, { kind: 'note', text: 'A crane' })
@@ -676,6 +687,35 @@ test('a card says what lies on a whiteboard and who is on it, and invites; of ma
   expect(wrong).toEqual([])
 })
 
+test('with a finger: resting on a thing chooses several, a press is one more or less, and a frame is pulled from the ground', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'By touch', team: [1] }, null).id
+  for (const [text, x, y] of [['One', 0, 0], ['Two', 220, 0], ['Three', 0, 220]] as const) w.put(id, null, { kind: 'note', text, x, y })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`), cdp = await page.context().newCDPSession(page)
+  await page.setViewportSize({ width: 820, height: 1000 }); await page.reload()
+  const note = (t: string) => page.getByRole('group', { name: `Note: ${t}, by You` }), many = (n: number) => page.getByRole('toolbar', { name: `For these ${n} things` })
+  await expect(note('Three')).toBeVisible()
+  const mid = async (t: string) => { const b = (await note(t).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height * 0.7 } }
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] })
+  const press = async (t: string, rest = 0) => { await touch('touchStart', await mid(t)); if (rest) await page.waitForTimeout(rest); await touch('touchEnd') }
+  // a short press chooses one, as ever
+  await press('One'); await expect(page.getByRole('toolbar', { name: 'For this note' })).toBeVisible()
+  await press('Two'); await expect(many(2)).toHaveCount(0)
+  await press('One', 600); await expect(many(2)).toBeVisible()
+  await press('Three'); await expect(many(3)).toBeVisible()
+  await press('Two'); await expect(many(2)).toBeVisible()
+  // they move together, and stay chosen
+  const was = await mid('Three'), from = await mid('One')
+  await touch('touchStart', from); await touch('touchMove', { x: from.x + 40, y: from.y + 30 }); await touch('touchMove', { x: from.x + 60, y: from.y + 60 }); await touch('touchEnd')
+  await expect.poll(async () => Math.round((await mid('Three')).x - was.x)).toBe(60)
+  await expect(many(2)).toBeVisible()
+  // the ground: a press lets go, a rest and a pull is a frame
+  const b = (await note('Two').boundingBox())!, ground = { x: b.x + b.width + 30, y: b.y - 30 }
+  await touch('touchStart', ground); await touch('touchEnd'); await expect(many(2)).toHaveCount(0)
+  const end = await mid('One')
+  await touch('touchStart', ground); await page.waitForTimeout(600); await touch('touchMove', { x: end.x + 10, y: end.y }); await touch('touchMove', end); await touch('touchEnd')
+  await expect(many(2)).toBeVisible()
+  expect(wrong).toEqual([]); w.close()
+})
 test('long words on a note get smaller until all of them are seen; on a phone everything to do with a thing is inside the window', async ({ page }) => {
   const { w } = agents(), id = w.create({ title: 'Notes', team: [1] }, null).id
   w.put(id, null, { kind: 'note', text: 'Short', x: 0, y: 0 }); w.put(id, null, { kind: 'note', text: 'Ask the harbour about the boards, and about the long ladder they have lent us twice already', x: 260, y: 0 })

@@ -30,7 +30,7 @@ const TOOLS = [
 const NAMES = { note: 'Note', text: 'Text', shape: 'Shape', line: 'Arrow', picture: 'Picture', doc: 'Document', section: 'Section', table: 'Table', page: 'Its own page', app: 'App' }
 
 /** What is only on this screen: where the person looks, what is chosen, what is being dragged. */
-const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, /* several at once; they count while `sel` is one of them */ many: [], at: null, edit: null, drag: null, talk: null, settled: false, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, placing: null, past: [], ahead: [], asking: '', askAbout: null, more: false, w: 0, h: 0, run: new Map() })
+const fresh = () => ({ id: null, x: 0, y: 0, z: 1, fitted: false, tool: 'move', sel: null, /* several at once; they count while `sel` is one of them */ many: [], /* chosen by touch: each press is one more or one less */ several: false, at: null, edit: null, drag: null, talk: null, settled: false, draft: null, changes: false, from: null, was: null, ptr: new Map(), sent: 0, cursor: undefined, placing: null, past: [], ahead: [], asking: '', askAbout: null, more: false, w: 0, h: 0, run: new Map() })
 let S = fresh()
 const board = (cx) => cx.data?.whiteboard
 const items = (cx) => S.was?.items ?? board(cx)?.items ?? []
@@ -40,6 +40,7 @@ const itemOf = (cx, id) => items(cx).find((i) => i.id === id)
 const face = (by, w = 24) => (by.creature === null ? html`<span class="wbyou" style=${`width:${w}px;height:${w}px`} aria-hidden="true">${icon('people', Math.round(w * 0.7))}</span>` : creature(byId(by.creature) ?? { id: by.creature }, w))
 const tint = (by) => (by.creature === null ? 'var(--acc)' : colourOf(byId(by.creature) ?? { id: by.creature }))
 
+const toOne = (cx, id) => cx.href('whiteboards', { sub: [...placeSub(cx) === null ? [] : ['in', placeSub(cx)], id] })
 const toAll = (cx) => cx.href('whiteboards', placeSub(cx) === null ? {} : { sub: ['in', placeSub(cx)] })
 export async function load(cx) {
   const id = Number(boardSub(cx)[0])
@@ -323,10 +324,14 @@ function open(cx, i) {
   S.edit = i.id; S.sel = i.id; cx.draw(); focusEdit(cx)
 }
 
+/** How long a finger rests before it chooses several, and the wait for it. */
+const HOLD = 450; let held = 0
+/** What is chosen, without the arrows, which go along by themselves. */
+const things = (cx) => chosen(cx).filter((o) => o.kind !== 'line').map((o) => o.id)
 function down(cx, e) {
   if (e.target.closest('[data-ui]') || e.target.closest('.wbed')) return
   const el = surf(cx)
-  S.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  clearTimeout(held); S.ptr.set(e.pointerId, { x: e.clientX, y: e.clientY })
   // two fingers: both move the surface and change its size
   if (S.ptr.size === 2) { const [a, b] = [...S.ptr.values()]; S.drag = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), z: S.z }; return }
   if (S.edit !== null) void endEdit(cx, true)
@@ -346,9 +351,23 @@ function down(cx, e) {
   // with Shift: one more or one less, and a frame around several
   if (e.shiftKey && !(i?.kind === 'line')) {
     if (!i) { S.drag = { kind: 'frame', a: p, b: p, had: chosen(cx).map((o) => o.id) }; return cx.draw() }
-    const had = chosen(cx).filter((o) => o.kind !== 'line').map((o) => o.id)
+    const had = things(cx)
     choose(had.includes(id) ? had.filter((x) => x !== id) : [...had, id]); S.drag = { kind: 'none' }
     return cx.draw()
+  }
+  // a finger has no Shift: it rests on a thing to choose several, and from then on a press is one more or one less; on the ground it pulls a frame
+  if (e.pointerType !== 'touch') S.several = false
+  else if (i?.kind !== 'line') {
+    const x = e.clientX, y = e.clientY, had = things(cx)
+    held = setTimeout(() => {
+      const now = S.ptr.get(e.pointerId)
+      if (S.ptr.size !== 1 || !now || Math.hypot(now.x - x, now.y - y) > 8 || S.edit !== null || !surf(cx)) return
+      navigator.vibrate?.(12)
+      if (i) { S.several = true; S.drag = { kind: 'none' }; choose([...new Set([...had, id])]); say('Press others to choose them too.') } else S.drag = { kind: 'frame', a: p, b: p, had: [] }
+      cx.draw()
+    }, HOLD)
+    if (!i) S.several = false
+    else if (S.several && !things(cx).includes(id)) { S.drag = { kind: 'press', id, sx: x, sy: y }; return }
   }
   if (e.target.closest('[data-size]') && i) { S.drag = { kind: 'size', id, sx: e.clientX, sy: e.clientY, w: i.w, h: i.h }; return }
   if (i && i.kind !== 'line') {
@@ -377,11 +396,15 @@ function move(cx, e) {
   if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; cx.draw() })
 }
 function up(cx, e) {
+  clearTimeout(held)
   S.ptr.delete(e.pointerId)
   const d = S.drag; S.drag = null
   if (!d) return
   if (d.kind === 'item' && d.moved) { const steps = d.at.filter((a) => d.top.includes(a.o.id) && itemOf(cx, a.o.id)).map((a) => { const { id, x, y } = itemOf(cx, a.o.id); return { id, was: { x: a.x, y: a.y }, now: { x, y } } }); if (steps.length) void saveAll(cx, steps) }
+  else if (d.kind === 'item' && S.several) { choose(things(cx).filter((x) => x !== d.id)); S.several = S.sel !== null }
   else if (d.kind === 'item') S.many = []
+  if (d.kind === 'press' && e.type === 'pointerup' && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 9) choose([...things(cx), d.id])
+  if (d.kind === 'frame' && e.pointerType === 'touch') S.several = S.many.length > 1
   if (d.kind === 'size' && d.moved) { const i = itemOf(cx, d.id); if (i) void save(cx, d.id, i.kind === 'table' ? { w: i.w } : { w: i.w, h: i.h }, i.kind === 'table' ? { w: d.w } : { w: d.w, h: d.h }) }
   cx.draw()
 }
@@ -509,7 +532,7 @@ function thing(cx, i) {
   const label = `${NAMES[i.kind]}${d.title || d.text || d.caption ? `: ${String(d.title || d.text || d.caption).slice(0, 80)}` : ''}, by ${who(i.by)}`
   const cls = (c) => `${c}${sel ? ' sel' : ''}${S.from === i.id ? ' from' : ''}`
   const grip = sel && !many && !still(cx) ? html`<i class="wbgrip" data-size aria-hidden="true"></i>` : ''
-  const focus = () => { if (S.sel !== i.id && !S.drag && !still(cx)) { S.sel = i.id; S.many = []; cx.draw() } }
+  const focus = () => { if (S.sel !== i.id && !S.drag && !(S.several && S.sel !== null) && !still(cx)) { S.sel = i.id; S.many = []; cx.draw() } }
   const dbl = () => open(cx, i)
   switch (i.kind) {
     case 'section': {
@@ -613,7 +636,7 @@ ${frame ? html`<div class="wbfr" style=${`left:${Math.min(frame.a.x, frame.b.x) 
 <div data-ui class="wbbar wbtr">${placeSub(cx) === null || innerWidth < 1180 ? '' : html`<a class="wbtb" href=${cx.href('whiteboards', { sub: b.id })}>Whole width</a><span class="wbsep"></span>`}${b.own === null && !b.closed ? html`<button type="button" class="wbfaces" aria-label=${`On this whiteboard: ${names(b.members) || 'nobody yet'}. Change who.`} data-tip="Who is on it" onclick=${() => people(cx, b, () => again(cx))}>${b.members.slice(0, 5).map((m) => html`<span class=${here.some((h) => h.creature === m.creature) ? 'on' : ''} style=${`--k:${tint(m)}`}>${face(m, 28)}</span>`)}${b.members.length > 5 ? html`<small>+${b.members.length - 5}</small>` : ''}${b.members.length ? '' : html`<small>Put agents on it</small>`}</button><span class="wbsep"></span>` : ''}
 <button type="button" class="wbtb" onclick=${() => earlier(cx, S, () => { fit(cx); cx.draw() }, () => again(cx))}>${pic('M12 3a9 9 0 1 0 .01 0M12 7v5l3 2', 18)}<span class="dk">As it was</span></button>
 ${b.closed ? '' : html`<button type="button" class="wbshare" onclick=${() => share(cx, b, sel && sel.kind !== 'line' ? sel : null)}>Share</button>`}${canGo(b) ? dots(b, S.more, () => { S.more = !S.more; cx.draw() }, 'wbtool') : ''}</div>
-${S.more ? moreOf(b, () => { S.more = false; cx.draw() }, () => again(cx), () => cx.go(toAll(cx))) : ''}
+${S.more ? moreOf(b, () => { S.more = false; cx.draw() }, () => again(cx), () => cx.go(toAll(cx)), (v) => cx.go(toOne(cx, v.id))) : ''}
 ${b.closed && now ? html`<div data-ui class="wbbar wbwas arc" role="status"><span>Archived. You can look at it; nobody changes it.</span><button type="button" class="btn pri" onclick=${() => archive(b, false, () => again(cx))}>Bring it back</button></div>` : ''}
 
 ${b.watched ? html`<p data-ui class="wbhint" role="status">It lives on its own, and nobody writes to it. You can look at its whiteboard.</p>` : ''}
