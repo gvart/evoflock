@@ -77,7 +77,7 @@ export const sure = (s) => (s >= 0.8 ? 'very sure' : s >= 0.55 ? 'fairly sure' :
 
 // ---- what is different between two versions
 export const KIND = { belief: ['belief', 'beliefs'], preference: ['thing it likes', 'things it likes'], skill: ['skill', 'skills'], question: ['question', 'questions'], project: ['project', 'projects'], person: ['person it knows', 'people it knows'], self: ['thought about itself', 'thoughts about itself'], episode: ['memory', 'memories'] }
-export const count = (n, k) => `${n} ${KIND[k][n === 1 ? 0 : 1]}`
+export const count = (n, k) => `${typeof n === 'number' ? n.toLocaleString('en') : n} ${KIND[k][n === 1 ? 0 : 1]}`
 export const cut = (t, n = 110) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t)
 /** The few lines that matter most: [{ sign: '+' '−' '~', text }] */
 export function brief(d) {

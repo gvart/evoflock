@@ -5,7 +5,7 @@ import { date, DAY, midnight } from '../lib/time.js'
 import { isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 
-export const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+export const some = (n, one, many = `${one}s`) => `${typeof n === 'number' ? n.toLocaleString('en') : n} ${n === 1 ? one : many}`
 /** The three views of Story. at: 'story', 'wake' or 'said'. Its own whiteboard is with all the others, on Whiteboards. */
 export const tabs = (cx, at) => html`<div class="stt">${views([['story', 'Projects'], ['wake', 'Days'], ['said', 'Said vs did']].map(([name, text]) => ({ name: text, to: cx.href(name), on: name === at })), 'Story', true)}</div>`
 
