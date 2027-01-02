@@ -30,3 +30,4 @@
 .pbj { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none } .pbj li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px) auto; align-items: center; gap: var(--sp-2) } .pbj .cs, .pbj .csb { width: 100% } .pbjb { display: flex } .pbu.new p { margin: 0 }
 .m .pbj li { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2) } .pbz .flp, .pbj .flp { display: grid; transform: scaleX(-1) }
 .pby{display:flex;align-items:center;gap:var(--sp-2) var(--sp-3);flex-wrap:wrap;padding:var(--sp-3) 14px;border-radius:var(--r-2);background:var(--raised);font-size:var(--fs-1)}.pby>p{flex:1 1 240px;margin:0;color:var(--t2)}.pby b{color:var(--t1);font-weight:var(--fw-2)}
+.pbk{flex-wrap:wrap}.pbk>.k-mono{flex:none;white-space:nowrap}.pbp.el{flex:0 1 auto;display:block}
