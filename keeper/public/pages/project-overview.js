@@ -14,7 +14,7 @@ import { boardTo, inColumn, soonMark } from './project-board.js'
 import { sign } from './connections-brands.js'
 import { partOf, stripsNow } from '../lib/extension-strip.js'
 import { says } from '../lib/extension-tiles.js'
-import { at, happened, here, look, purse, something, strip, wants, who } from './projects.js'
+import { at, happened, here, leads, look, purse, something, strip, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
 const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
@@ -143,6 +143,21 @@ function changedBy(cx, p) {
   return html`<section class="k-card poy" aria-label=${`${n} arranged this page`}>${whose({ sign: face(by.who, 22, { awake: true }), name: n, from: `arranged this page ${ago(by.at)}`, right: html`<span class="k-chip">New</span>` })}<div class="k-acts"><button type="button" class="btn pri xs" onclick=${keep}>Keep it</button>${p.overview.undo ? html`<button type="button" class="btn xs" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overview: 'undo' }, words: 'The page is as it was before.' })}>Undo</button>` : ''}${byId(by.who.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: by.who.id, about: `The Overview of ${short(p.name, 40)}` })}>Ask ${n} why</button>` : ''}${p.overview.asks ? '' : html`<button type="button" class="btn xs qt" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overviewAsks: true }, words: 'The team asks you before it arranges this page.' })}>Ask me first</button>`}</div></section>`
 }
 /** What one of the team would like this page to show, when its person wants to be asked first: what would differ, and the yes or no. */
+/** What a team lost, in words. Also above the project's chat. */
+export function lostWords(p) {
+  const l = p.lost
+  if (!l) return ''
+  const same = l.lead && l.checker && l.lead === l.checker
+  return [l.lead ? `${l.lead} was in charge and is gone: ${p.lead ? `${nameIn(p.lead)} is in charge now` : 'its tickets are yours now'}` : '', l.checker ? `${same ? 'It' : l.checker} was the one who checked${same ? '' : ' and is gone'}: work goes on without a check` : ''].filter(Boolean).join('. ')
+}
+/** Said once, with a way to name somebody else. It stops nothing. */
+function lostNote(cx, p) {
+  const l = p.lost
+  if (!l || OVER.includes(p.state)) return ''
+  const put = (body, words) => change(cx, (b) => patch(at(p), b), { body, words })
+  const can = p.team.filter((m) => m.alive !== false)
+  return html`<section class="k-card poy" aria-label="Who the team lost"><p><b>${lostWords(p)}.</b></p><div class="k-acts">${l.lead ? leads(cx, p) : ''}${l.checker && can.length ? pick({ value: '', label: 'Who checks', options: [{ value: '', label: 'Nobody checks' }, ...can.map((m) => ({ value: m.id, label: nameIn(m) }))], onchange: (v) => v && put({ roles: { [v]: 'checker' } }, `${nameIn(can.find((m) => String(m.id) === String(v)))} checks from now on.`) }) : ''}<button type="button" class="btn xs" onclick=${() => put({ lost: null }, 'It stays as it is.')}>Leave it so</button></div></section>`
+}
 function wanted(cx, p) {
   const w = p.overview.wants
   if (!w) return ''
@@ -160,6 +175,6 @@ export function overview(cx, p, w) {
   const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
-  return html`${head}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
+  return html`${head}${lostNote(cx, p)}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
 ${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}${open ? strip(cx, p) : ''}`
 }
