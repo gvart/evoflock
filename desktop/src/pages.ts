@@ -8,8 +8,8 @@ import { sameOrigin } from './address.ts'
 import { compare } from './updates.ts'
 
 /** The files of the page, by the same names as in keeper/src/web.ts: none leads out of its folder. */
-const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg|woff2))$/
-const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' }
+const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg|woff2|mp3))$/
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' }
 export const VERSION_HEADER = 'x-evoflock-version'
 
 /** The file of the page that a request to the house is for, or null for everything the house answers itself. */
@@ -44,7 +44,7 @@ export function serveOwnPages(wc: WebContents, p: { dir: string; origin(): strin
   let ready: Promise<void> | null = null
   const begin = async () => {
     if (!d.isAttached()) d.attach('1.3')
-    await d.sendCommand('Fetch.enable', { patterns: [...['js', 'css', 'svg', 'woff2'].map((x) => ({ urlPattern: `http*://*.${x}*` })), { urlPattern: 'http*://*', resourceType: 'Document', requestStage: 'Response' }] })
+    await d.sendCommand('Fetch.enable', { patterns: [...['js', 'css', 'svg', 'woff2', 'mp3'].map((x) => ({ urlPattern: `http*://*.${x}*` })), { urlPattern: 'http*://*', resourceType: 'Document', requestStage: 'Response' }] })
   }
   const start = () => (ready ??= begin().catch((err: Error) => { ready = null; throw err }))
   d.on('message', (_e, method, params) => {

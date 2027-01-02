@@ -300,8 +300,8 @@ function checkPassword(pw: string, stored: string): boolean {
 const VERSION = versionHere()
 
 /** The page of the observatory (public/, its README.md): any file of it, by a name that can't lead out of its folder. */
-const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg|woff2))$/
-const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2' }
+const PAGE = /^\/((?:[a-z][a-z0-9-]*\/)?[a-z][a-z0-9-]*\.(js|css|html|svg|woff2|mp3))$/
+const TYPES: Record<string, string> = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', woff2: 'font/woff2', mp3: 'audio/mpeg' }
 const fileOf = (path: string): [string, string] | undefined => {
   const m = PAGE.exec(path === '/' ? '/index.html' : path)
   return m ? [m[1]!, TYPES[m[2]!]!] : undefined

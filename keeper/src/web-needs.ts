@@ -79,6 +79,8 @@ export function saidTo(w: Pick<Wait, 'from' | 'what' | 'permit' | 'always'>, b: 
   const some = b.yes ? w.permit?.parts?.filter((p) => !Array.isArray(b.acts) || b.acts.includes(p.id)).map((p) => p.short) : undefined, title = some?.length ? `${some.length > 1 ? `${some.slice(0, -1).join(', ')} and ` : ''}${some.at(-1)} without asking` : w.permit?.title
   const from = b.yes && b.for === 'always' ? w.always?.find((x) => x.id === (b.scope ?? 'one')) : undefined
   if (from) return `You allowed ${name} to ${from.say}, from now on${why}`
+  const voice = b.yes && w.permit?.voices ? w.permit.voices.list.find((v) => v.id === (b.choice ?? w.permit!.voices!.first)) : undefined
+  if (voice) return `You chose the voice ${voice.name}${why}`
   if (w.permit) return `${b.yes ? `You allowed ${name} to ${title}${b.for === 'always' ? ', from now on' : w.permit.once ? '' : ', for a day'}` : `You didn’t allow ${name} to ${w.permit.title}`}${why}`
   // the other two answers there are to "may I bring somebody"
   if (b.part === true) return 'You brought that one yourself, only to look'

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AccessCommand } from './access.ts'
 import type { TrialCommand } from './trials.ts'
 import type { PackCommand } from './shared-packages.ts'
+import { firstOf, LANGUAGES, voiceOf } from './voices.ts'
 import { askText, type Ask, type AskCommand } from './asks.ts'
 import { heardAs, seenAs } from './file-types.ts'
 import { No, type Chat, type People } from './chat.ts'
@@ -197,7 +198,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     return true
   }
   /** Whoever asked is told at once, also in the middle of a wake; a yes wakes it, so that it can go on, and also a no one that comes for a task: its time for that runs on from here. */
-  function tell(a: Ask, yes: boolean, why: unknown, scope?: unknown): void {
+  function tell(a: Ask, yes: boolean, why: unknown, scope?: unknown, choice?: unknown): void {
     const words = typeof why === 'string' && why.trim() ? ` In their words: ${JSON.stringify(why.trim())}` : ''
     const asked = `You asked to ${askText(a, house.people.name).replace(/^It wants to /, '').replace(/ A yes holds for a day\.$/, '')}`
     const right = 'grant' in a ? a.grant.right : undefined
@@ -205,6 +206,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     if (yes && right?.project && !words) return
     if (yes && 'grant' in a && a.grant.act === TRAIN) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it holds until they take it back.${words} The lab takes what you handed in, one after another, and you are told how each did. my_training shows where they stand.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     if (yes && 'grant' in a && a.grant.act === PREPARE) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it holds until they take it back.${words} Nothing was kept the first time: hand it in again with prepare_publication, with the same words.`, true) } catch (err) { console.error('web: telling an answer', err) } return }
+    if (yes && right?.packages?.voice) { const v = voiceOf(choice) ?? firstOf(right.packages.voice[0]!); try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and chose ${v.name}, who speaks ${LANGUAGES[v.lang]}.${words} The home downloads it now, which takes some minutes: then call speak again.`, true) } catch (err) { console.error('web: telling an answer', err) } return }
     if (yes && right?.packages) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes${right.always ? ', and it holds until they take it back' : ''}.${words} The home fetches ${right.packages.browser ? 'it' : 'them'} now: ${right.packages.browser ? 'call the same tool again in some minutes to have it' : 'call use_packages with the same names again to have them'}.`, true) } catch (err) { console.error('web: telling an answer', err) } return }
     if (yes && right?.lab) { try { house.chat()?.tellAnswer(a.creature, `${asked} Your person said yes, and it has begun.${words} It takes a while: go on with something else, and look with my_tests how it went.`, words !== '') } catch (err) { console.error('web: telling an answer', err) } return }
     const then = !yes ? ` Your person said no.${words}${words ? '' : ' Do not ask for it again today.'}`
@@ -241,6 +243,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
       }
     }
     // what a yes sets off may outlive this program: whoever asked is then told at the next start
+    if (/^g/.test(id) && b.choice !== undefined && !voiceOf(b.choice)) return { status: 400, body: { ok: false, error: 'choose one of the voices that were offered' } }
     const mine = b.yes === true && /^[cr]/.test(id) && owed(id, true)
     let r = await ask({ do: 'ask-answer', id, yes: b.yes, ...(b.why === undefined ? {} : { why: b.why }), ...(b.choice === undefined ? {} : { choice: b.choice }), ...(b.part === true ? { part: true } : {}), ...(b.for === undefined ? {} : { for: b.for }), ...(b.scope === undefined ? {} : { scope: b.scope }), ...(b.acts === undefined ? {} : { acts: b.acts }) })
     let one = r.ask?.one
@@ -261,7 +264,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     }
     const packs = r.ok && b.yes === true && one && 'grant' in one ? one.grant.right?.packages : undefined
     if (packs) {
-      const { each: _, ...want } = packs, begun = await ask({ do: 'packages-fetch', by: one!.creature, ...want })
+      const { each: _, ...want } = packs, begun = await ask({ do: 'packages-fetch', by: one!.creature, ...want, ...(packs.voice ? { voice: b.choice ?? firstOf(packs.voice[0]!).id } : {}) })
       if (!begun.ok) { await ask({ do: 'access-right-again', id }); return failure(begun) }
     }
     if (r.ok && r.ask?.yours && one && 'act' in one) {
@@ -271,7 +274,7 @@ export function rolePages({ ask, json, readBody, log, house }: Needs) {
     }
     log({ do: 'ask-answer', ok: r.ok, yes: b.yes === true, ...(one ? { creature: one.creature, ...('call' in one ? { connection: one.call.connection.name } : 'act' in one ? { tool: one.act.tool, target: one.act.target } : {}) } : {}), ...(r.error ? { error: r.error } : {}) })
     // the service asks for one more yes: whoever asked is told after that
-    if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why, b.for === 'always' ? b.scope ?? 'one' : undefined)
+    if (r.ok && one && !r.ask?.next) tell(one, b.yes === true, b.why, b.for === 'always' ? b.scope ?? 'one' : undefined, b.choice)
     // no answer came: it may have been done all the same, and whoever asked hears of that
     const unsure = mine && !r.ok && (r.status ?? 502) >= 502
     if (mine && one?.state !== 'running' && !unsure) owed(id, false)
