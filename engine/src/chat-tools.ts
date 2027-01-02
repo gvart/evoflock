@@ -16,6 +16,16 @@ import { lookedAt } from "./film-tools.ts";
 const MAX_FILES = 20;
 const MAX_FILE = 1024 * 1024 * 1024;
 const MAX_SEEN = 5 * 1024 * 1024; // a picture up to this size is shown as it is brought
+/** Two files hold the same. */
+function alike(a: string, b: string): boolean {
+  const x = fs.lstatSync(a), y = fs.lstatSync(b);
+  if (!y.isFile() || x.size !== y.size) return false;
+  const f = fs.openSync(a, "r"), g = fs.openSync(b, "r"), p = Buffer.allocUnsafe(1024 * 1024), q = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (let n; (n = fs.readSync(f, p, 0, p.length, null)) > 0;) if (fs.readSync(g, q, 0, n, null) !== n || p.compare(q, 0, n, 0, n) !== 0) return false;
+    return true;
+  } finally { fs.closeSync(f); fs.closeSync(g); }
+}
 const SEEN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /** An agent's own controls in the chat: how tall they may stand (px), how large the page and the answer may be. */
@@ -338,8 +348,9 @@ export function chatTools(server: McpServer, brain: Brain, chat: ChatClient, con
           try {
             fs.linkSync(part, to); // never over a file that is there
           } catch (e) {
-            if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
-            throw e;
+            if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+            // the same file once more, such as one that is named in two places: the copy that is there will do
+            if (!alike(part, to)) continue;
           }
           const seen = SEEN.has(f.type) && size <= MAX_SEEN;
           return { content: [{ type: "text", text: `It is at ${to}.` }, ...(seen ? [{ type: "image" as const, data: fs.readFileSync(to).toString("base64"), mimeType: f.type }] : [])] };
