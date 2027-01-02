@@ -664,7 +664,8 @@ test('a newer version that the home found is said in the list and leads to the u
   for (const width of [1100, 390]) {
     await page.setViewportSize({ width, height: 800 })
     // the window is only made narrow, the app was not started as a phone: what counts is that this part and its rows fit
-    expect(await part.evaluate((el) => [el, ...el.querySelectorAll('li, p, button')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => (e.textContent ?? '').slice(0, 40))), `nothing sideways at ${width}`).toEqual([]); expect(await weak(page), `readable at ${width}`).toEqual([])
+    // the page takes a moment to follow a window that changed its width
+    await expect.poll(() => part.evaluate((el) => [el, ...el.querySelectorAll('li, p, button')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 1).map((e) => (e.textContent ?? '').slice(0, 40))), { message: `nothing sideways at ${width}`, timeout: 5_000 }).toEqual([]); expect(await weak(page), `readable at ${width}`).toEqual([])
     if (process.env.PICS) await part.screenshot({ path: `${process.env.PICS}/newer-${width}.png` })
   }
   await page.setViewportSize({ width: 1100, height: 800 })
