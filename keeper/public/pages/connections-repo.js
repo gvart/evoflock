@@ -30,7 +30,7 @@ async function look(cx) {
   try {
     const l = await get(`/extension-look?from=${encodeURIComponent(from)}`)
     cx.set({ looking: false })
-    if (!(await dialog({ label: l.about ? `Add ${l.about.name}?` : 'It can’t be added', wide: true, safe: false, view: (close) => sheet(l, close, cx.data.programs === true, cx.data.untried === true) })) || !l.about) return
+    if (!(await dialog({ label: l.about ? `Add ${l.about.name}?` : 'It can’t be added', wide: true, safe: false, view: (close) => sheet(l, close, cx.data.programs === true, cx.data.untried === true) })) || !l.about) { /* back where the person was: the button was off while it looked, so the sheet could not give the focus back itself */ requestAnimationFrame(() => document.getElementById('cnrp')?.focus()); return }
     // taken in at the commit that was on the sheet, whatever the branch says by now
     if (await did(() => post('/extensions', { from, commit: l.from.commit }), l.app?.says.length ? `${l.about.name} is added. Try what it changes under “Your app”.` : `${l.about.name} is added.`)) { cx.set({ repo: '' }); await cx.reload() }
   } catch (err) { cx.set({ looking: false }); if (err.status !== 401) say(sentence(err.message), { bad: true }) }
