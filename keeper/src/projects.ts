@@ -158,7 +158,7 @@ type Step = { priority: Priority | null; col: string | null; pull: string | null
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
 /** A step for which an agent that comes for a task is to be called now: by whom, with which words and files. */
-export type ToCall = { step: number; by: Life; who: Life; text: string; files: FileRef[] }
+export type ToCall = { step: number; by: Life; who: Life; text: string; files: FileRef[]; /** what others were called for before, and this one works from: the title of the step, and the job */ behind: { title: string; job: number; said: string }[] }
 
 const OWNER: Life = { creature: PERSON, life: 0 }
 const OPEN: readonly ProjectState[] = ['planning', 'planned', 'running', 'paused']
@@ -818,7 +818,9 @@ export class Projects {
         ...(before ? [`What was made for it before, which is to be different now: ${before.result}`] : []),
         ...rests.map((x) => `It rests on the step ${JSON.stringify(x.title)}, of which came: ${x.result ?? ''}`)].join('\n\n')
       const files = [...this.taken(p, s), ...rests.flatMap((x) => JSON.parse(x.files) as FileRef[]), ...(before ? JSON.parse(before.files) as FileRef[] : [])]
-      return [{ step: s.id, by, who: { creature: s.calls!, life: s.calls_life! }, text: short(text, MAX_CALL), files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
+      const jobOf = (x: Step) => this.one<{ job: number | null }>('SELECT max(job) AS job FROM step_calls WHERE step = ?', x.id)!.job
+      const behind = [...(before ? [s] : []), ...rests].flatMap((x) => { const job = jobOf(x); return job === null ? [] : [{ title: x.title, job, said: x.result ?? '' }] })
+      return [{ step: s.id, by, behind, who: { creature: s.calls!, life: s.calls_life! }, text: short(text, MAX_CALL), files: files.filter((f, i) => files.findIndex((x) => x.id === f.id) === i).slice(0, 20) }]
     })
   }
   /** It was called for a step, as the job `job`; 0: it could not be called, and whoever does the step sees to it. */

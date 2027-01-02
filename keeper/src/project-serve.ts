@@ -3,7 +3,7 @@ import { No, type Chat } from './chat.ts'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
 import type { Jobs } from './jobs.ts'
-import type { Cost, Projects, Stretch } from './projects.ts'
+import { MAX_CALL, type Cost, type Projects, type Stretch, type ToCall } from './projects.ts'
 import { stretchUse, type StretchUse } from './plan-use.ts'
 import { openBrain } from './brain-read.ts'
 import { readSmall, type How } from './role-serve.ts'
@@ -125,6 +125,16 @@ export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promis
   }
 }
 
+/** What is between two that are called is told by the one who looks at it, in short: lists of times or of sources get lost there. So the
+ *  next one gets the words of the one before it, too. */
+function withSaid(c: ToCall, jobs: Jobs): string {
+  let text = c.text
+  for (const b of c.behind) {
+    const said = jobs.cameOf(b.job)?.trim(), head = `\n\nWhat the one who made ${JSON.stringify(b.title)} wrote with it, whole:\n`, room = MAX_CALL - text.length - head.length
+    if (said && !b.said.includes(said) && room > 200) text += head + (said.length > room ? `${said.slice(0, room - 1)}…` : said)
+  }
+  return text
+}
 /** A step of a project that somebody who comes for a task is to do: it is called once the step can begin, in the name of whoever checks it. */
 export function callForSteps(projects: Projects, jobs: Jobs): void {
   for (const c of projects.toCallOff()) projects.calledOff(c.step, c.job, jobs.callOff(c.job))
@@ -132,7 +142,7 @@ export function callForSteps(projects: Projects, jobs: Jobs): void {
     // it has as much to do as it can take: called when something of that is done
     if (jobs.full(c.who)) continue
     let job: number
-    try { job = jobs.callFor(c.by, c.who, c.text, c.files) } catch (err) {
+    try { job = jobs.callFor(c.by, c.who, withSaid(c, jobs), c.files) } catch (err) {
       console.error(`step ${c.step}: nobody could be called for it:`, (err as Error).message)
       // what went wrong here passes, and it is tried again. One that cannot be called any more: whoever does the step is told
       if (!(err instanceof No)) continue

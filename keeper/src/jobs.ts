@@ -590,10 +590,12 @@ export class Jobs {
     }
     return null
   }
+  /** The words of a result. Its title is left out when none was given: then it only says again what was asked. */
+  private saidIn(r: Run, o: Outcome): string { return wordsOf(o.title === short(this.job(r.job).text, 120) ? { ...o, title: '' } : o) }
   /** What came of a time, as the one who called for it reads it. */
   private cameOut(r: Run, me: Life): { text: string; files: Row[] } {
     const t = this.turns(r).findLast((x) => x.kind === 'result' || x.kind === 'cannot'), read = (s: string) => this.chat().readableFor(me, s), o = t?.data.result
-    return { text: read(o ? wordsOf(o) : t?.data.text ?? ''), files: (o?.files ?? []).map((f) => ({ id: f.id, name: read(f.name), size: f.size })) }
+    return { text: read(o ? this.saidIn(r, o) : t?.data.text ?? ''), files: (o?.files ?? []).map((f) => ({ id: f.id, name: read(f.name), size: f.size })) }
   }
   /** Those here that come for a task and may be called by this one; whoever comes for a task itself calls nobody. */
   private callable(me: Life): Life[] {
@@ -640,6 +642,11 @@ export class Jobs {
       this.begin(this.job(id))
       return id
     })
+  }
+  /** What one that was called said with its result, whole; null when nothing came of it. */
+  cameOf(id: number): string | null {
+    const j = this.one<Job>('SELECT * FROM jobs WHERE id = ?', id), r = j && this.last(j), t = r && this.turns(r).findLast((x) => x.kind === 'result')
+    return t?.data.result ? this.saidIn(r!, t.data.result) : null
   }
   /** What it was called for is not wanted any more, or not paid for. Whether it was still at it. Whoever called it is not woken for that. */
   callOff(id: number): boolean {
