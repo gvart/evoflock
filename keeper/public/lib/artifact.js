@@ -80,7 +80,7 @@ function framed(me) {
   queueMicrotask(() => {
     const box = document.querySelector(`.avl[data-run="${run.n}"]`)
     if (!box || box.firstChild) return
-    load(box, run.url, me.name, () => box.isConnected)
+    load(box, run.url, me.name, () => box.isConnected, { key: `file:${me.live.id}` })
     const hear = (e) => {
       if (!box.isConnected) return removeEventListener('message', hear)
       const f = box.firstChild

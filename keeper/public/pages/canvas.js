@@ -74,7 +74,7 @@ export default {
   drawn(cx) {
     const box = cx.el.querySelector('.lv'), live = cx.state.live
     if (!box || !live || box.firstChild) return
-    load(box, live.url, 'Its page, running', () => cx.state.live === live)
+    load(box, live.url, 'Its page, running', () => cx.state.live === live, { key: `canvas:${cx.id}:${live.id}` })
   },
   view(cx) {
     if (!cx.data) return ''
