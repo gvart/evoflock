@@ -4,6 +4,7 @@ import { has as feature } from '../lib/features.js'
 import { post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf, stateOf } from '../lib/house.js'
+import { often } from '../lib/often.js'
 import { ask, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { able, and, carry, change, chips, clip, dayOptions, daysSay, EACH, halts, KINDS_OF, limitPicks, nameIn, paidBy, rhythmPicks, timeField, zoneHere } from './jobs-parts.js'
@@ -63,6 +64,11 @@ function crew(label, ids, flip, l = able()) {
 }
 const flipped = (l, id) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])
 const dayWords = (days) => daysSay(days).replace(/^[EOA]/, (x) => x.toLowerCase())
+/** The words say that it comes back, but it is given for now: one press makes it so. */
+function comesBack(cx) {
+  const o = D.when === 'now' && feature('auto') ? often(D.q) : null
+  return o ? html`<button type="button" class="btn xs" onclick=${() => { Object.assign(D, { when: 'again', ...o }); cx.draw(); cx.el.querySelector('#jq')?.focus() }}>Do it ${dayWords(o.days)} at ${o.time}</button>` : ''
+}
 function hint() {
   const w = who(), c = byId(w), n = nameOf(c)
   if (endless() && w !== TEAM) return !D.q.trim() ? 'Something to look after from now on, such as an app that stays healthy or a channel that grows.' : w === FIT && !D.fit?.id ? D.fit?.error ?? '' : `${w === FIT ? nameIn(D.fit) : n} looks at it first and writes down what it would try. Nothing begins before you have seen that list.`
@@ -146,7 +152,7 @@ export function form(cx, bare, who_ = null) {
   const w = who(), team = w === TEAM, several = w === SEVERAL, has = !!D.q.trim(), n = several ? eachIds().length : 1
   return html`<div class=${`jnw${open ? ' open' : ''}`} onfocusin=${() => { if (!cx.state.asks) cx.set({ asks: true }) }}><form class="jbw" onsubmit=${(e) => { e.preventDefault(); void give(cx) }}><label class="vh" for="jq">${says}</label><textarea id="jq" rows="1" maxlength=${team ? 2000 : 4000} placeholder=${says} value=${D.q} oninput=${(_e, t) => { D.q = t.value; cx.draw(); fits(cx) }} onkeydown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void give(cx) } }}></textarea>
 <div class="jbb">${clip(D.files, cx.draw)}${whoPick(cx)}${team ? '' : html`${pick({ value: whenNow(), label: 'When', options: [{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, ...(feature('auto') ? [{ value: 'again', label: 'Again and again' }, ...(canStay() ? [REST] : []), { value: 'event', label: 'When something happens' }] : [])], onchange: (v) => { if (v === 'event') { Object.assign(carry, { text: D.q, who: several ? null : w }); D.q = ''; return cx.go('starts', { sub: 'new' }) } D.when = v; cx.draw() } })}<button type="submit" class="btn pri jgv" data-tip="Ctrl Enter" ?disabled=${!has || !n || (D.when === 'again' && !D.time) || (endless() && w === FIT && !D.fit?.id)}>${endless() ? 'Begin' : 'Give it'}${several && n > 1 ? ` to ${n}` : ''}</button>`}</div>${chips(D.files, cx.draw)}</form>
-<div class="tg jhn">${!team && endless() ? html`<div class="tg jst">${rhythm(cx)}${uses(cx, [w === FIT ? D.fit?.id : w])}</div>` : ''}${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}<p role="status">${hint()}</p></div>
+<div class="tg jhn">${!team && endless() ? html`<div class="tg jst">${rhythm(cx)}${uses(cx, [w === FIT ? D.fit?.id : w])}</div>` : ''}${!team && D.when === 'again' ? html`${pick({ value: D.days, label: 'On which days', options: dayOptions(D.days), onchange: (v) => { D.days = v; cx.draw() } })}<label class="vh" for="jt">At what time</label>${timeField({ id: 'jt', value: D.time, onchange: (v) => { D.time = v; cx.draw() } })}` : ''}${team ? '' : comesBack(cx)}<p role="status">${hint()}</p></div>
 ${!has && (team || bare) ? html`<div class="xpre" role="group" aria-label="Examples">${EXAMPLES[team ? 'team' : 'one'].map((t) => html`<button type="button" onclick=${() => { D.q = t; cx.draw(); fits(cx); cx.el.querySelector('#jq')?.focus() }}>${t}</button>`)}</div>` : ''}${several ? eachBox(cx) : team && has ? teamBox(cx) : ''}</div>`
 }
 /** #/work/new/2, #/work/new/2,5,7, /team and /fit come with somebody chosen, and what follows is what should be done. */
