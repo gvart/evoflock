@@ -28,8 +28,9 @@ test('an upgrade starts once, only to a later version, and only where the comput
   assert.deepEqual(ran, ['0.12.0'])
   assert.deepEqual(readUpgrade(d, T0 + 1000, '0.11.0'), { to: '0.12.0', state: 'running', at: T0 })
   no(() => start('0.12.0'), 409, /running there already/)
-  // it is that version now: nothing is left to say
-  assert.equal(readUpgrade(d, T0 + 1000, '0.12.0'), null)
+  // its files are there, the rest still comes; a later one came in another way
+  assert.equal(readUpgrade(d, T0 + 1000, '0.12.0')?.state, 'running')
+  assert.equal(readUpgrade(d, T0 + 1000, '0.12.1'), null)
   // one that never said how it ended has failed, and can be tried again
   assert.equal(readUpgrade(d, T0 + TOO_LONG_MS + 1, '0.11.0')?.state, 'failed')
   writeUpgrade(d, { to: '0.12.0', state: 'failed', at: T0, error: 'GitHub could not be reached from that computer.' })
@@ -104,8 +105,15 @@ test('an upgrade that the computer was started anew in is over, and can be tried
   assert.equal(readUpgrade(d, T0 + 1000, '0.11.0', 'first')?.state, 'running')
   const after = readUpgrade(d, T0 + 1000, '0.11.0', 'second')
   assert.equal(after?.state, 'failed'); assert.match(after!.error!, /started anew/)
-  // it got there before: nothing to say
-  assert.equal(readUpgrade(d, T0 + 1000, '0.12.0', 'second'), null)
+  // cut off when the version was there and not all of it: it is said, and the same version can be asked for again
+  const half = readUpgrade(d, T0 + 1000, '0.12.0', 'second')
+  assert.equal(half?.state, 'failed'); assert.match(half!.error!, /near its end/)
+  writeUpgrade(d, half!)
+  const again = (version: string) => startUpgrade({ version, dir: d, now: T0 + 2000, here: '0.12.0', can: true, run: () => {} })
+  assert.throws(() => again('0.11.0'), /runs 0\.12\.0 already/)
+  assert.equal(again('0.12.0').state, 'running')
+  // and when all of it is there, the installer takes the file away
+  assert.match(readFileSync(join(import.meta.dirname, '../../deploy/update-keeper.sh'), 'utf8'), /systemctl restart "\$\{units\[@\]\}"[^]*rm -f \/var\/lib\/keeper\/upgrade\.json/)
   // written by a version that did not note it, or a system that does not say: it may still run
   writeUpgrade(d, { to: '0.12.0', state: 'running', at: T0 }, null)
   assert.equal(readUpgrade(d, T0 + 1000, '0.11.0', 'second')?.state, 'running')

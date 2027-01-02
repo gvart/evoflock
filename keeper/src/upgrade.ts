@@ -6,7 +6,8 @@ import { isLater, versionHere } from './house-parts.ts'
 /** A version as releases are named, without the v: three numbers. */
 export const isVersion = (v: unknown): v is string => typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v)
 
-/** How an upgrade that was asked for stands. Nothing is kept of one that came to its end: the version says it then. */
+/** How an upgrade that was asked for stands. Nothing is kept of one that came to its end: update-keeper.sh takes the file away
+ *  once all of it is in place and started anew. */
 export type Upgrade = { to: string; state: 'running' | 'failed'; at: number; error?: string }
 export type UpgradeCommand = { do: 'upgrade'; version: string }
 /** Takes Evoflock off this computer for good, with everybody who lives here (deploy/remove.sh). */
@@ -24,6 +25,7 @@ export const unitOfNote = (text: unknown): string | null => (typeof text === 'st
 /** Longer than this and an upgrade that never said how it ended has failed. */
 export const TOO_LONG_MS = 45 * 60_000
 const file = (dir: string) => join(dir, 'upgrade.json')
+const HALF = 'It was cut off near its end, so a part of it may be older still. Do it once more.'
 
 /** Names the time since this computer was last started; null where the system doesn't say. */
 export function bootHere(path = '/proc/sys/kernel/random/boot_id'): string | null { try { return readFileSync(path, 'utf8').trim() || null } catch { return null } }
@@ -33,12 +35,14 @@ export function readUpgrade(dir: string, now: number, here: string | null = vers
   let v: Record<string, unknown>
   try { v = JSON.parse(readFileSync(file(dir), 'utf8')) } catch { return null }
   if (!isVersion(v?.to) || typeof v.at !== 'number' || (v.state !== 'running' && v.state !== 'failed')) return null
-  // it is that version now, or a later one: done
-  if (here && !isLater(v.to, here)) return null
+  // a later one is here, which came in another way
+  if (here && isLater(here, v.to)) return null
+  // its files came early on, others after them: with the file still there, nobody knows whether all of it is in place
+  const there = here === v.to
   const error = typeof v.error === 'string' ? v.error.slice(0, 600) : undefined
   // nothing that ran before the computer was started anew runs still
-  if (v.state === 'running' && boot && typeof v.boot === 'string' && v.boot !== boot) return { to: v.to, state: 'failed', at: v.at, error: 'That computer was started anew while it was being upgraded. Try again.' }
-  if (v.state === 'running' && now - v.at > TOO_LONG_MS) return { to: v.to, state: 'failed', at: v.at, error: 'It did not come to an end. Run the install command on that computer to see why.' }
+  if (v.state === 'running' && boot && typeof v.boot === 'string' && v.boot !== boot) return { to: v.to, state: 'failed', at: v.at, error: there ? HALF : 'That computer was started anew while it was being upgraded. Try again.' }
+  if (v.state === 'running' && now - v.at > TOO_LONG_MS) return { to: v.to, state: 'failed', at: v.at, error: there ? HALF : 'It did not come to an end. Run the install command on that computer to see why.' }
   return { to: v.to, state: v.state, at: v.at, ...(error ? { error } : {}) }
 }
 export function writeUpgrade(dir: string, u: Upgrade, boot: string | null = bootHere()): void {
@@ -84,13 +88,15 @@ export function cleanVersioned(v: unknown): Versioned {
 export class NoUpgrade extends Error { readonly status: number; constructor(status: number, m: string) { super(m); this.status = status } }
 
 /** Starts an upgrade of this computer, as root. `run` starts the installer beside this program and returns at once.
- *  Only to a later version than the one here, and one at a time. */
+ *  Only to a later version than the one here, or to finish one that was cut off, and one at a time. */
 export function startUpgrade(o: { version: unknown; dir: string; now: number; here?: string | null; can?: boolean; run: (version: string) => void }): Upgrade {
   const here = o.here === undefined ? versionHere() : o.here
   if (!isVersion(o.version)) throw new NoUpgrade(400, 'version must be one such as 0.12.0')
   if (!(o.can ?? upgradesHere())) throw new NoUpgrade(409, 'This computer cannot upgrade itself. Run the install command on it.')
-  if (here && !isLater(o.version, here)) throw new NoUpgrade(409, `It runs ${here} already.`)
-  if (readUpgrade(o.dir, o.now, here)?.state === 'running') throw new NoUpgrade(409, 'An upgrade is running there already.')
+  const was = readUpgrade(o.dir, o.now, here)
+  // the same one again where it was cut off on its way
+  if (here && !isLater(o.version, here) && !(was?.state === 'failed' && was.to === here && o.version === here)) throw new NoUpgrade(409, `It runs ${here} already.`)
+  if (was?.state === 'running') throw new NoUpgrade(409, 'An upgrade is running there already.')
   const u: Upgrade = { to: o.version, state: 'running', at: o.now }
   writeUpgrade(o.dir, u)
   try { o.run(o.version) } catch (err) {
