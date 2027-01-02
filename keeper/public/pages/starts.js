@@ -4,10 +4,12 @@ import { del, get, patch, post } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf, refresh } from '../lib/house.js'
 import { when } from '../lib/time.js'
-import { ask, icon, pick, toggle } from '../lib/ui.js'
+import { ask, icon, pick, say, toggle } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { field, sentence } from './connections-forms.js'
 import { able, carry, change, copy, short } from './jobs-parts.js'
+import { segs } from '../lib/parts.js'
+import { rowsOf } from './work-rows.js'
 
 const CIRCLE = 'M10 3a7 7 0 1 0 .1 0'
 /** What can begin a job, as it is chosen first: its key, the word on its button. What happens on GitHub is chosen after that. */
@@ -38,7 +40,7 @@ const row = (key, title, line, right = '') => html`<div class="asr" key=${key}><
 function stands(s) {
   if (!s.on) return ['w', 'Switched off']
   if (s.gone) return ['q', 'Whoever did this is not there any more. Choose somebody else.']
-  if (s.trouble) return ['q', sentence(s.trouble)]
+  if (s.trouble) return ['q', `${sentence(s.trouble)}${s.refused ? ` ${s.refused === 1 ? 'One call was' : `${s.refused} calls were`} refused since ${when(s.since)}.` : ''}`]
   if (s.down) return ['q', `It has not answered since ${when(s.down.since)}: ${s.down.why}. The next job starts only after it was back for ${s.after === 1 ? 'a minute' : `${s.after} minutes`}.`]
   return ['w', `${whatOf(s)}, ${whoOf(s)} does it. ${s.today ? `${s.today} of ${s.most} today` : s.last.length ? `Last ${when(s.last[0].at)}` : 'Nothing came yet'}`]
 }
@@ -131,19 +133,37 @@ function how(cx, s) {
   const line = `curl ${address(s.id)} \\\n  -H "Authorization: Bearer ${made ?? 'YOUR_KEY'}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"title": "Order 17", "text": "Two lamps, to Hamburg"}'`
   return html`<section class="stk" key="how">${made ? html`<h2>Its key</h2><p>Copy it now. It is shown only this once.</p><code>${made}</code><div class="tg"><button type="button" class="btn pri" onclick=${() => copy(made)}>Copy the key</button></div>` : ''}<h2>How a program calls it</h2><code tabindex="0" role="region" aria-label="An example">${line}</code><p class="sm">The answer has the number of the job. ${s.results ? `Ask ${address(s.id)}/<number> with the same key for what came of it. ` : ''}The program must be able to reach this address. Whoever has the key can start jobs, and nothing else${s.results ? ' but read their results' : ''}.</p><div class="tg"><button type="button" class="tx" onclick=${() => copy(line)}>Copy the example</button>${made ? '' : html`<button type="button" class="tx" onclick=${() => rekey(cx, s)}>Make a new key</button>`}</div></section>`
 }
+/** So many of what it started stand there at first, and so many pieces are drawn. */
+const SOME = 10, PIECES = 24
+/** What it started: how many of them are done, each with how it stands, and one press to take back what has not begun. A step that it gave to a project stands without one. */
+function started(cx, s) {
+  const jobs = cx.data.jobs.filter((j) => j.came?.start === s.id), has = new Set(jobs.map((j) => j.id)), DONE = ['r', 'd']
+  const l = [...rowsOf({ jobs }).map((r) => ({ id: r.job.id, at: r.job.createdAt, title: r.job.came.title, how: r.how, s: r.s, state: r.job.state })), ...s.last.filter((e) => !has.has(e.job)).map((e) => ({ id: e.job, at: e.at, title: e.title, how: e.job ? '' : 'A step of its project', s: '' }))].sort((a, b) => b.at - a.at || b.id - a.id)
+  if (!l.length) return ''
+  // what was taken back is neither done nor to do
+  const real = l.filter((x) => x.s && x.state !== 'back'), wait = l.filter((x) => x.state === 'given'), done = real.filter((x) => DONE.includes(x.s)).length, of = real.length, some = cx.state.all ? l : l.slice(0, SOME)
+  const piece = (x) => (x.s === 'w' ? 'bad' : DONE.includes(x.s) ? 'ok' : x.state === 'working' ? 'go' : ''), back = async () => {
+    if (!await ask({ title: `Take back ${wait.length} jobs?`, text: 'Those that nobody has begun yet. What is being worked on goes on.', yes: 'Take them back', red: true })) return
+    cx.set({ busy: true })
+    let gone = 0
+    for (const x of wait) if (await post(`/jobs/${x.id}/take-back`, {}).then(() => true, () => false)) gone++
+    cx.set({ busy: false }); say(gone === wait.length ? `${gone} jobs are taken back.` : `${gone} of ${wait.length} are taken back. The others had begun, or could not be reached.`, { bad: gone < wait.length }); void cx.reload()
+  }
+  return html`<section class="stl2"><h2>What it started</h2>${of > 1 ? html`<p class="sm">${done} of ${of} done${wait.length ? `, ${wait.length} not begun` : ''}</p>${of <= PIECES ? segs(real.reverse().map(piece), `${done} of ${of} done`) : ''}` : ''}<ul>${some.map((e) => html`<li key=${`${e.id} ${e.at}`}>${e.id ? html`<a href=${cx.href('jobs', { sub: e.id })}>${short(e.title, 120)}</a>` : html`<span>${short(e.title, 120)}</span>`}<span class="sm">${[e.how, when(e.at)].filter(Boolean).join(', ')}</span></li>`)}</ul>${l.length > some.length || wait.length > 1 ? html`<div class="tg">${l.length > some.length ? html`<button type="button" class="btn" onclick=${() => cx.set({ all: true })}>Show all ${l.length}</button>` : ''}${wait.length > 1 ? html`<button type="button" class="btn" ?disabled=${cx.state.busy} onclick=${() => void back()}>Take back ${wait.length} not begun</button>` : ''}</div>` : ''}</section>`
+}
 function one(cx, s) {
   const [k, words] = stands(s)
   return html`<div class="mainx jbp stp" key=${`s${s?.id ?? 'new'}`}><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>${s.name}</h1><p class=${`st ${k}`} role="status">${words}</p></div>${toggle({ on: s.on, label: `${s.name} is on`, onchange: (on) => void flip(cx, s, on) })}</header>
-${cx.state.key?.id === s.id ? how(cx, s) : ''}${form(cx, s)}${s.last.length ? html`<section class="stl2"><h2>What came last</h2><ul>${s.last.map((e) => html`<li key=${`${e.job} ${e.at}`}>${e.job ? html`<a href=${cx.href('jobs', { sub: e.job })}>${short(e.title, 120)}</a>` : html`<span>${short(e.title, 120)}</span>`}<span class="sm">${when(e.at)}</span></li>`)}</ul></section>` : ''}${s.kind === 'call' && cx.state.key?.id !== s.id ? how(cx, s) : ''}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
+${cx.state.key?.id === s.id ? how(cx, s) : ''}${form(cx, s)}${started(cx, s)}${s.kind === 'call' && cx.state.key?.id !== s.id ? how(cx, s) : ''}<div class="tg"><button type="button" class="tx" onclick=${() => remove(cx, s)}>Delete it</button></div></div>`
 }
 
 export default {
   css: true, every: 10_000,
   async load(cx) {
-    const [d, c] = await Promise.all([get('/starts', cx.signal), get('/connections', cx.signal).catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return null })])
-    return { ...d, connections: c?.connections ?? [] }
+    const [d, jobs, c] = await Promise.all([get('/starts', cx.signal), cx.sub[0] === 'new' ? { jobs: [] } : get('/jobs', cx.signal).catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return null }), get('/connections', cx.signal).catch((err) => { if (err.name === 'AbortError' || err.status === 401) throw err; return null })])
+    return { ...d, jobs: jobs?.jobs ?? cx.data?.jobs ?? [], connections: c?.connections ?? [] }
   },
-  turn(cx) { if (String(cx.state.key?.id) !== String(cx.sub[0])) cx.state.key = null; cx.state.form = null; cx.el.scrollTop = 0; void refresh(); void cx.reload() },
+  turn(cx) { if (String(cx.state.key?.id) !== String(cx.sub[0])) cx.state.key = null; cx.state.form = null; cx.state.all = false; cx.el.scrollTop = 0; void refresh(); void cx.reload() },
   view(cx) {
     const at = cx.sub[0]
     if (at === 'new') return html`<div class="mainx jbp stp" key="new"><header class="hdx"><div><a class="tx" href=${cx.href('work')}>${icon('back', 18)}Work</a><h1>New automatic job</h1></div></header>${able().length ? form(cx, null) : html`<p class="ain">Nobody here can take a job now.</p>`}</div>`

@@ -30,7 +30,7 @@ const notes = (danger) => (house.needs?.machine ?? []).filter((m) => (m.level ==
 /** What is asked for in the chats and is not among these rows of work: with them, both would say the same. */
 export function others(rows) {
   const there = new Set(rows.map((r) => `${r.to[0]}/${[r.to[1].sub].flat()[0]}`))
-  return allWaiting().filter((x) => { const w = x.e.items[0].wait; return !(w?.from === 'job' && there.has(`jobs/${w.job?.id}`)) && !(w?.from === 'project' && there.has(`projects/${w.project?.id}`)) })
+  return allWaiting().filter((x) => { const w = x.e.items[0].wait; return !(w?.from === 'job' && there.has(`jobs/${w.job?.id}`)) && !(w?.from === 'project' && there.has(`projects/${w.project?.id}`)) && !(w?.start && there.has(`starts/${w.start.id}`)) })
 }
 export { linkTo, nameOfRoom, stops }
 /** What there is to say about what waits: what is wrong with the list itself, what was put off, and when the phone tells of it. `S`: where the page keeps things. */

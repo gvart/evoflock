@@ -253,10 +253,15 @@ test('when whoever does it is gone, the start says so and gives nothing', async 
   const db = new DatabaseSync(join(house.keeperData, 'starts.db'))
   db.prepare('UPDATE starts SET life = life + 1 WHERE id = ?').run(start.id); db.close()
   assert.equal((await one(start.id)).gone, true)
+  // nobody would notice, so it waits for the person at once
+  const waits = async () => ((await api('GET', '/needs')).others as any[]).filter((w) => w.start?.id === start.id)
+  const [w] = await until(async () => { const l = await waits(); return l.length === 1 && l }, 'it does not wait for the person')
+  assert.deepEqual([w.what, w.text], ['gone', `“${w.start.name}” starts nothing: whoever did it is not there any more.`])
   assert.equal((await call(start.id, key, 'x')).status, 409)
   // it can still be switched off, or given to somebody else
   assert.equal((await api('PATCH', `/starts/${start.id}`, { on: false })).status, 200)
   assert.equal((await api('PATCH', `/starts/${start.id}`, { on: true, who: 'fit' })).start.gone, false)
+  assert.deepEqual(await waits(), [])
   const r = await call(start.id, key, 'x')
   assert.equal(r.status, 202, r.error)
   assert.ok((await api('GET', `/jobs/${r.job}`)).job.fit)
@@ -286,4 +291,22 @@ test('with a project of a team, what comes in becomes a step of whoever is in ch
   assert.deepEqual((await api('GET', '/starts')).starts.find((x: { id: number }) => x.id === start.id).last.map((e: { title: string; job: number }) => [e.title, e.job]), [['Checkout fails', 0]])
   // the project can be taken off it again
   assert.equal((await api('PATCH', `/starts/${start.id}`, { project: null })).start.project, undefined)
+})
+
+test('one that starts nothing any more waits for the person, once it lasts, and until it can begin again', async () => {
+  const { start, key } = await api('POST', '/starts', { kind: 'call', name: 'Nightly', text: 'Do it.', who: 3, most: 1 })
+  const waits = async () => ((await api('GET', '/needs')).others as any[]).filter((w) => w.from === 'start' && w.start.id === start.id)
+  await call(start.id, key, 'one')
+  for (const n of ['two', 'three']) assert.equal((await call(start.id, key, n)).status, 429)
+  const s = await one(start.id)
+  assert.deepEqual([s.refused, s.stuck, typeof s.since], [2, false, 'number'])
+  assert.deepEqual(await waits(), [], 'a moment is no matter')
+  const db = new DatabaseSync(join(house.keeperData, 'starts.db'))
+  db.prepare('UPDATE starts SET trouble_at = trouble_at - ? WHERE id = ?').run(31 * 60_000, start.id); db.close()
+  assert.equal((await call(start.id, key, 'four')).status, 429)
+  const [w, ...rest] = await waits()
+  assert.deepEqual([rest.length, w.id, w.start.name], [0, `o${start.id}-${s.since - 31 * 60_000}`, 'Nightly'])
+  assert.match(w.text, /Since then 3 calls were refused/)
+  await api('PATCH', `/starts/${start.id}`, { most: 5 })
+  assert.deepEqual([await waits(), (await one(start.id)).refused ?? 0], [[], 0])
 })
