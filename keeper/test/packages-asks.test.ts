@@ -54,6 +54,19 @@ test('with the internet they come at once; without it the person says yes first;
   assert.equal((await w.call('DELETE', '/packages/..%2f')).status, 404)
 })
 
+test('a browser is asked for with its size, also by one with the internet, and is then there for all', async (t) => {
+  const w = await world(t)
+  assert.match((await w.use(1, { browser: true })).error, /live on this computer/)
+  await w.without(2, { internet: true }); await w.without(3, { internet: false })
+  assert.equal((await w.use(2, { browser: true })).state, 'waiting'); assert.equal(w.packs.ran.length, 0)
+  const card = await w.card()
+  assert.equal(card.permit.title, 'use a browser, 160 MB to download'); assert.equal(card.permit.always, false); assert.match(card.permit.can[0], /160 MB to download, 440 MB on this computer/); assert.match(card.permit.not, /without it can only open pages of its own/)
+  assert.equal((await w.call('POST', `/needs/${card.id}`, { yes: true })).status, 200)
+  const r = await w.until(async () => { const x = await w.use(2, { browser: true }); return x.state === 'ready' ? x : null })
+  assert.match(r.sets[0].path, /^\/opt\/packages\/browser\/[0-9a-f]{16}$/)
+  assert.equal((await w.use(3, { browser: true })).state, 'ready', 'it is here'); assert.equal(w.packs.ran.length, 1)
+})
+
 test('a no is a no, one that can’t start programs gets none, and what fails says why', async (t) => {
   const w = await world(t)
   await w.without(2, { internet: false })

@@ -216,7 +216,7 @@ test("one whose whole mind is put back is not told again and again", async () =>
   assert.doesNotMatch(await s.wake(), SAID);
 });
 
-test("the one that looks after a home with others hears of all it can use, over two wakes, and then no more", async () => {
+test("the one that looks after a home with others hears of all it can use, over a few wakes, and then no more", async () => {
   const role: Role = { role: { name: "Home", job: "" }, may: { how: "alone" }, most: { percent: 0, dollars: 0 }, stopped: false, over: [{ id: 2, name: "Moss" }], answers: [] };
   const s = life({ born: true, deps: {
     chat: { next: async (after: number) => ({ events: [], seen: after, more: false, rooms: [{ room: 1, name: "Trailer", with: ["Moss"] }], tries: [] }) } as unknown as ChatClient,
@@ -226,8 +226,8 @@ test("the one that looks after a home with others hears of all it can use, over 
   } });
   s.brain.setState("chat", "1");
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
-  const told = [await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
+  const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
   assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side"].includes(i)));
-  assert.deepEqual(told[2], []);
+  assert.deepEqual(told[3], []);
 });

@@ -4,12 +4,12 @@ import type { PackHost } from '../../src/shared-packages.ts'
 
 /** A pretended npm and pip: it does what the scripts say, with files from here. */
 export function fakePacks(o: { on?: string } = {}) {
-  const ran: string[] = [], npm = { resolved: 'https://registry.npmjs.org/', extra: {} as Record<string, string>, fail: '' }
+  const ran: string[] = [], debian = { version: '156.0.1-1~deb12u1' }, npm = { resolved: 'https://registry.npmjs.org/', extra: {} as Record<string, string>, fail: '' }
   const fetch: NonNullable<PackHost['fetch']> = async (dir, script) => {
     ran.push(script)
     const put = (p: string, b: string) => { mkdirSync(join(dir, p, '..'), { recursive: true }); writeFileSync(join(dir, p), b) }
     if (npm.fail) { put('said', npm.fail); throw new Error('failed') }
-    if (script.includes('--package-lock-only')) {
+    if (script.includes('install chromium')) { put('browser/chromium/chromium', 'x'.repeat(2000)); put('browser/lib/libnss3.so', 'y'); put('need.txt', `chromium ${debian.version} ${'c'.repeat(64)}\nlibnss3 2:3.87.1-1+deb12u4 ${'d'.repeat(64)}\n`) } else if (script.includes('--package-lock-only')) {
       const deps = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies as Record<string, string>, one = (name: string, v: string) => ({ version: v === 'latest' ? '2.0.0' : v, resolved: `${npm.resolved}${name}/-/x.tgz`, integrity: 'sha512-abc', ...(name === 'built' ? { hasInstallScript: true } : {}) })
       put('package-lock.json', JSON.stringify({ packages: { '': {}, ...Object.fromEntries(Object.entries(deps).map(([n, v]) => [`node_modules/${n}`, one(n, v)])), 'node_modules/common': one('common', '1.0.0') } }))
     } else if (script.includes('npm ci')) for (const [p, x] of Object.entries((JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')) as any).packages)) { if (p) { put(`${p}/index.js`, `${p} ${(x as any).version} `.repeat(200)); put(`${p}/package.json`, '{}') } }
@@ -17,5 +17,5 @@ export function fakePacks(o: { on?: string } = {}) {
     else put('site/numpy/__init__.py', '# numpy\n'.repeat(200))
     for (const [p, b] of Object.entries(npm.extra)) put(p, b)
   }
-  return { fetch, ran, npm }
+  return { fetch, ran, npm, debian }
 }

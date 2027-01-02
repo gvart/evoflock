@@ -20,7 +20,7 @@ export type AccessAsk = { id: string; creature: number; life: number; act: strin
 /** What one asked for with ask_permission or propose_project. */
 export type Right = { /** all the things it is for, as a rule names them */ on: string[]; /** how often; null: as often as others may in a day */ times: number | null; why: string
   /** the project it wants to start and lead: a yes starts this one */ project?: { name: string; about: string; team: number[]; /** in dollars */ most: number; /** who leads it, when not whoever asks */ lead?: number; /** what belongs to it: files of whoever asks */ files?: { id: string; name: string }[] }
-  /** packages of npm and PyPI that the home would fetch for it. `each`: programs of somebody else lie in its home, so a yes is for these alone */ packages?: { npm?: string[]; python?: string[]; each?: true }
+  /** packages of npm and PyPI that the home would fetch for it. `each`: programs of somebody else lie in its home, so a yes is for these alone */ packages?: { npm?: string[]; python?: string[]; browser?: string[]; each?: true }
   /** what it wants to take in the lab: a yes begins this one */ lab?: LabTake
   /** the yes holds until it is taken back */ always?: true; /** more acts for the same ones: its person wants to be asked less, and answers all of them at once */ also?: string[] }
 /** A test, a benchmark or practice of the lab. `most`: in dollars, null where nothing is paid; `cost`: what the person reads about it. */

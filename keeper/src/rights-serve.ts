@@ -10,6 +10,7 @@ import type { Projects } from './projects.ts'
 import { BadPublication, readPrepared, type Publications } from './publications.ts'
 import { readSmall } from './role-serve.ts'
 import type { MyRole } from './roles.ts'
+import { BROWSER } from './shared-packages.ts'
 import { ANSWERS } from './training-news.ts'
 import type { OwnTrials } from './trials.ts'
 
@@ -107,13 +108,13 @@ export function rightsForCreature(o: RightsServe) {
         }
         send(res, 200, asked(await access({ do: 'access-right-ask', creature: id, act, on, named, why: b.why, ...(several && several.length > 1 ? { also: several.slice(1).map((x) => `agent:${x}`) } : {}), ...(b.times === undefined || (several && several.length > 1) || act === 'self:model' ? {} : { times: b.times }) })))
       } else if (what === 'POST /rights/packages') {
-        const b = await readSmall(req, 8 * 1024), want = { ...(b.npm === undefined ? {} : { npm: b.npm }), ...(b.python === undefined ? {} : { python: b.python }) }
+        const b = await readSmall(req, 8 * 1024), want = { ...(b.npm === undefined ? {} : { npm: b.npm }), ...(b.python === undefined ? {} : { python: b.python }), ...(b.browser ? { browser: b.browser } : {}) }
         const tell = (r: Result) => { const p = r.packs!; send(res, 200, p.whole ? { state: 'ready', sets: p.ready!.map((x) => ({ kind: x.kind, path: `${p.root}/${x.kind}/${x.id}`, packages: x.top.map((t) => `${t.name} ${t.version}`), more: x.more, ...(x.scripts.length ? { scripts: x.scripts } : {}) })) } : { state: 'fetching' }) }
         const first = said(await o.ask({ do: 'packages-look', by: id, ...want })), p = first.packs!
         // what is here is here for all, and asking for it again sends nothing out
         if (p.whole || p.busy) return tell(first), true
         if (p.may !== 'free') {
-          const names = [...(Array.isArray(b.npm) ? b.npm : []), ...(Array.isArray(b.python) ? b.python : [])] as string[], named = `the package${names.length === 1 ? '' : 's'} ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`
+          const names = [...(Array.isArray(b.npm) ? b.npm : []), ...(Array.isArray(b.python) ? b.python : [])] as string[], named = b.browser ? `a browser, ${BROWSER.load} to download` : `the package${names.length === 1 ? '' : 's'} ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`
           const a = await access({ do: 'access-right-ask', creature: id, act: PACKAGES, on: [PACKAGES], named, why: b.why, packages: { ...want, ...(p.may === 'each' ? { each: true } : {}) } })
           if (!a.already) return send(res, 200, asked(a)), true
         }
