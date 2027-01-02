@@ -8,6 +8,7 @@ import { when } from './lib/time.js'
 import { flat } from './lib/rich.js'
 import { dialog, icon, isPhone } from './lib/ui.js'
 import { titleOf } from './lib/need-list.js'
+import { standsAs } from './lib/tickets.js'
 import { allWaiting, linkTo, nameOfRoom } from './lib/waiting.js'
 import { html } from './lib/view.js'
 import { href, PAGES } from './routes.js'
@@ -17,14 +18,15 @@ const PLUG = 'M7.500 6V3M12.500 6V3M6 6h8v3a4 4 0 0 1-8 0zM10 13v4', MIND = 'M10
 
 // ---- pages and settings: [page or [page, part of it], its name when it is not the page's title, what is there, other words for it, picture]
 const PLACES = [
+  ['front', 'Home', 'How everything stands, in tiles', 'start overview dashboard', 'house'], ['lab-now', 'Lab', 'Breed, test, train, try things out', 'laboratory evolution', 'lab'], [['work', 'new', 'team'], 'New project', 'A team plans it, and you say yes', 'create add start team', 'plus'],
   ['agents', '', 'Everyone who lives here', 'team everyone creatures list crowd groups'], ['needs', '', 'What waits for your answer', 'inbox approvals questions morning'], ['work', 'Everything', 'All work, and what waits for you', 'work jobs tasks team plan steps automatic jobs webhook email issue github trigger', 'jobs'],
-  ['projects', 'Projects', 'What several do together, and rooms', 'team rooms plan', 'jobs'], ['talk', '', 'Write to them, alone or in rooms', 'chat messages rooms', 'talk'], ['boards', '', 'Where they write to each other', 'posts threads forum', 'talk'], ['whiteboards', '', 'Where you work on something together', 'canvas draw notes', WHITE],
-  ['lab', '', 'Breed, test, train, try things out', 'evolution', 'lab'], ['breed', '', 'Children, chosen by tests', 'evolution genes', 'lab'], ['mix', '', 'A child of two agents', 'breed cross merge genes', 'mix'], ['family', '', 'Who comes from whom', 'tree parents children', 'lab'], ['lives', '', 'Everyone who ever lived here', 'ended dead', 'lab'], ['tests', '', 'What they can do, in points', 'grade score', 'lab'], ['benchmarks', '', 'Grades against the model alone', 'score compare', 'lab'], ['train', '', 'Practise, and see who gets better', 'learn practice', 'lab'], ['experiments', '', 'Try something with copies', 'copies social', 'lab'], ['shared', '', 'From evoflock.com', 'download official import', 'lab'], ['birth', 'New agent', 'Wake one more', 'create add birth', 'plus'],
+  ['projects', 'Projects', 'What several do together, and rooms', 'team rooms plan', 'jobs'], ['talk', '', 'Write to them, alone or in rooms', 'chat messages rooms', 'talk'], ['talks', '', 'Rooms of several agents', 'chat rooms groups', 'talk'], ['boards', '', 'Where they write to each other', 'posts threads forum', 'talk'], ['whiteboards', '', 'Where you work on something together', 'canvas draw notes', WHITE],
+  ['lab', '', 'Parents, and who came of them', 'evolution', 'lab'], ['breed', '', 'Children, chosen by tests', 'evolution genes', 'lab'], ['mix', '', 'A child of two agents', 'breed cross merge genes', 'mix'], ['family', '', 'Who comes from whom', 'tree parents children', 'lab'], ['lives', '', 'Everyone who ever lived here', 'ended dead', 'lab'], ['tests', '', 'What they can do, in points', 'grade score', 'lab'], ['benchmarks', '', 'Grades against the model alone', 'score compare', 'lab'], ['train', '', 'Practise, and see who gets better', 'learn practice', 'lab'], ['experiments', '', 'Try something with copies', 'copies social', 'lab'], ['shared', '', 'From evoflock.com', 'download official import', 'lab'], ['birth', 'New agent', 'Wake one more', 'create add birth', 'plus'],
   ['models', '', 'What they think with', 'ai key provider local llm', 'chip', 1], ['connections', '', 'What they can reach', 'accounts mail calendar keys tools', PLUG, 1], ['access', '', 'Who may do what', 'permissions rights policies allow deny', 'lock', 1], [['access', 'helpers'], 'Helpers', 'Who looks after the others', 'roles housekeeper admin permissions', 'lock', 1], [['access', 'log'], 'What they did', 'What helpers did, one by one', 'log roles history', 'lock', 1], ['computers', '', 'Where they run', 'computers environments host pair docker', 'gear', 1], ['costs', '', 'What was spent, and on what', 'money dollars bill budget', 'gear', 1], ['safety', 'Costs and safety', 'Who reads what, and limits', 'privacy limit', 'lock', 1],
   ['packages', '', 'From npm and PyPI, for all agents', 'npm pip pypi python node modules libraries', 'gear', 1], ['experimental', '', 'What is still being tried, each with a switch', 'experimental features beta try labs own controls panel custom ui chat', 'lab', 1], ['changes', '', 'Looks that extensions give the app', 'extension plugin theme colours colors look customize plain', 'sliders', 1], ['app', 'This app', 'Look, keys, messages, password', 'settings', 'sliders', 1], ['app', 'Password', 'This app', 'login sign', 'lock', 1], ['app', 'Dark or light', 'This app', 'theme look colour color mode', 'moon', 1], ['app', 'Keys', 'This app', 'keyboard shortcuts', 'sliders', 1], ['features', '', 'What of the app you see', 'size simple hide switch lab talk whiteboards', 'sliders', 1], ['new', '', 'For some work, to live here, or for a task', 'create wake birth temporary empty', 'plus'], ['temporary', '', 'When one that was here for some work is erased', 'erase delete policy clean up', 'sliders', 1], ['phone', '', 'Reach them from Telegram', 'telegram bot mobile', 'bell', 1], ['account', '', 'Share your agents', 'sign in evoflock.com profile', 'people', 1], ['backup', '', 'Keep or move everyone', 'save export restore', 'save', 1], ['guide', '', 'How everything works', 'help docs manual', 'ask', 1],
 ]
 const PICS = { agents: 'people', needs: 'inbox' }
-const places = () => PLACES.map(([p, ...rest]) => [[p].flat(), ...rest]).filter(([[p]]) => PAGES.has(p) && !hiddenBy(p)).map(([[p, sub], name, line, more, pic, setting]) => ({ key: `p-${p}-${name}`, to: href(p, { sub }), title: name || PAGES.get(p).title, line, more, pic: pic ?? PICS[p], setting: !!setting }))
+const places = () => PLACES.map(([p, ...rest]) => [[p].flat(), ...rest]).filter(([[p]]) => PAGES.has(p) && !hiddenBy(p)).map(([[p, ...sub], name, line, more, pic, setting]) => ({ key: `p-${p}-${name}`, to: href(p, sub.length ? { sub } : {}), title: name || PAGES.get(p).title, line, more, pic: pic ?? PICS[p], setting: !!setting }))
 
 // the rule of the server (keeper/src/search.ts): every word, at the beginning of a word, whatever its case and accents
 const plain = (s) => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
@@ -46,7 +48,7 @@ const ROWS = {
   work(x) {
     if (x.kind === 'job') return { key: `j-${x.id}`, to: href('jobs', { sub: x.id }), pic: 'jobs', title: x.title, line: x.series ? `${who(x.who)} does it again and again${x.series === 'on' ? '' : ', stopped for now'}` : `${who(x.who)}: ${RUN[x.state] ?? x.state}`, right: x.nextAt ? '' : when(x.at) }
     if (x.kind === 'start') return { key: `s-${x.id}`, to: href('starts', { sub: x.id }), pic: 'jobs', title: x.title, line: `Begins by itself${x.on ? '' : ', switched off'}`, right: '' }
-    return { key: `t-${x.id}`, to: href('projects', { sub: x.step ? [x.id, x.step.id] : x.id }), pic: 'jobs', title: x.title, line: x.step ? `Its step “${x.step.title}”` : `Project of ${names(x.team.map(who)) || 'nobody yet'}, ${PROJECT[x.state] ?? x.state}`, right: when(x.at) }
+    return { key: `t-${x.id}`, step: x.step ? `${x.id}-${x.step.id}` : null, to: href('projects', { sub: x.step ? [x.id, x.step.id] : x.id }), pic: 'jobs', title: x.title, line: x.step ? `Its step “${x.step.title}”` : `Project of ${names(x.team.map(who)) || 'nobody yet'}, ${PROJECT[x.state] ?? x.state}`, right: when(x.at) }
   },
   boards: (x) => (x.kind === 'file' ? { key: `f-${x.id}-${x.title}`, to: href('talk', { sub: [x.room, x.id] }), pic: 'file', title: x.title, line: x.who ? `Sent by ${who(x.who)}` : 'Sent by you', right: when(x.at) }
     : { key: `w-${x.id}`, to: href('whiteboards', { sub: x.id }), pic: WHITE, title: x.title, line: x.text ?? `Whiteboard${x.members.length ? ` of ${names(x.members.map(who))}` : ''}${x.closed ? ', archived' : ''}`, right: when(x.at) }),
@@ -60,7 +62,14 @@ const waiting = (words) => allWaiting().filter(({ e }) => has([titleOf(e), ...e.
   const i = e.items[0], name = i.name ?? '', at = nameOfRoom(room)
   return { key: `q-${i.key}`, to: linkTo(e), ...(byId(i.id) ? { face: i.id } : { pic: 'inbox' }), title: flat(titleOf(e)), line: !name || name === at ? at : `${name}, in ${at}`, right: e.part === 'stops' ? 'needs you' : '' }
 })
-const NAMES = { agents: 'Agents', waits: 'Waits for you', work: 'Work', boards: 'Whiteboards and files', talk: 'Talk', memories: 'What they remember', pages: 'Pages', settings: 'Settings' }
+/** Tickets of projects, by their key and their title; the one whose whole key was written stands first, done ones last. */
+const SOME_TICKETS = 5
+function tickets(words) {
+  // the letters of a key alone are the name of its project, and would find all of them
+  const nr = words.some((w) => /^\d+$/.test(w)), l = (house.projects ?? []).flatMap((p) => (p.steps ?? []).filter((s) => s.key && s.state !== 'dropped' && has(nr ? `${s.key} ${s.title}` : s.title, words)).map((s) => ({ p, s }))), is = (x) => wordsOf(x.s.key).join() === words.join(), rank = (x) => (is(x) ? 0 : x.s.state === 'done' ? 2 : 1)
+  return l.sort((a, b) => rank(a) - rank(b)).slice(0, SOME_TICKETS).map(({ p, s }) => ({ key: `k-${p.id}-${s.id}`, step: `${p.id}-${s.id}`, to: href('projects', { sub: p.alone || p.endless ? [p.id, s.id] : [p.id, 'board', s.id] }), ...(byId(s.who?.id) ? { face: s.who.id } : { pic: 'jobs' }), title: s.title, line: `${s.key}, ${p.name}`, right: standsAs(p, s).words }))
+}
+const NAMES = { agents: 'Agents', waits: 'Waits for you', tickets: 'Tickets', work: 'Work', boards: 'Whiteboards and files', talk: 'Talk', memories: 'What they remember', pages: 'Pages', settings: 'Settings' }
 
 let isOpen = null
 /** Opens the panel; pressed again it closes. */
@@ -111,11 +120,17 @@ export function openSearch() {
     if (!words.length) {
       const ask = new Map((house.needs?.creatures ?? []).map((c, i) => [String(c.id), i])), rank = (c) => ask.get(String(c.id)) ?? (c.awake ? 100 : 200)
       const l = [...living()].sort((a, b) => rank(a) - rank(b)).slice(0, 4).map((c) => ({ ...ROWS.agents({ id: c.id, name: c.name, why: null }), line: ask.has(String(c.id)) ? 'Needs you' : '' }))
-      return [{ id: 'agents', name: 'Agents', rows: l }, { id: 'pages', name: 'Pages', rows: places().filter((p) => ['agents', 'needs', 'work', 'talk', 'whiteboards', 'lab'].some((k) => p.to === href(k))) }].filter((p) => p.rows.length)
+      return [{ id: 'agents', name: 'Agents', rows: l }, { id: 'pages', name: 'Pages', rows: ['front', 'work', 'projects', 'talks', 'whiteboards', 'agents', 'lab-now'].flatMap((k) => places().filter((p) => p.to === href(k)).slice(0, 1)) }].filter((p) => p.rows.length)
     }
     const all = [...places(), ...(S.more ?? [])], named = (p) => has(p.title, words), long = words.some((w) => w.length > 2), found = all.filter((p) => has(long ? `${p.title} ${p.more}` : p.title, words)).sort((a, b) => named(b) - named(a))
     const here = [{ id: 'pages', rows: found.filter((p) => !p.setting).slice(0, 4) }, { id: 'settings', rows: found.filter((p) => p.setting).slice(0, 6) }].filter((p) => p.rows.length)
     const there = (S.a?.parts ?? []).map((p) => ({ id: p.part, rows: (S.all[p.part] ?? p.items).map(ROWS[p.part]), found: p.found, more: p.more }))
+    const named_ = tickets(words), steps = new Set(named_.map((t) => t.step)), work = there.find((p) => p.id === 'work')
+    if (named_.length) {
+      // what the home found by the same step is not said twice
+      if (work) { const was = work.rows.length; work.rows = work.rows.filter((r) => !steps.has(r.step)); work.found -= was - work.rows.length; if (!work.rows.length) there.splice(there.indexOf(work), 1) }
+      there.splice(there[0]?.id === 'agents' ? 1 : 0, 0, { id: 'tickets', rows: named_ })
+    }
     const waits = waiting(words); if (waits.length) there.splice(there[0]?.id === 'agents' ? 1 : 0, 0, { id: 'waits', rows: waits })
     // whoever writes the name of a page wants to go there, unless somebody is called that
     const go = S.a?.parts[0]?.part !== 'agents' && here.some((p) => named(p.rows[0]))
