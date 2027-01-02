@@ -117,6 +117,8 @@ export const NEWS: readonly New[] = [
     text: "When you send things out in a team at GitHub, the same workflow is not started twice at the same commit by mistake, so a wake that was cut off cannot deploy twice. You are told when it was started: look how it went, and give again when it should run once more. Taking back a pull request goes on with the one that is open for that already." },
   { id: "speak", from: [617], when: (h) => h.commands && h.person, tools: ["speak"],
     text: "speak has a text read aloud by a free voice on this computer, in English, German or Russian, when you live in a container: for a film or a message, without an account or a cost. Your person chooses the voice once, for the whole home. You get the sound and the time of each word, which timeline_file takes for subtitles." },
+  { id: "film-says", from: [618], when: (h) => h.commands && h.person && h.films,
+    text: "film_page can wait for what is said: give a step the sound of its sentence with say, and the film goes at the speed of the voice and has it in it. It can also drag something onto something else, double click, and work inside an editor that shows its page in a frame. With also, a zoom keeps in the picture what changes elsewhere." },
 ];
 
 /** state: the ids of what it was told, as a list */

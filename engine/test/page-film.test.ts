@@ -32,6 +32,10 @@ test("the browser is asked for when none is here, and what can't be is said befo
   assert.match((await (await tool(t, { state: "fetching" })).use({})).text, /being fetched/);
   assert.match((await (await tool(t, { state: "ready", sets: [{ kind: "browser", path: "/nowhere", packages: [], more: 0 }] })).use({})).text, /after your next start/);
   assert.throws(() => readSteps(Array.from({ length: 6 }, () => ({ do: "wait" as const, seconds: 60 }))), /over 5 minutes/);
+  assert.throws(() => readSteps(Array.from({ length: 6 }, () => ({ do: "wait" as const, say: { file: "v.wav", seconds: 60 } }))), /over 5 minutes/, "what is said counts, too");
+  assert.throws(() => readSteps([{ do: "drag", on: "Text" }]), /step 1, drag: say with onto where it is let go/);
+  readSteps([{ do: "drag", on: "Text", right: 40 }]);
+  assert.match((await x.use({ steps: [{ do: "wait", say: "v.wav" }] })).text, /there is no sound v\.wav/);
 });
 
 test("only a browser of the computer counts as one, not the program that starts the shared one", (t) => {
@@ -86,4 +90,35 @@ test("a page is filmed: typing, clicking by the words on it, the next page, and 
   for (const [got, want] of [[first, [14, 22, 32]], [last, [76, 181, 245]]] as const) got.forEach((v, i) => assert.ok(Math.abs(v - want[i]!) <= 6, `the colour is that of the page, and nothing moved before: ${got}`));
   assert.match((await x.use({ page: "c.html" })).text, /there is no page c\.html/);
   assert.match((await x.use({ page: "http://127.0.0.1:9/" })).text, /could not be opened/);
+});
+
+test("an editor is filmed: dragging both ways, a double click in its frame, and the film waits for what is said", { skip: !browser || !hasFfmpeg() || process.platform === "win32" ? "no browser or no ffmpeg on this computer" : false }, async (t) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "br-")), start = path.join(d, "chromium");
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  fs.writeFileSync(start, `#!/bin/sh\nexec '${browser}' --no-sandbox "$@"\n`, { mode: 0o755 });
+  const x = await tool(t, {}, () => start), put = (f: string, s: string) => fs.writeFileSync(path.join(x.home, f), s);
+  for (const [f, hz] of [["one.wav", 440], ["two.wav", 880]]) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `sine=frequency=${hz}:duration=2`, path.join(x.home, String(f))]);
+  // each part of the page shows the next one, so a step that did nothing ends the film
+  const show = (id: string) => `document.getElementById('${id}').hidden=false`;
+  put("e.html", `<!doctype html><meta charset=utf8><style>body{margin:0;font:16px sans-serif}div,iframe{position:absolute;border:0}</style>
+<div draggable="true" style="left:20px;top:20px;width:80px;height:30px;background:#ccc" ondragstart="event.dataTransfer.setData('text/plain','block')">Text block</div>
+<div id="drop" style="left:300px;top:20px;width:200px;height:80px;background:#eee" ondragover="event.preventDefault()" ondrop="event.preventDefault();if(event.dataTransfer.getData('text/plain')==='block')${show("bar")}">Drop here</div>
+<div id="bar" hidden style="left:20px;top:150px;width:300px;height:20px;background:#ddd"><div id="knob" style="left:0;top:0;width:20px;height:20px;background:#00f" onmousedown="window.from=event.clientX" ></div></div>
+<iframe id="in" hidden srcdoc="<body style='margin:0'><p style='margin:30px' ondblclick='parent.document.getElementById(&quot;end&quot;).hidden=false'>Write here</p>" style="left:20px;top:200px;width:300px;height:120px"></iframe>
+<button id="end" hidden style="position:absolute;left:400px;top:250px">Done</button>
+<script>addEventListener('mouseup',(e)=>{if(window.from&&Math.abs(e.clientX-window.from-120)<3)${show("in")}})</script>`);
+  const r = await x.use({ page: "e.html", width: 640, height: 360, scale: 1, steps: [
+    { do: "drag", on: "Text block", onto: "Drop here", say: "one.wav" }, { do: "drag", on: "#knob", right: 120 }, { do: "click", on: "Write here", times: 2, zoom: 1.5, also: "#drop" },
+    { do: "click", on: "Done", say: "two.wav" }] });
+  assert.ok(!r.bad, r.text);
+  assert.match(r.text, /640 × 360, with what is said\./);
+  const [one, two] = ["one", "two"].map((n) => Number(r.text.match(new RegExp(`${n}\\.wav at ([\\d.]+) s`))![1]));
+  assert.ok(two! >= one! + 2, `the second is heard after the first: ${one}, ${two}`);
+  // in the frame: counted from the corner of the whole page, and together with what has to stay in the picture
+  const [, left, top, , high] = r.text.match(/Write here.*\[(\d+), (\d+), (\d+), (\d+)\]/)!.map(Number); assert.deepEqual([left, top], [50, 20]); assert.ok(high! > 220, r.text);
+  const file = path.join(x.home, "f.mp4"), loud = (s: number) => Number(execFileSync("sh", ["-c", `ffmpeg -ss ${s} -t 0.3 -i '${file}' -af volumedetect -vn -f null - 2>&1`], { encoding: "utf8" }).match(/max_volume: (-?[\d.]+)/)![1]);
+  assert.ok(loud(one! + 1) > -30 && loud(two! + 1) > -30, "both are in the film");
+  assert.ok(Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" })) >= two! + 1.9, "and the last one is heard to its end");
+  const none = await x.use({ page: "e.html", to: "n.mp4", width: 640, height: 360, scale: 1, steps: [{ do: "click", on: "Nowhere" }] });
+  assert.ok(none.bad && /there is nothing on the page/.test(none.text), none.text);
 });
