@@ -227,6 +227,10 @@ service: without one the link stays a plain link, never an empty card. A field t
 block wants words is left out, and a link that does not begin with `https://` opens nothing. An answer over 5 MB is
 refused whole.
 
+However many links a chat holds, a service is asked by four askings at once at most, and the others wait their turn.
+Of the 2,000 askings a connection has in a day, links somebody wrote use 1,200 at most: tiles and panels keep the
+rest. A link beyond that stays a plain link until the next day.
+
 A sign-in that ended, or a service that says no, is also said where the person mends it: in the list of extensions, at
 the top of the connection's page ("The sign-in has ended", with "Sign in again"), and in the settings beside Extensions
 ("Sign in to GitHub again"). It goes away with the first answer that comes again. The home

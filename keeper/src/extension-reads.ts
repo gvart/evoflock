@@ -25,7 +25,7 @@ export function cardOf(extensions: Extension[], link: string): { extension: Exte
 /** Everything a card shows, from its reads in their order: a later one may want what an earlier one picked, and never wipes
  *  it. A read that fails leaves the card with what the others gave; when the first one gives nothing at all, there is no
  *  card, and the link stays a plain link. `lists` puts the items of another read into one field. */
-export async function cardItem(reads: Reads, connection: string, extension: Extension, card: number, vars: Vars, o: { fresh?: boolean; within?: number } = {}): Promise<{ item: Item; old: boolean; at: number } | null> {
+export async function cardItem(reads: Reads, connection: string, extension: Extension, card: number, vars: Vars, o: { fresh?: boolean; within?: number; link?: boolean } = {}): Promise<{ item: Item; old: boolean; at: number } | null> {
   const c = extension.cards?.[card]
   if (!c) return null
   let item: Item = { ...vars }, old = false, at = 0, any = false
@@ -73,7 +73,10 @@ export type Asks = {
 /** What the home keeps of a service: answers of reads that may be kept, and what was there at the last look. All of it is
  *  borrowed, so all of it goes when the connection goes. */
 export type Kept = { answers: Record<string, Record<string, Got>>; seen: Record<string, Record<string, Record<string, string>>> }
-export const LIMITS = { /** askings of one connection in a day */ day: 2000, /** answers remembered per connection */ answers: 300, /** after so many failures in a row it is told in the home's health */ failures: 3 }
+export const LIMITS = { /** askings of one connection in a day */ day: 2000, /** answers remembered per connection */ answers: 300, /** after so many failures in a row it is told in the home's health */ failures: 3,
+  /** of a day's askings, so many at most are for links somebody wrote: tiles and panels keep the rest, however many links a chat holds */ links: 1200,
+  /** askings of one connection that are under way together: the others wait their turn */ atOnce: 4,
+  /** answers held in this run, over all connections: the ones asked longest ago go first */ held: 3000 }
 const DAY = 86_400_000
 
 /** Reading from services for extensions. Nothing is asked more often than a read says, and never more often than once a minute;
@@ -81,7 +84,14 @@ const DAY = 86_400_000
 export class Reads {
   private readonly held = new Map<string, Got>()
   private readonly open = new Map<string, Promise<Got>>()
-  private readonly count = new Map<string, { day: number; n: number }>()
+  private readonly count = new Map<string, { day: number; n: number; links: number }>()
+  /** per connection: how many askings are under way, and who waits for a turn */
+  private readonly turns = new Map<string, { n: number; wait: (() => void)[] }>()
+  private async turn<T>(connection: string, f: () => Promise<T>): Promise<T> {
+    const t = this.turns.get(connection) ?? { n: 0, wait: [] }; this.turns.set(connection, t)
+    if (t.n >= LIMITS.atOnce) await new Promise<void>((go) => t.wait.push(go)); else t.n++
+    try { return await f() } finally { const next = t.wait.shift(); if (next) next(); else if (--t.n === 0) this.turns.delete(connection) }
+  }
   private readonly kept: Kept
   private readonly with: Asks
   constructor(w: Asks) { this.with = w; this.kept = w.was ?? { answers: {}, seen: {} } }
@@ -95,7 +105,7 @@ export class Reads {
   }
   /** A read's items. `fresh`: ask now, though not more often than once a minute. Without it, what was answered within the
    *  read's own time is given as it is. */
-  async get(connection: string, extension: Extension, name: string, vars: Vars = {}, o: { fresh?: boolean; /** for a screen: wait no longer than this. What stood there before is given as old, and the asking goes on for the next look */ within?: number } = {}): Promise<Got> {
+  async get(connection: string, extension: Extension, name: string, vars: Vars = {}, o: { fresh?: boolean; /** for a screen: wait no longer than this. What stood there before is given as old, and the asking goes on for the next look */ within?: number; /** asked because of a link somebody wrote: such askings have their own share of the day */ link?: boolean } = {}): Promise<Got> {
     const read = this.way(connection, extension, name)
     if (read.own) throw new Error('what the home recorded itself is not asked of a service')
     const asking: Asking = read.tool ? { tool: read.tool, input: fill(read.input ?? {}, vars) } : { get: fillPath(read.get!, vars) }
@@ -106,7 +116,7 @@ export class Reads {
     const wait = had?.failed ? Math.min(least * 2 ** (had.failed - 1), 3_600_000) : o.fresh ? least : Math.max(own, least)
     if (had && age < wait) return had
     let p = this.open.get(id)
-    if (!p) { p = this.ask(connection, key, id, read, asking, had).finally(() => this.open.delete(id)); this.open.set(id, p) }
+    if (!p) { p = this.ask(connection, key, id, read, asking, had, o.link === true).finally(() => this.open.delete(id)); this.open.set(id, p) }
     if (o.within === undefined) return p
     // a screen does not wait for a slow service: it gets what stood there, marked, and the answer is there at its next look
     let timer: NodeJS.Timeout | undefined
@@ -114,17 +124,18 @@ export class Reads {
     p.catch(() => {})
     return Promise.race([p, late]).finally(() => clearTimeout(timer))
   }
-  private async ask(connection: string, key: string, id: string, read: Read, asking: Asking, had: Got | undefined): Promise<Got> {
-    const day = Math.floor(this.now() / DAY), c = this.count.get(connection), n = c?.day === day ? c.n : 0
+  private async ask(connection: string, key: string, id: string, read: Read, asking: Asking, had: Got | undefined, link = false): Promise<Got> {
+    const day = Math.floor(this.now() / DAY), c = this.count.get(connection), n = c?.day === day ? c.n : 0, links = c?.day === day ? c.links : 0
     let got: Got
-    if (n >= LIMITS.day) got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: had?.failed, says: 'it was asked too often today', why: 'busy' }
+    if (n >= LIMITS.day || (link && links >= LIMITS.links)) got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: had?.failed, says: 'it was asked too often today', why: 'busy' }
     else {
-      this.count.set(connection, { day, n: n + 1 })
-      try { got = { ...shape(read, answerOf(await this.with.ask(connection, asking))), at: this.now() } }
+      this.count.set(connection, { day, n: n + 1, links: links + (link ? 1 : 0) })
+      try { got = { ...shape(read, answerOf(await this.turn(connection, () => this.with.ask(connection, asking)))), at: this.now() } }
       // a later answer that fails never wipes what stood there: it is given again, and said to be old
       catch (e) { got = { items: had?.items ?? [], more: had?.more ?? false, at: this.now(), old: true, failed: (had?.failed ?? 0) + 1, says: e instanceof Error ? e.message.slice(0, 200) : 'it did not answer', why: whyOf(e) } }
     }
-    this.held.set(id, got)
+    this.held.delete(id); this.held.set(id, got)
+    for (const k of this.held.keys()) { if (this.held.size <= LIMITS.held) break; this.held.delete(k) }
     if (read.keep !== false && !got.old) {
       const mine = (this.kept.answers[connection] ??= {})
       delete mine[key]; mine[key] = got
