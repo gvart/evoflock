@@ -222,7 +222,8 @@ the top of the connection's page ("The sign-in has ended", with "Sign in again")
 ("Sign in to GitHub again"). It goes away with the first answer that comes again. The home
 knows it from any use of the connection, also an agent's, and keeps it over a restart, so a connection without an
 extension says it too. In the desktop app it also waits in the menu of the menu bar icon ("GitHub needs you", with
-"Look at it", which opens the connection's page) and lights the icon's dot until somebody signed in again.
+"Look at it", which opens the connection's page) and lights the icon's dot until somebody signed in again. The computer tells it once ("GitHub needs you"; several that
+ended together are one notice), unless notices for what needs you are switched off under "This computer".
 
 A button of a card that changes something is held to three rules, whatever the service does:
 

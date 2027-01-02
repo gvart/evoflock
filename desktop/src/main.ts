@@ -441,7 +441,7 @@ function news(n: Notice): void {
   if (!settings.now[TELLS[n.kind]]) return
   // what is on the screen in front of the person need not be told
   if (main?.isFocused() || (n.kind === 'wrote' && chat.open && chat.id === n.id && edge?.isFocused())) return
-  tell(n.title, n.body, n.kind === 'wrote' ? () => openChat(n.id) : () => showMain(n.job !== undefined ? `#/jobs/${n.job}` : placeOf(n.id, n.kind === 'drew' ? 'canvas' : '')), n.kind === 'asks')
+  tell(n.title, n.body, n.kind === 'wrote' ? () => openChat(n.id) : () => showMain(n.to ?? (n.job !== undefined ? `#/jobs/${n.job}` : placeOf(n.id, n.kind === 'drew' ? 'canvas' : ''))), n.kind === 'asks')
 }
 
 // ---------------------------------------------------------------- newer versions
