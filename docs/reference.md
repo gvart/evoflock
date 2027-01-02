@@ -2478,6 +2478,10 @@ With MinIO, use the address for programs (often port 9000), not the one of its w
 - **And an arrangement.** With its tool `propose_arrangement` an agent proposes what comes first or is hidden in the
   side menu and on Home, and the page the app opens on. The card says what moves; you try it for 30 seconds, keep it
   or leave it, as with a look. Nothing is removed by it, and what waits for you and App settings can't be hidden.
+- **From a repository too.** An extension added under Find more from somebody's repository can bring a look, an
+  arrangement and screens made of the app's parts. The sheet you read before the yes names each of them. They are kept
+  switched off: you try or keep them under Your app, and removing the extension takes them away. A page it wrote itself
+  stays off from a repository. A newer version changes nothing until you add it again and say yes to its sheet.
 - **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
   tried again every hour, and after 30 hours without a copy it stands under what needs you.
 - **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.

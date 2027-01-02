@@ -479,7 +479,7 @@ test('an extension from a repository: the sheet says what it reaches before your
   await page.route('**/api/extension-look**', (route) => (new URL(route.request().url()).searchParams.get('from') === 'mira-k/broken'
     ? route.fulfill({ json: { from, about: null, reach: null, adds: [], problems: [{ at: 'reaches.0', says: 'a host by its full name' }] } })
     : route.fulfill({ json: { from, about: { id: 'paperless', name: 'Paperless', version: '1.2.0', maker: 'mira-k', about: null }, adds: ['cards for links in chats', 'a tile on Home'], problems: [],
-      reach: { hosts: ['paperless.mira.example'], sign: 'mcp', at: 'https://paperless.mira.example/mcp', program: { files: {} }, alone: ['get_document', 'list_documents'], reads: null, changes: ['add_tag'], holds: false, guide: 'Your person’s scanned letters and bills.', own: [], app: { look: null, arrange: null, screens: [], frame: null } } } })))
+      reach: { hosts: ['paperless.mira.example'], sign: 'mcp', at: 'https://paperless.mira.example/mcp', program: { files: {} }, alone: ['get_document', 'list_documents'], reads: null, changes: ['add_tag'], holds: false, guide: 'Your person’s scanned letters and bills.', own: [], app: { look: null, arrange: { home: { order: ['waits'] } }, screens: [], frame: null } }, app: { says: ['another order of Home', 'the screen “Letters” in the menu, which shows what waits for you'], off: ['“Scans”: pages it wrote itself stay off. From a repository only screens made of the app’s own parts are taken.'] } } })))
   await page.route('**/api/extensions**', async (route) => {
     const m = route.request().method()
     if (m === 'POST') { sent.push(route.request().postDataJSON()); listed = true; return route.fulfill({ json: { ok: true, id: 'paperless' } }) }
@@ -497,6 +497,8 @@ test('an extension from a repository: the sheet says what it reaches before your
   await expect(dlg).toContainText('Not checked by Evoflock'); await expect(dlg).toContainText('mira-k, at github.com/mira-k/evoflock-paperless')
   await expect(dlg).toContainText('fixed to commit c0ffee1'); await expect(dlg).toContainText('paperless.mira.example and nothing else'); await expect(dlg).toContainText('add_tag')
   await expect(dlg).toContainText('It runs in a closed container of its own: no internet, none of your keys, nothing of this home to read.')
+  await expect(dlg).toContainText('It changes the app itself: another order of Home; the screen “Letters” in the menu, which shows what waits for you. That part is off until you try it under “Your app”')
+  await expect(dlg).toContainText('“Scans”: pages it wrote itself stay off.')
   await dlg.screenshot({ path: '/tmp/install-sheet.png' })
   await dlg.getByRole('button', { name: 'Add it' }).click()
   await expect(part).toContainText('github.com/mira-k/evoflock-paperless at c0ffee1, nothing connected for it yet')

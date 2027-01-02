@@ -44,6 +44,31 @@ export function removeOf(dir: string, extension: string): number {
   return gone.length
 }
 
+/** What an extension from a repository changes of the app, as this home would keep it, checked by the rules of a file
+ *  added by hand. `says`: each change in words for the sheet a person reads before the yes. `off`: what is left out and
+ *  why. A page the extension wrote itself is always left out: from a repository that is a stranger's code. */
+export function appOf(e: { look?: unknown; arrange?: unknown; screens?: unknown; reads?: unknown; frame?: unknown }, base: Required<Look>): { look?: Look; arrange?: Arrange; screens?: Screen[]; says: string[]; off: string[] } {
+  const tell: string[] = [], off: string[] = [], out: { look?: Look; arrange?: Arrange; screens?: Screen[] } = {}
+  if (e.look !== undefined) { const wrong = problems(e.look, base); if (wrong.length) off.push(`Its look stays off: ${wrong[0]}`); else { out.look = tidy(e.look as Look); tell.push('colours and corners of its own') } }
+  if (e.arrange !== undefined) { const wrong = arrangeProblems(e.arrange); if (wrong.length) off.push(`Its arrangement stays off: ${wrong[0]}`); else { out.arrange = tidyArrange(e.arrange as Arrange); tell.push(`another order of ${says(out.arrange).join(', ')}`) } }
+  const all = Array.isArray(e.screens) ? e.screens as { name?: unknown; frame?: unknown }[] : [], own = all.filter((x) => x && typeof x === 'object' && x.frame !== undefined), parts = all.filter((x) => !own.includes(x))
+  if (own.length || e.frame !== undefined) off.push(`${own.length ? `${own.map((x) => `“${String(x.name).slice(0, 30)}”`).join(', ')}: pages` : 'Pages'} it wrote itself stay off. From a repository only screens made of the app’s own parts are taken.`)
+  if (parts.length) {
+    const wrong = screenProblems(parts, e.reads)
+    if (wrong.length) off.push(`Its screens stay off: ${wrong[0]}`)
+    else { out.screens = tidyScreens(parts, e.reads); for (const x of out.screens) tell.push(`the screen “${x.name}”${x.replaces ? `, in place of ${{ front: 'Home', work: 'Everything', agents: 'Agents', guide: 'How it works' }[x.replaces]}` : x.place === 'menu' ? ' in the menu' : x.place === 'agent' ? ' with every agent' : ' on every project'}, which shows ${readsOf([x]).join(' and ')}`) }
+  }
+  return { ...out, says: tell, off }
+}
+/** Keeps what an extension from a repository changes of the app, switched off until the person tries or keeps it under
+ *  Your app. A newer version that changes nothing of the app any more takes the old changes away. */
+export function keepFrom(dir: string, base: Required<Look>, e: { id: string; name: string; look?: unknown; arrange?: unknown; screens?: unknown; reads?: unknown; frame?: unknown }, from: string, now: number): { kept: boolean; problems?: string[] } {
+  const a = appOf(e, base)
+  if (!a.says.length) { removeOf(dir, e.id); return { kept: false } }
+  const r = putLook(dir, base, a.look, { name: e.name, by: 'repository', from, extension: e.id, now, ...(a.screens ? { screens: a.screens } : {}), ...(a.arrange ? { arrange: a.arrange } : {}) })
+  return 'problems' in r ? { kept: false, problems: r.problems } : { kept: true }
+}
+
 /** The file an agent proposes a look with (its tool propose_look), as it lies in the chat. */
 export const LOOK_FILE = 64 * 1024
 /** Reads such a file and says what the look is like, or what is wrong with it; with `keep` the home keeps it, switched off, as

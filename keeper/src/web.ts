@@ -1445,7 +1445,7 @@ function makeSite(o: SiteOptions) {
       return { creature: remoteId(farHome, host, n), far: { host, life, ...(mark ? { mark } : {}) } }
     },
   } : {}
-  const connectionRoute = connectionPages({ now, portHere, hereAt, ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
+  const connectionRoute = connectionPages({ now, portHere, hereAt, ...(setupData ? { looks: { dir: setupData, tokens: () => readFileSync(join(publicDir, 'tokens.css'), 'utf8') } } : {}), ...(setupData ? { pictures: join(setupData, 'kind-pictures') } : {}), ask, json, readBody, withName, ...farWays, log: (payload) => { try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } })
   const fileRoute = setupData ? housePages({ dir: join(setupData, 'moving'), ask, json, readBody, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null
   const keeping = setupData ? keepFor(join(setupData, 'kept'), now) : null
   const nightlyRoute = keeping ? nightlyPages({ ask, json, readBody, keeping, log: (payload) => { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } }) : null

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { arrangeProblems, says, tidyArrange } from '../src/arrange-rules.ts'
 import { readsOf, screenProblems, tidyScreens } from '../src/screen-rules.ts'
 import { baseOf, contrast, factsOf, problems, READABLE, tidy } from '../src/look-rules.ts'
-import { framed, pageFile, lookPages, proposed, putLook, readLooks, removeOf } from '../src/web-looks.ts'
+import { appOf, framed, keepFrom, pageFile, lookPages, proposed, putLook, readLooks, removeOf } from '../src/web-looks.ts'
 
 const CSS = readFileSync(join(import.meta.dirname, '../public/tokens.css'), 'utf8'), base = baseOf(CSS)
 const PAPER = { light: { bg: '#F4EFE4', surface: '#FBF7EE', raised: '#E9E1D0', t1: '#2B2A26', t2: '#45423B', t3: '#5C574D', acc: '#1F5F78', key: '#2B2A26', 'r-3': '12px' } }
@@ -236,4 +236,26 @@ test('an arrangement an agent proposes is checked like one from a file: what wai
   assert.match(proposed(dir, CSS, file({ first: 'access' }), o).problems[0]!, /can open on one of/)
   const kept = proposed(dir, CSS, file({ menu: { order: ['work'] } }), { ...o, keep: true })
   assert.deepEqual([typeof kept.kept, readLooks(dir).list[0]!.arrange, readLooks(dir).list[0]!.look], ['string', { menu: { order: ['work'] } }, {}])
+})
+
+test('an extension from a repository that changes the app: its look, arrangement and screens of parts are kept switched off, its own pages never, and all of it goes with it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'looks-'))
+  const e = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/examples/morning-round/evoflock-extension.json'), 'utf8'))
+  const a = appOf({ ...e, look: PAPER }, base)
+  assert.deepEqual(a.says, ['colours and corners of its own', 'another order of Home', 'the screen “Morning” in the menu, which shows what waits for you and your work'])
+  assert.deepEqual(a.off, ['“Who is awake”: pages it wrote itself stay off. From a repository only screens made of the app’s own parts are taken.'])
+  assert.deepEqual(a.screens!.map((x) => x.id), ['round'])
+  // what the home would refuse from a file is left out with the reason, and the rest is kept
+  const bad = appOf({ ...e, arrange: { home: { hide: ['waits'] } }, look: { dark: { t1: '#111111' } } }, base)
+  assert.match(bad.off.join('\n'), /Its look stays off: .*\nIts arrangement stays off: .*always stands on Home/)
+  assert.equal(bad.says.length, 1)
+  assert.deepEqual(keepFrom(dir, base, { ...e, look: PAPER }, 'dana/morning-round', 5), { kept: true })
+  let s = readLooks(dir)
+  assert.deepEqual([s.on, s.list.length, s.list[0]!.by, s.list[0]!.extension, s.list[0]!.screens!.length, (s.list[0] as { pages?: unknown }).pages], [null, 1, { kind: 'repository', name: 'dana/morning-round' }, 'morning-round', 1, undefined])
+  // a newer version is the same entry, and one that changes nothing of the app any more takes the changes away
+  assert.deepEqual(keepFrom(dir, base, { ...e, name: 'Morning round 2' }, 'dana/morning-round', 6), { kept: true })
+  s = readLooks(dir)
+  assert.deepEqual([s.list.length, s.list[0]!.name, s.list[0]!.look], [1, 'Morning round 2', {}])
+  assert.deepEqual(keepFrom(dir, base, { id: e.id, name: e.name }, 'dana/morning-round', 7), { kept: false })
+  assert.equal(readLooks(dir).list.length, 0)
 })
