@@ -526,6 +526,46 @@ test('a draft is measured on the page that publishes it: how far it is stands th
   } finally { await house.close(); await hub.close() }
 })
 
+test('a grade that came in while the connection was broken still gets into the file, and nothing is published without it', async ({ page }) => {
+  const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
+  write(house)
+  try {
+    const app = await inApp(page, hub.base), l = await lab(page)
+    await enter(page, house.base, '#/agents/drafts', 1440, 'dark')
+    await signIn(page, hub)
+    hub.answer((await app.start()).code!, 'yes'); await expect.poll(() => app.view().state).toBe('in')
+    await page.getByRole('link', { name: 'Wake Torwend' }).click()
+    await button(page, 'Publish it').click()
+    await page.getByRole('checkbox').check()
+    await button(page, 'Go on to its page').click()
+    await page.getByLabel('What is it good at?').fill('Music for scenes')
+    await button(page, 'Go on to proof').click()
+    const run = (o: object, file: string) => ({ ...benchRun(7), ...o, who: [{ ...taker(1, 'Torwend'), key: `g ${file}` }] })
+    let file = '', broken = false, sent = 0
+    l.answer = (m, path, b) => { if (m !== 'POST' || path || !b.start) return null; file = (b.who as { genome: string }[])[0]!.genome; l.runs = [run({ state: 'running', step: { done: 4, total: 10, say: '' } }, file) as never]; return { ok: true, run: l.runs[0] } }
+    await button(page, 'Measure it now').click()
+    await page.getByRole('dialog', { name: 'Measure Torwend' }).getByRole('button', { name: 'Measure it' }).click()
+    await expect(page.locator('.pb-run')).toContainText('4 of 10 answers are in')
+    const before = hub.uploads.length
+    await page.route(/\/api\/trials(\?|$)/, (r) => (broken ? r.abort() : r.fallback()))
+    await page.route(/\/api\/evoflock\/share/, (r) => { sent++; return sent < 3 ? r.abort() : r.fallback() })
+    // the questions get lost for a while, then the file itself
+    broken = true
+    const lost = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/trials')); await lost; await page.waitForTimeout(4500)
+    l.runs = [run({ state: 'done' }, file) as never]; broken = false
+    await expect(page.locator('#page').getByRole('alert')).toContainText('Its grade is there, but the file with it could not be sent.', { timeout: 15_000 })
+    // pressed now, it is tried again first, and nothing goes out
+    await button(page, 'Publish Torwend').click()
+    await expect.poll(() => sent).toBeGreaterThan(1)
+    expect(hub.forms).toHaveLength(0)
+    // it comes by itself
+    await expect.poll(() => hub.uploads.length, { timeout: 15_000 }).toBe(before + 1)
+    await expect(page.locator('#page').getByRole('alert')).toHaveCount(0)
+    await button(page, 'Publish Torwend').click()
+    await expect(page).toHaveURL(/#\/manage\/torwend$/)
+  } finally { await house.close(); await hub.close() }
+})
+
 test('the next version of what is published comes from the one that lives here, and a file that is not published does not stay there', async ({ page }) => {
   const hub = await evoflock(), house = await demo({ evoflock: { base: hub.base, every: 50 } })
   try {

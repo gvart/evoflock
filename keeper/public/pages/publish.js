@@ -68,7 +68,7 @@ async function unkeyed(cx) {
   return true
 }
 /** Sends it there, and shows what the site made of it. */
-/** `again`: only the file is new (its grade came in), so the step, the tick and what was typed stay. */
+/** `again`: only the file is new (its grade came in), so the step, the tick and what was typed stay. True when it is there. */
 async function begin(cx, again = false) {
   const s = cx.state
   if (s.busy) return
@@ -84,12 +84,14 @@ async function begin(cx, again = false) {
     const was = s.form ?? TYPED.get(cx.sub.join('/')) ?? keptFor(cx.sub.join('/'))?.form
     // what the agent that wrote it prepared stands in the form; what the person typed since counts more
     const p = cx.data.who.prepared, theirs = p?.state === 'waiting' ? { tagline: p.tagline, ...(p.category ? { category: p.category } : {}), about: p.about, ...(p.example ? p.example : {}), ...(p.notes ? { notes: p.notes } : {}) } : {}
-    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, ...(again && s.up ? {} : { step: 'read', ticked: false }), form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...theirs, ...was } })
+    cx.set({ busy: false, up: { id, r, odd, licence: r.genome.licence }, ...(again && s.up ? {} : { step: 'read', ticked: false, ungraded: false }), form: { ...r.form, ...(ours && ours !== 'other' && !target(cx) ? { category: ours } : {}), licence: r.genome.licence ?? 'cc-by-4.0', ...theirs, ...was } })
     if (old) void desk('drop', { id: old }).catch(() => {})
+    return true
   } catch (err) {
     // a site from before there were files
-    if (/does not take files/.test(err.message) && !s.noFiles) { Object.assign(s, { noFiles: true, old: true, busy: false }); return begin(cx) }
-    if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: err.message })
+    if (/does not take files/.test(err.message) && !s.noFiles) { Object.assign(s, { noFiles: true, old: true, busy: false }); return begin(cx, again) }
+    if (err.status !== 401 && !(await unkeyed(cx))) cx.set({ busy: false, wrong: again ? `Its grade is there, but the file with it could not be sent. ${whole(err.message)}` : err.message })
+    return false
   }
 }
 const lacks = (cx, page = false) => { const f = cx.state.form, n = f.tagline.trim().length; return !page && filmWrong(f.film) ? filmWrong(f.film) : n < 10 ? 'Say in ten letters or more what it is good at.' : !CATEGORIES.some((c) => c.value === f.category) ? 'Choose where people find it.' : !page && !f.job.trim() !== !f.answer.trim() ? 'An example needs the job and what it answered.' : '' }
@@ -99,6 +101,8 @@ async function publish(cx) {
   const s = cx.state, f = s.form, lack = lacks(cx)
   if (s.busy) return
   if (lack) return cx.set({ wrong: lack })
+  // measured here, and the file that would be public knows nothing of it yet
+  if (s.ungraded && !(await grade(cx))) return
   cx.set({ busy: true, wrong: '' })
   let id = s.up.id
   try {
@@ -232,14 +236,20 @@ async function watch(cx) {
   const s = cx.state, key = `g ${cx.data.who.genome}`
   clearTimeout(s.timer)
   const { runs } = await get('/trials', cx.signal).catch(() => ({ runs: null }))
-  if (cx.signal.aborted || !s.up || !runs) return
+  if (cx.signal.aborted || !s.up) return
+  // one answer that got lost is no reason to stop looking
+  if (!runs) { clearTimeout(s.timer); s.timer = setTimeout(() => void watch(cx), 4000); return }
   const mine = runs.filter((r) => r.kind === 'bench' && r.takers?.includes(key)), going = mine.filter((r) => r.state === 'running' || r.state === 'planned'), was = s.going ?? []
   const ended = was.filter((id) => !going.some((r) => r.id === id)), good = ended.some((id) => mine.find((r) => r.id === id)?.state === 'done'), bad = ended.map((id) => mine.find((r) => r.id === id)).find((r) => r && r.state !== 'done')
   cx.set({ runs: going, going: going.map((r) => r.id), ...(bad ? { wrong: `The benchmark stopped${bad.why ? `: ${bad.why}` : '.'}` } : {}) })
   // its grade stands in the file, so the file is made once more; what was typed and ticked stays
-  if (good) await begin(cx, true)
-  if (going.length) s.timer = setTimeout(() => void watch(cx), 4000)
+  if (good) s.ungraded = true
+  if (s.ungraded) await grade(cx)
+  clearTimeout(s.timer)
+  if (!cx.signal.aborted && s.up && (going.length || s.ungraded)) s.timer = setTimeout(() => void watch(cx), going.length ? 4000 : 10_000)
 }
+/** The file once more, with its new grade in it. True when that is what would be public. */
+async function grade(cx) { if (await begin(cx, true)) cx.state.ungraded = false; return !cx.state.ungraded }
 async function measureHere(cx) { const w = cx.data.who; if (await measure(cx, w.genome, w.name, true)) void watch(cx) }
 const plus = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
 function proofStep(cx) {
