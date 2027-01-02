@@ -147,6 +147,9 @@ const ready = (p) => {
   const t = p.time
   if (p.state === 'done') return `Ready since ${when(p.endedAt)}`
   if (p.state === 'ended') return `Ended ${when(p.endedAt)}`
+  // a time holds only for what the team does: what is the person's own takes as long as they take
+  const yours = (p.steps ?? []).filter((x) => !x.who && !['done', 'dropped'].includes(x.state)).length
+  if (t?.ready && yours) return `The team is through with its part about ${soon(t.ready.about)}. ${yours === 1 ? 'One piece is' : `${yours} are`} yours, so it is done when you are`
   if (t?.ready) return `Ready about ${soon(t.ready.about)}`
   return t?.away?.length ? `${and(t.away.map((id) => nameOf(byId(id))))} can’t work now, so nobody knows when` : ''
 }
@@ -201,7 +204,7 @@ async function start(cx, p, b) {
   // a project is not held to what the lab may use in a day: its own limit is what counts
   // a plan has no price, so there is no jar to take it from
   const kinds = kindsOf(p), priced = kinds.has('money')
-  const go = !priced ? !kinds.has('plan') || await ask({ title: 'Start the team?', text: `It costs nothing more than your plan. ${p.mostWeek === null ? 'It uses as much of the plan as it takes.' : `When it has used ${pc(p.mostWeek)} of the plan’s week, everybody waits for you.`}`, yes: 'Start the team', no: 'Not yet' })
+  const go = !priced ? !kinds.has('plan') || await ask({ title: 'Start the team?', text: `It costs nothing more than your subscription. ${p.mostWeek === null ? 'It uses as much of it as it takes.' : `When it has used ${pc(p.mostWeek)} of the subscription’s week, everybody waits for you.`}`, yes: 'Start the team', no: 'Not yet' })
     : await spend(b, { about: p.time?.cost ?? p.most, upTo: p.time?.cost == null, go: 'Start the team', jar: { limit: null, left: null } })
   if (go) await change(cx, (v) => post(at(p, '/start'), v), { body: { plan: p.plan }, words: 'The team begins.' })
 }

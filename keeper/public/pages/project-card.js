@@ -69,7 +69,7 @@ const USED = { money: 'spent', plan: 'week', time: 'hours' }, hours = (v) => Str
 /** Of its limits the one it comes to first: {part, words}. Null while nothing is used. */
 export function useOf(p) {
   const l = Object.keys(USED).filter((k) => kindsOf(p).has(k) && p[USED[k]] > 0).map((k) => {
-    const v = p[USED[k]], most = p[KINDS_OF[k]], say = k === 'money' ? (x) => usd(Math.round(x * 100) / 100 || x) : k === 'plan' ? pc : hours, end = `${k === 'plan' ? ' of your plan’s week' : k === 'time' ? ' hours awake' : ''}${p.endless && k !== 'plan' ? ' this week' : ''}`
+    const v = p[USED[k]], most = p[KINDS_OF[k]], say = k === 'money' ? (x) => usd(Math.round(x * 100) / 100 || x) : k === 'plan' ? pc : hours, end = `${k === 'plan' ? ' of your subscription’s week' : k === 'time' ? ' hours awake' : ''}${p.endless && k !== 'plan' ? ' this week' : ''}`
     return { part: most ? v / most : null, words: most ? `${say(v)} of ${say(most)}${end} used` : `${say(v)}${end} used, no limit` }
   })
   return l.sort((a, b) => (b.part ?? -1) - (a.part ?? -1))[0] ?? null

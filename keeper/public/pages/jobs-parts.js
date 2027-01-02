@@ -118,7 +118,7 @@ export const KINDS_OF = { money: 'most', plan: 'mostWeek', time: 'mostHours' }
 export const paidBy = (ids) => { const l = new Set(ids.map((id) => byId(id)?.pays).filter(Boolean)); return l.size ? l : new Set(['money']) }
 const LIMITS = {
   money: { list: MOST, label: 'May use, in dollars', says: (v) => `up to $${v}` },
-  plan: { list: ['0.05', '0.1', '0.2', '0.5', ''], label: 'May use, of your plan’s week', says: (v) => `${Math.round(v * 1000) / 10}% of your plan’s week` },
+  plan: { list: ['0.05', '0.1', '0.2', '0.5', ''], label: 'May use, of your subscription’s week', says: (v) => `${Math.round(v * 1000) / 10}% of your subscription’s week` },
   time: { list: ['5', '10', '20', '50', ''], label: 'May use, in hours awake', says: (v) => `${v} hours awake` },
 }
 /** The lists to choose how much a project may use, one for each way its people are paid. `now(kind)`: its limit, null for none; `over(kind)`: what is used already. */

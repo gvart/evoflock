@@ -20,7 +20,7 @@ const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
 const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
 
 // ---- the numbers
-const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your plan’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
+const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: 'Sent back in 7 days', plan: 'Of your subscription’s week', waiting: 'Wait for you', open: 'Open tickets', came: 'Came in, 7 days', spent: 'Spent' }
 const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 /** Younger than two weeks, there is no whole week before to hold its numbers against: then they say since when it runs. */
 const youngOf = (p) => { const d = Math.floor((Date.now() - (p.startedAt ?? p.createdAt ?? 0)) / 86_400_000); return d >= 14 ? '' : d < 1 ? 'it began today' : `it began ${n_(d, 'day', 'days')} ago` }
