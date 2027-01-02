@@ -25,7 +25,7 @@ test('a link is asked once, drawn when the home answered, and a plain link stays
   await tick()
   assert.deepEqual([asked.length, drawn], [3, 1], 'each link once, and only the one that became a card draws again')
   const out = text(linkCards(words, () => drawn++, o))
-  assert.match(out, /^<div class="k-lcs"><div key="[^"]*"><article class="k-up"><div class="k-in"><div class="k-who">\[linear\]<b>Linear<\/b><span>Tide team<\/span><\/div><h3>Clock is one hour late<\/h3>/)
+  assert.match(out, /^<div class="k-lcs"><div key="[^"]*" data-card="[^"]*"><article class="k-up"><div class="k-in"><div class="k-who">\[linear\]<b>Linear<\/b><span>Tide team<\/span><\/div><h3>Clock is one hour late<\/h3>/)
   assert.match(out, /<a class="k-out" href="https:\/\/linear.app\/t\/issue\/TID-31"/); assert.equal(out.match(/<article/g)!.length, 1)
   assert.equal(asked.length, 3)
   // only three links of one message are looked at
@@ -56,18 +56,18 @@ test('a button that changes something asks first, is done once after a yes, and 
   assert.match(text(draw()), />Merge<\/button>.*>Explain it to me<\/button>/s); assert.doesNotMatch(text(draw()), /k-yes/)
   press('Explain it to me'); assert.deepEqual(jobs, [`Explain ${LINK}`]); assert.equal(sent.length, 0)
   press('Merge')
-  assert.match(text(draw()), /<p class="k-yes" role="group" aria-label="Merge"><span>Merge at GitHub, in your name\?<\/span>/); assert.equal(sent.length, 0, 'nothing is done before the yes')
+  assert.match(text(draw()), /<p class="k-yes" role="group" aria-label="Merge"[^>]*><span>Merge at GitHub, in your name\?<\/span>/); assert.equal(sent.length, 0, 'nothing is done before the yes')
   press('No'); assert.doesNotMatch(text(draw()), /k-yes/)
   press('Merge'); await press('Yes, merge'); await tick()
   assert.deepEqual(sent, [{ link: LINK, button: 0, seen: { project: 'gvart/tide-clock', number: '48', commit: 'a'.repeat(40) } }])
-  assert.match(text(draw()), /<p class="k-yes ok" role="status"><span>Merged pull request 48 of gvart\/tide-clock<\/span>/)
+  assert.match(text(draw()), /<p class="k-yes ok" role="status" tabindex="-1"><span>Merged pull request 48 of gvart\/tide-clock<\/span>/)
   // refused by the home or the service: said under the card in its own words
   fail = true; await tick(); press('Merge'); await press('Yes, merge'); await tick()
-  assert.match(text(draw()), /<p class="k-yes bad" role="status"><span>Not done: its checks still run: build<\/span>/)
+  assert.match(text(draw()), /<p class="k-yes bad" role="status" tabindex="-1"><span>Not done: its checks still run: build<\/span>/)
   // sent, but the answer never came: the line does not claim that it was not done
   o.send = async (b: unknown) => { sent.push(b as any); throw new Error('it took too long to answer. It may have been done, or not: look before you do it again') }
   await tick(); press('Merge'); await press('Yes, merge'); await tick()
-  assert.match(text(draw()), /<p class="k-yes bad" role="status"><span><b>Not known whether it was done\.<\/b> It took too long to answer\. It may have been done, or not: look before you do it again<\/span>/)
+  assert.match(text(draw()), /<p class="k-yes bad" role="status" tabindex="-1"><span><b>Not known whether it was done\.<\/b> It took too long to answer\. It may have been done, or not: look before you do it again<\/span>/)
   assert.doesNotMatch(text(draw()), /Not done:/)
   // "Yes" pressed twice before the page drew again: sent once
   const open: (() => void)[] = [], before = sent.length
@@ -81,7 +81,7 @@ test('a button that changes something asks first, is done once after a yes, and 
   // while it is on its way the button can't be pressed again
   assert.match(text(draw()), /role="status"><span class="k-live">/)
   open[0]!(); await Promise.all(twice); await tick()
-  assert.match(text(draw()), /<p class="k-yes ok" role="status"><span>Merged<\/span>/)
+  assert.match(text(draw()), /<p class="k-yes ok" role="status" tabindex="-1"><span>Merged<\/span>/)
   // without a page that takes work, a button that gives work is not shown
   assert.doesNotMatch(text(linkCards(`See ${LINK}`, () => {}, { ...o, job: null })), /Explain it to me/)
 })

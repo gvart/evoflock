@@ -193,7 +193,7 @@ input[type=search]{appearance:none;-webkit-appearance:none}input::-webkit-search
 .k-media.media,.k-media.film,.k-media.picture{height:232px}.k-media.cover{height:120px;overflow:visible}.k-media.phone{height:420px}.k-media.cover+.k-in{padding-top:34px}
 .k-ico{position:absolute;left:var(--sp-4);bottom:-22px;display:grid;place-items:center;width:48px;height:48px;border-radius:var(--r-2);background:var(--raised);box-shadow:0 0 0 3px var(--surface);font:var(--fw-4) var(--fs-6)/1 var(--f-title)}
 .k-nums{display:flex;gap:26px;flex-wrap:wrap}.k-facts{display:flex;align-items:center;gap:var(--sp-2) var(--sp-3);flex-wrap:wrap;min-width:0}
-.k-acts{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}.k-acts>.btn:first-child{background:var(--key);color:var(--key-t)}.k-acts>span{flex:1}.k-out{color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-3);white-space:nowrap}
+.k-acts{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}.k-acts>.btn:first-child{background:var(--key);color:var(--key-t)}.k-acts>span{flex:1}.k-out{color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-3);white-space:nowrap}.m .k-out{display:inline-flex;align-items:center;min-height:var(--ctl)}.k-yes[tabindex]:focus{outline:0}.k-yes[tabindex]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 /* cards under what somebody wrote in a chat (lib/link-cards.js) */
 .k-lcs{display:grid;gap:var(--sp-3);max-width:460px;margin-top:var(--sp-2);font-family:var(--f-text)}
 .k-shots{display:flex;gap:var(--sp-2)}.k-shots>img{flex:1;min-width:0;height:54px;border-radius:10px;object-fit:cover;background:var(--raised)}
