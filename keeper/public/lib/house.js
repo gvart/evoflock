@@ -104,6 +104,7 @@ export function stateOf(c, now = String(c?.id) === String(house.chosen) ? house.
   if (c.onTask && !c.paused) return taskState(c)
   if (now?.pause || now?.paused || c.paused) return { is: 'paused', word: 'on pause' }
   if (c.awake) return { is: 'awake', word: 'awake' }
+  if (c.reach?.why === 'stopped') return { is: 'asleep', word: 'does not run' }
   return { is: 'asleep', word: (now ? now.wake?.kind === 'sleep' : c.longSleep) ? 'in its long sleep' : 'rests' }
 }
 

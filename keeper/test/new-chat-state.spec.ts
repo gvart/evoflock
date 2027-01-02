@@ -40,6 +40,17 @@ test('one that is busy says with what, and that it gets your words at its next s
   await expect(line(page)).toHaveText('')
 })
 
+test('one whose program stopped in the middle of its work is not awake, and gets nothing at its next step', async ({ page }) => {
+  state(3, 'aliveAt', String(Date.now() - 40 * 60_000))
+  house.brain(3, (db) => db.prepare('UPDATE wakes SET ended_at = NULL WHERE id = (SELECT max(id) FROM wakes)').run())
+  await enter(page, '#/talk')
+  await alone(page, 3)
+  await write(page, 'Are you there?')
+  await expect(line(page)).toContainText('Pip can’t read it: its program does not run.')
+  state(3, 'aliveAt', String(Date.now())); await again(page)
+  await expect(line(page)).toContainText('gets it at its next step')
+})
+
 test('one that sleeps wakes up for it, and what holds it back is said', async ({ page }) => {
   rests(2); state(2, 'aliveAt', String(Date.now())); state(2, 'answersAlways', '1')
   await enter(page, '#/talk')
