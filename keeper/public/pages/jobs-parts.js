@@ -128,9 +128,11 @@ export const limitPicks = (kinds, now, over, onchange, id) => ['money', 'plan', 
 })
 
 export async function remove(cx, j) {
-  if (!await ask({ title: 'Take it off the list?', text: 'Its results and files go with it. This can’t be undone.', yes: 'Take it off', no: 'Keep it', red: true })) return
-  if (await change({ reload: async () => {} }, () => del(`/jobs/${j.id}`), { words: 'It is off the list.' })) cx.go('work')
+  if (!await ask({ title: 'Take it off the list?', text: 'Its results and files go with it. This can’t be undone.', yes: 'Take it off', no: 'Keep it', red: true })) return false
+  const gone = await change({ reload: async () => {} }, () => del(`/jobs/${j.id}`), { words: 'It is off the list.' })
+  if (gone) cx.go('work')
   void cx.reload()
+  return !!gone
 }
 
 /** Its program has stopped: nothing reaches it until that is started again. One on a task has no program of its own. */

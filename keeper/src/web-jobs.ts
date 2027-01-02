@@ -124,7 +124,8 @@ export function jobRoutes(c: JobContext) {
     const [, jid, word = ''] = /^\/(\d{1,12})(?:\/([a-z-]{1,12}))?$/.exec(at) ?? []
     const id = Number(jid)
     if (method === 'GET') {
-      if (at === '') { const list = all.list(); return { jobs: list, waiting: all.waiting(), fresh: list.filter((j) => j.run?.fresh).length } }
+      if (at === '' && q.has('before')) { const b = q.get('before')!; if (!/^\d{1,15}$/.test(b)) throw new No('before must be the number of a job'); return all.older(Number(b)) }
+      if (at === '') { const list = all.list(); return { jobs: list, older: all.olderThanList(), waiting: all.waiting(), fresh: list.filter((j) => j.run?.fresh).length } }
       if (at === '/costs') { const from = q.get('from') ?? ''; if (!/^\d{1,15}$/.test(from)) throw new No('from must be a time in milliseconds'); return { jobs: all.costsSince(Number(from)) } }
       if (jid && word === '') return { job: all.get(id), runs: all.history(id) }
       if (jid && word === 'how') { const run = q.get('run'); if (run !== null && !/^\d{1,12}$/.test(run)) throw new No('no such time', 404); return how(id, run === null ? undefined : Number(run)) }
@@ -181,6 +182,7 @@ export function jobRoutes(c: JobContext) {
     },
     get: (id: number): JobView => jobs().get(id),
     list: (): JobView[] => jobs().list(),
+    olderLike: (like: string[], most: number): JobView[] => jobs().olderLike(like, most),
     /** Everyone who lives here and is no copy, also who takes no jobs, with what tells how good they are at something. */
     everyone: (tests: Marks): Candidate[] => c.people.ids().flatMap((id) => { const life = c.people.life(id); return !life || life.copy ? [] : [candidate({ creature: id, life: life.id }, tests)] }),
     /** The best few for something that more than one works on, the best first. */

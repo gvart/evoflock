@@ -3216,7 +3216,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     } })),
     afar: () => (fed?.fed.creatures() ?? []).filter((c) => !c.copy).map((c) => ({ id: c.id, name: typeof c.name === 'string' ? c.name : null, alive: c.alive === true })),
     memories: (id, like, most) => siteOf(id)?.memoriesLike(like, most) ?? null,
-    jobs: jobs.list, projects: work.list, starts: () => starts?.list() ?? [], candidates: jobs.everyone, tests: testMarks,
+    jobs: jobs.list, olderJobs: jobs.olderLike, projects: work.list, starts: () => starts?.list() ?? [], candidates: jobs.everyone, tests: testMarks,
     freshTalk: chat.fresh, rooms: () => chat.chat().rooms().map((r) => ({ id: r.id, kind: r.kind, name: r.name, closed: r.closed, members: r.members.map((m) => ({ id: chat.key(m.creature), name: m.name })) })),
     said: (words, most) => chat.chat().find(words, { limit: most }), files: (like, most) => chat.chat().findFiles(like, most).map((x) => ({ ...x, creature: x.creature === null ? null : chat.key(x.creature) })), key: chat.key,
     posts: boards.find, whiteboards: whiteboards.find, now: o.clock ?? systemNow, json: say,

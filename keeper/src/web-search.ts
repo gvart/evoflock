@@ -22,7 +22,7 @@ export type SearchContext = {
   afar(): (Who & { alive: boolean })[]
   /** what of its memories may fit, the strongest first; null when its brain can't be read */
   memories(id: number, like: string[], most: number): Memory[] | null
-  jobs(): JobView[]; projects(): ProjectView[]; starts(): StartView[]
+  jobs(): JobView[]; /** those too old for that list which may have the words */ olderJobs(like: string[], most: number): JobView[]; projects(): ProjectView[]; starts(): StartView[]
   /** everyone who can be judged by earlier jobs, tests and what they know */
   candidates(tests: Map<number, Tested[]>): Candidate[]
   tests(): Promise<Map<number, Tested[]>>
@@ -90,7 +90,7 @@ export function searchRoutes(c: SearchContext) {
   }
   function work(l: Looked, all: () => ProjectView[]): Record<string, unknown>[] {
     const hits: Hit[] = []
-    for (const j of c.jobs()) {
+    for (const j of [...c.jobs(), ...c.olderJobs(l.like, MANY * 4)]) {
       const r = j.run?.result, f = l.fits(j.text, [j.came?.name, j.came?.title, r?.title, r?.about, r?.text, ...(r?.files.map((x) => x.name) ?? []), ...(r?.items.map((x) => `${x.title} ${x.about}`) ?? [])].filter(Boolean).join('\n'))
       if (f !== null) hits.push({ fits: f, at: j.run?.since ?? j.createdAt, item: { kind: 'job', id: j.id, title: short(j.text), state: j.state, group: j.group, series: j.series, who: j.who, nextAt: j.nextAt, at: j.run?.since ?? j.createdAt } })
     }

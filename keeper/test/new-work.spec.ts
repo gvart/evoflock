@@ -218,6 +218,27 @@ test('what is done does not stand in the way, and is still found', async ({ page
   await expect(row(page, 'Old job')).toHaveCount(70)
 })
 
+test('finished jobs from long ago are brought on a press and stay there, and search finds them', async ({ page }) => {
+  for (let i = 0; i < 230; i++) { work.jobs.give({ text: i === 3 ? 'Find a kettle for the boat' : `Look at shelf ${i}`, who: 2 }); work.job(2, 'take'); work.job(2, 'hand_in', { text: 'Done.' }) }
+  const old = Date.now() - 9 * 86_400_000
+  await page.route(/\/api\/jobs(\?.*)?$/, async (r) => { const response = await r.fetch(); if (!response.ok()) return r.fulfill({ response }); const b = await response.json(); for (const j of b.jobs) { j.createdAt = old; if (j.run) Object.assign(j.run, { at: old, since: old, takenAt: old, endedAt: old, fresh: false }); j.state = 'good'; j.group = 'done' } await r.fulfill({ json: b }) })
+  const wrong = await enter(page, '#/work'), fold = page.locator('.wf')
+  await fold.getByRole('button', { name: 'Finished jobs 230' }).click()
+  await fold.getByRole('button', { name: 'Show all 200' }).click()
+  await expect(row(page, 'kettle')).toHaveCount(0)
+  await fold.getByRole('button', { name: 'Show older, 30 more' }).click()
+  await expect(row(page, 'kettle')).toHaveCount(1)
+  await expect(fold.locator('li')).toHaveCount(230)
+  await expect(fold.getByRole('button', { name: /^Show/ })).toHaveCount(0)
+  // the page asks for its newest again, and the old ones stay
+  await page.waitForResponse((r) => r.url().endsWith('/api/jobs'))
+  await expect(fold.locator('li')).toHaveCount(230)
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('kettle')
+  await expect(page.getByRole('option', { name: /Find a kettle for the boat/ })).toBeVisible()
+  expect(wrong).toEqual([])
+})
+
 test('several who are chosen each get the job, or none does', async ({ page }) => {
   const wrong = await enter(page, '#/agents')
   await page.getByRole('button', { name: 'Choose several' }).click()
