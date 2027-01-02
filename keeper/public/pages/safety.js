@@ -142,7 +142,7 @@ export default {
   // whoever woke since then is asked about at once
   drawn(cx) {
     const news = cx.data ? shownOf(cx).filter((x) => cx.data.bounds[x.id] === undefined && !cx.asking?.has(x.id)) : []
-    if (news.length) { news.forEach((x) => (cx.asking ??= new Set()).add(x.id)); void Promise.all(news.map((x) => boundsOf(x, cx.signal))).then((l) => { if (!cx.signal.aborted) { Object.assign(cx.data.bounds, Object.fromEntries(l)); cx.draw() } }) }
+    if (news.length) { news.forEach((x) => (cx.asking ??= new Set()).add(x.id)); void Promise.all(news.map((x) => boundsOf(x, cx.signal))).then((l) => { news.forEach((x) => cx.asking.delete(x.id)); if (!cx.signal.aborted) { Object.assign(cx.data.bounds, Object.fromEntries(l)); cx.draw() } }) }
   },
   view: (cx) => frame(cx, { title: 'Costs and safety', body: html`${stop(cx)}${tiles(cx)}${{ costs, reads, touches, knows }[cx.state.part]?.(cx) ?? ''}` }),
 }

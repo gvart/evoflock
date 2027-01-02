@@ -154,13 +154,29 @@ export function leave(key) {
   return { done: end(() => left.set(key, clock())), back: end(() => left.delete(key)) }
 }
 
-let running = null, again = false, rest = 0 // a house that is slow to answer is asked less often
-/** Asks for everything now; pages call it after something was changed. */
+let running = null, next = null, rest = 0 // a house that is slow to answer is asked less often
+/** Asks for everything now; pages call it after something was changed. What is being asked already may be from before that
+ *  change: whoever waits then waits for the one after it. Who lives here is asked at once all the same. */
 export function refresh() {
-  if (running) { again = true; return running }
+  if (running) { void askCreatures().catch(() => {}); return next ??= running.then(() => { next = null; return refresh() }) }
   const began = performance.now()
-  running = ask().finally(() => { running = null; const at = performance.now(); rest = at + 3 * (at - began); if (again) { again = false; void refresh() } })
+  running = ask().finally(() => { running = null; const at = performance.now(); rest = at + 3 * (at - began) })
   return running
+}
+/** Takes who lives here. `body`: how each looks, as far as it was asked. */
+function takeCreatures(list, body) {
+  house.hosts = list.hosts ?? []; house.here = list.here ?? null
+  const all = list.creatures.map((c) => ({ ...c, body: body(String(c.id)) ?? null }))
+  house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
+}
+/** Who lives here and who did: another list than the last one is shown at once, whatever else is still being asked. */
+const whoIn = (l) => l.map((c) => `${c.id}${c.alive ? '' : '-'}`).sort().join()
+let asks = 0, newest = { ask: 0, list: null } // an answer that comes late never replaces that to a later question
+async function askCreatures() {
+  const mine = ++asks, list = await get('/creatures'), had = [...house.creatures, ...house.copies]
+  if (mine < newest.ask) return
+  newest = { ask: mine, list }
+  if (house.known && whoIn(list.creatures) !== whoIn(had)) { takeCreatures(list, (id) => had.find((c) => String(c.id) === id)?.body); tell() }
 }
 async function askNow() {
   const c = chosen()
@@ -171,11 +187,9 @@ async function askNow() {
 }
 async function ask() {
   try {
-    const asked = clock(), [list, bodies, needs, jobs, trials] = await Promise.all([get('/creatures'), quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
+    const asked = clock(), [, bodies, needs, jobs, trials] = await Promise.all([askCreatures(), quiet(get('/society/evolution')), quiet(get('/needs')), quiet(get('/jobs')), quiet(get('/trials'))])
     const body = new Map((bodies?.creatures ?? []).map((b) => [String(b.creatureId), b.evolution?.body ?? null]))
-    house.hosts = list.hosts ?? []; house.here = list.here ?? null
-    const all = list.creatures.map((c) => ({ ...c, body: body.get(String(c.id)) ?? null }))
-    house.creatures = all.filter((c) => !c.copy); house.copies = all.filter((c) => c.copy)
+    takeCreatures(newest.list, (id) => body.get(id))
     house.known = true
     takeNeeds(needs, asked)
     if (jobs?.jobs) house.jobs = jobs.jobs
@@ -204,6 +218,6 @@ export function choose(id) {
 try { house.chosen = localStorage.getItem('creature') } catch { /* private window */ }
 
 let timer = null
-export const start = () => { stop(); timer = setInterval(() => { if (!document.hidden && performance.now() >= rest) void refresh() }, 5000); return refresh() }
+export const start = () => { stop(); timer = setInterval(() => { if (!document.hidden && !running && performance.now() >= rest) void refresh() }, 5000); return refresh() }
 export const stop = () => { clearInterval(timer); timer = null }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) void refresh() })
