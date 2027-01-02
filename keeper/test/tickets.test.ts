@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error a page's module, plain JavaScript
-import { hashIn, standsAs, ticketsIn, ticketsLike, withTicket } from '../public/lib/tickets.js'
+import { hashIn, standsAs, ticketsIn, ticketsLike } from '../public/lib/tickets.js'
 
 const step = (n: number, key: string, title: string, more: object = {}) => ({ id: n * 10, n, key, title, state: 'ready', who: { id: 1, name: 'Alba' }, station: null, column: 'todo', since: n, ...more })
 const COLS = [{ id: 'todo', name: 'To do', kind: 'todo' }, { id: 'doing', name: 'In progress', kind: 'doing' }, { id: 'done', name: 'Done', kind: 'done' }]
@@ -28,7 +28,6 @@ test('"#" at the end of what is typed offers tickets: those of this room’s pro
   assert.deepEqual(keys('look at #robin', 7), ['B2-2'])
   assert.deepEqual(keys('nothing typed', 7), [])
   assert.deepEqual(keys('#nothing-like-it', 7), [])
-  assert.equal(withTicket('look at #rob', 'B2-2'), 'look at B2-2 ')
 })
 
 test('how a ticket stands is said in a word, and what needs its person says so', () => {

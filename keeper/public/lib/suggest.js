@@ -1,8 +1,10 @@
-// What is offered while you write, over the box of Talk and of the small chat: the commands after "/", and after "@" who is in
-// the room. Up and down choose, Enter or Tab takes it, Escape closes it; a mouse presses it.
+// What is offered while you write, over the box of Talk and of the small chat: the commands after "/", after "@" who is in
+// the room, and after "#" the tickets of projects. Up and down choose, Enter or Tab takes it, Escape closes it; a mouse presses it.
 import { commandsLike, draftOf, roomOf } from './chat.js'
 import { creature } from './creature.js'
-import { byId, nameOf } from './house.js'
+import { ticketsInChats } from './features.js'
+import { byId, house, nameOf } from './house.js'
+import { hashIn, standsAs, ticketsLike } from './tickets.js'
 import { html } from './view.js'
 
 /** Puts words in place of what is marked, so that the browser's own Undo knows of it. */
@@ -20,6 +22,10 @@ function offered(room) {
   if (d.shut === d.text) return none
   const c = d.edit ? [] : commandsLike(d.text)
   if (c.length) return c.length === 1 && `/${c[0].word}` === d.text ? none : { from: 0, to: d.text.length, whole: c.some((x) => `/${x.word}` === d.text), list: c.map((x) => ({ key: x.word, text: `/${x.word} `, name: `/${x.word}`, says: x.say })) }
+  if (!d.edit && ticketsInChats()) {
+    const has = d.text.slice(0, to), q = hashIn(has), l = q === null ? [] : ticketsLike(has, room, house.projects ?? [])
+    if (l.length) return { from: to - q.length - 1, to, whole: false, label: 'Tickets to name', cls: ' tkl', list: l.map(({ project: p, step: s }) => ({ key: s.key, text: `${s.key} `, name: s.key, says: html`${s.title}<small>${String(p.room) === String(room) ? '' : `${p.name}, `}${standsAs(p, s).words}</small>` })) }
+  }
   const r = roomOf(room)
   return r?.kind === 'room' ? namesAt(d.text, to, r.members, 'Everyone here answers') : none
 }
@@ -45,8 +51,8 @@ const atOf = (d, o) => Math.min(d.pick ?? 0, o.list.length - 1)
 /** `box(button)`: where the words are written. */
 function listed(d, o, box) {
   if (!o.list.length) return ''
-  const at = atOf(d, o), names = !o.list[0].text.startsWith('/')
-  return html`<div class=${`lds${names ? ' nms' : ''}`} key="lds" role="group" aria-label=${names ? 'Who is here' : 'What you can ask for'}>${o.list.map((x, i) => html`<button type="button" key=${x.key} class=${i === at ? 'at' : ''} aria-current=${i === at ? 'true' : null} onpointerdown=${(e) => e.preventDefault()} onclick=${(_e, b) => { const t = box(b); if (t) take(d, o, x, t) }}>${names ? html`<i aria-hidden="true">${x.face ? creature(x.face, 24) : '@'}</i>` : ''}<b>${x.name}</b><span>${x.says}</span></button>`)}</div>`
+  const at = atOf(d, o), names = !o.label && !o.list[0].text.startsWith('/')
+  return html`<div class=${`lds${names ? ' nms' : o.cls ?? ''}`} key="lds" role="group" aria-label=${o.label ?? (names ? 'Who is here' : 'What you can ask for')}>${o.list.map((x, i) => html`<button type="button" key=${x.key} class=${i === at ? 'at' : ''} aria-current=${i === at ? 'true' : null} onpointerdown=${(e) => e.preventDefault()} onclick=${(_e, b) => { const t = box(b); if (t) take(d, o, x, t) }}>${names ? html`<i aria-hidden="true">${x.face ? creature(x.face, 24) : '@'}</i>` : ''}<b>${x.name}</b><span>${x.says}</span></button>`)}</div>`
 }
 function pressed(d, o, e, t, draw) {
   const n = o.list.length, near = () => t.closest('.tcm, .ldc, form')?.querySelector('.lds .at')?.scrollIntoView({ block: 'nearest' })
@@ -75,5 +81,5 @@ export function namesIn(id, members, draw, all = '') {
 export function suggestAt(room, t, draw = null) {
   const d = draftOf(room), was = d.caret
   d.caret = t.selectionStart
-  if (draw && was !== d.caret && d.text.includes('@')) { d.pick = null; draw() }
+  if (draw && was !== d.caret && /[@#]/.test(d.text)) { d.pick = null; draw() }
 }

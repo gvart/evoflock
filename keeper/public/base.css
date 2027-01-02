@@ -216,6 +216,6 @@ input[type=search]{appearance:none;-webkit-appearance:none}input::-webkit-search
 /* a ticket of a project named in a conversation (lib/ticket-cards.js), and the tickets that "#" offers */
 .tkc{color:inherit;text-decoration:none}.tkc:hover{background:var(--raised)}.tkc>.k-in{gap:var(--sp-2);padding:var(--sp-3) 14px}.tkc-t{font:var(--fw-3) var(--fs-3)/1.3 var(--f-text);color:var(--t1);overflow-wrap:anywhere}
 .tkc-f{display:flex;flex-wrap:wrap;gap:0 var(--sp-1);font-size:var(--fs-1);color:var(--t3)}.tkc-f>span+span::before{content:", "}.tkc-f>span+span{margin-left:-4px}.tkc-y{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--press);color:var(--t1)}
-.tkl button>span{display:grid;min-width:0}.tkl small{color:var(--t3);font-size:var(--fs-1)}
+.lds.tkl button{padding-block:6px!important}.tkl button>span{display:grid;min-width:0}.tkl small{color:var(--t3);font-size:var(--fs-1)}
 .tkp{display:flex;align-items:center;gap:var(--sp-2) var(--sp-3);flex-wrap:wrap;min-width:0;margin:var(--sp-3) var(--sp-4) 0;padding:var(--sp-2) 14px;border:1px solid var(--line);border-radius:var(--r-2);background:var(--surface);font:var(--fw-1) var(--fs-1)/1.3 var(--f-text)}
 .tkp>.k-segs{flex:0 1 180px;min-width:80px}.tkp>.k-segs>.nd{background:var(--need)}.tkp-w{color:var(--t1);font-weight:var(--fw-2)}.tkp-n{color:var(--t3)}.tkp-g{flex:1}.m .tkp>.k-out{display:inline-flex;align-items:center;min-height:var(--ctl)}

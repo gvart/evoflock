@@ -26,8 +26,6 @@ export function ticketsLike(text, room, projects) {
   const rank = (x) => (String(x.project.room) === String(room) ? 0 : 2) + (x.step.state === 'done' ? 1 : 0)
   return l.sort((a, b) => rank(a) - rank(b) || b.step.since - a.step.since).slice(0, OFFERED)
 }
-/** The text with what was typed after "#" replaced by the key of a ticket. */
-export const withTicket = (text, key) => `${String(text).replace(/#[\w-]*$/, '')}${key} `
 /** How a ticket stands, in a word, and whether that needs its person. */
 export function standsAs(p, s) {
   const col = p.columns?.find((c) => c.id === s.column)?.name ?? ''
