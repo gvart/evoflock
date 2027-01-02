@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { appOf, keepFrom, removeOf } from './web-looks.ts'
+import { baseOf } from './look-rules.ts'
 import type { ConnectionCommand, FarPlace } from './connections.ts'
 import type { Result } from './helper.ts'
 import { isPicture, readPicture, savePicture } from './kind-pictures.ts'
@@ -19,6 +21,8 @@ const extensionsHere = (): Extension[] => (known ??= builtIn(join(import.meta.di
 
 /** The addresses for connections. A secret goes to the helper and never comes back; only the fields named here are passed on. */
 type Needs = {
+  /** where the home keeps what extensions change of the app itself (web-looks.ts), and the app's own colours; without it that part of an extension from a repository stays off */
+  looks?: { dir: string; tokens(): string }
   ask(c: ConnectionCommand): Promise<Result>
   json(res: ServerResponse, status: number, v: unknown): void
   readBody(req: IncomingMessage): Promise<unknown>
@@ -46,7 +50,8 @@ export const bringsPicture = (req: IncomingMessage, path: string) => req.method 
 /** Whether it answered: GET and POST /api/connections, PATCH and DELETE of one, POST .../sign to sign in at the service itself and POST /api/connections/signed {address} to end that, PUT .../creatures/<n> {give}, PUT /api/connections/creatures/<n> {asks}, POST .../test
  *  of a saved one and POST /api/connections/test of a form, POST /api/connections/github and .../<id>/github to sign in at GitHub, GET /api/connections/github/<state> of how far that is, POST /api/connections/in {kind, address?, trust?} and .../<id>/in to sign in at any other service with one press, GET /api/connections/in/<state>, GET .../projects of what it may work on there, GET .../uses?before= of what was done with one; the same without the last two for /api/connection-kinds. A
  *  picture for a kind is sent to POST /api/connection-pictures, which gives its name for `icon`. */
-export function connectionPages({ ask, json, readBody, withName, log, pictures, now, portHere, hereAt, far, farCreatures }: Needs) {
+export function connectionPages({ ask, json, readBody, withName, log, pictures, now, portHere, hereAt, far, farCreatures, looks }: Needs) {
+  const base = () => baseOf(looks!.tokens())
   /** The command an address and its body mean; null when there is none. */
   function commandOf(method: string, path: string, body: Record<string, unknown>): ConnectionCommand | null {
     if (method === 'POST' && path === '/api/connections') return { do: 'connection-add', set: body }
@@ -130,7 +135,8 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
       if (req.method !== 'GET') { json(res, 405, { ok: false, error: 'only GET' }); return true }
       try {
         const l = await lookAt(q.get('from') ?? '', { ask: askGitHub })
-        json(res, 200, { from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], problems: l.problems })
+        const app = l.extension && looks ? appOf(l.extension, base()) : null
+        json(res, 200, { from: l.from, about: l.about ?? null, reach: l.reach ?? null, adds: l.extension ? addsOf(l.extension) : [], ...(app ? { app: { says: app.says, off: app.off } } : {}), problems: l.problems })
       } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be looked at' }) }
       return true
     }
@@ -148,11 +154,14 @@ export function connectionPages({ ask, json, readBody, withName, log, pictures, 
           let r = await ask({ do: 'connection-extension-add', from: l.from, file: JSON.stringify(l.extension) })
           for (const [path, data] of Object.entries(files)) if (r.ok) r = await ask({ do: 'connection-extension-file', id: l.extension.id, path, data: data.toString('base64') })
           if (!r.ok && Object.keys(files).length) await ask({ do: 'connection-extension-remove', id: l.extension.id })
-          json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true, id: l.extension.id } : { ok: false, error: r.error })
+          // what it changes of the app itself is kept beside the looks, switched off: the person tries or keeps it under Your app
+          const app = r.ok && looks ? keepFrom(looks.dir, base(), l.extension, `${l.from.owner}/${l.from.repo}`, now()) : null
+          if (app?.kept) log({ do: 'look-add', name: l.extension.name, from: `${l.from.owner}/${l.from.repo}` })
+          json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true, id: l.extension.id, ...(app?.kept ? { app: true } : {}) } : { ok: false, error: r.error })
         } catch (err) { const status = (err as { status?: number }).status; json(res, status && status >= 400 ? status : 502, { ok: false, error: status ? (err as Error).message : 'it could not be taken in' }) }
         return true
       }
-      if (id && /^[a-z0-9-]{1,60}$/.test(id) && req.method === 'DELETE') { const r = await ask({ do: 'connection-extension-remove', id }); json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true } : { ok: false, error: r.error }); return true }
+      if (id && /^[a-z0-9-]{1,60}$/.test(id) && req.method === 'DELETE') { const r = await ask({ do: 'connection-extension-remove', id }); if (r.ok && looks) removeOf(looks.dir, id); json(res, r.ok ? 200 : r.status && r.status >= 400 ? r.status : 502, r.ok ? { ok: true } : { ok: false, error: r.error }); return true }
       json(res, 405, { ok: false, error: 'not this way' }); return true
     }
     // GET /api/extension-first?connection=<id>: the person's own things at the service, as its page shows them, and sentences to try

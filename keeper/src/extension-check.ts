@@ -46,7 +46,7 @@ export function check(at: string): { ok: boolean; lines: string[] } {
     `  It changes the app: ${list(changes)}`,
     ...(app.frame?.rights.length ? [`  Its own page asks to see: ${list(app.frame.rights)}`] : []),
     ...(r.program ? ['  It brings a program, which runs in the closed box.'] : []),
-    ...(changes.length ? ['  What changes the app is taken today from a file chosen under Extensions, Your app. From a repository a home takes the rest.'] : []),
+    ...(app.frame ? ['  Its own pages are taken only from a file chosen under Extensions, Your app. From a repository a home takes everything else and says that they stay off.'] : []),
   ] }
 }
 

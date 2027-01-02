@@ -37,9 +37,11 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    `owner/name#folder`) under Extensions, Find more, sees one sheet of what it reaches, and adds it. A tag
    (`owner/name@v0.1.0`) names one version for good.
 
-What each way takes today: from a repository a home takes the service's side (cards, tile, strip, program). What changes
-the app (`look`, `arrange`, `screens`, `frame`) is taken from a file added by hand, and the sheet of a repository says
-that it stays off.
+What each way takes: from a repository a home takes the service's side (cards, tile, strip, program) and what changes
+the app as data: `look`, `arrange` and screens made of the app's parts. The sheet names each change, and it is kept
+switched off until the person tries or keeps it under "Your app". A page you wrote yourself (`frame`) is taken only from
+a file added by hand; from a repository the sheet says that it stays off. A newer version changes nothing in a home
+until the person adds it again and says yes to its sheet.
 
 ## The parts
 
@@ -276,8 +278,9 @@ What holds for one from a repository:
   `mcp`). The app's own sign-ins are refused, and it never stands in for an extension of the app.
 - Its cards, tile, strip and first things are drawn by the app. A button that changes something asks first and names the
   tool it uses.
-- Its program runs in the closed box (below). Its frame and its changes to the app's own screens stay off for now. The
-  sheet says so.
+- Its program runs in the closed box (below). Its look, its arrangement and its screens made of the app's parts are
+  kept switched off, and the person tries or keeps them under "Your app"; removing the extension takes them away. Its
+  own pages (`frame`) stay off, and the sheet says so.
 - Removing it erases what was remembered for it. Up to 30 can be kept.
 
 Not built yet: asking again when a newer version reaches further (adding the same one again replaces it after a new

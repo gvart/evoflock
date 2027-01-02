@@ -90,7 +90,7 @@ export type StripView = { extension: string; name: string; connection: { id: str
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
-export type ExtensionView = { id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
+export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[] }
 /** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
 export function wordsOf(e: Extension, card: number): { words?: Record<string, Record<string, string | [string, string]>> } {
   const c = e.cards?.[card], words: Record<string, Record<string, string | [string, string]>> = {}
@@ -602,7 +602,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ about: about(x) })
       }
       case 'connection-extensions': {
-        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p) })
+        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: s.connections.filter((x) => fits(p, x)).length, adds: addsOf(p), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
         return yes({ extensions: extensionsHere().map((p) => view(p, stranger(p) ? s.installed?.find((i) => i.id === p.id) ?? null : null)), programs: programsRun(), ...(untried && !programsRun() ? { untried: true as const } : {}) })
       }
       case 'connection-extension-add': {

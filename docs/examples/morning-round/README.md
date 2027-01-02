@@ -15,4 +15,8 @@ A whole extension in two files. It connects to nothing and changes the app itsel
 3. In the app: Settings, Extensions, Your app, "Add from a file". Choose `evoflock-extension.json` and `round.html`
    together. It is tried for 30 seconds; "Keep it" keeps it on every device, and "Remove" takes all of it away.
 
+To share it, push the folder to a public repository: another person types `owner/name` under Extensions, Find more.
+From a repository a home takes the arrangement and the screen Morning; the page `round.html` comes only with a file
+added by hand.
+
 `docs/extensions.md` is the whole format; its part "Your first extension" walks through this one.
