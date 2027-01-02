@@ -203,7 +203,7 @@ test('who has read it, unread for the owner, and pages', () => {
   assert.equal(room().again, 0)
   assert.deepEqual(chat.words(r, { after: id }).map((w) => w.text), ['two', 'three'])
   assert.deepEqual(chat.words(r, { limit: 1 }).map((w) => w.text), ['three'])
-  for (let i = 2; i < HOUR_WORDS; i++) chat.sayAs(me(2), { room: 1, text: 'more' })
+  for (let i = 2; i < HOUR_WORDS; i++) chat.sayAs(me(2), { room: 1, text: `more ${i}` })
   no(() => chat.sayAs(me(2), { room: 1, text: 'more' }), /within an hour/, 429)
 })
 
@@ -420,4 +420,20 @@ test('a room that is named after something long ends after a whole word, and say
   assert.equal(name('Tide clock'), 'Tide clock')
   assert.equal(name('x'.repeat(60)), `${'x'.repeat(54)}…`)
   assert.equal(name(`${'x'.repeat(53)}🌊🌊🌊`), `${'x'.repeat(53)}…`)
+})
+
+test('what is sent again, as the answer to it was lost, is said once', () => {
+  const { chat, all, me, now } = world(), room = chat.openRoom('kitchen', [1, 2]), key = 'abcdef0123456789'
+  const a = chat.say(room, { text: 'tea?', key }), b = chat.say(room, { text: 'tea?', key })
+  assert.deepEqual([b.id, b.before], [a.id, true])
+  assert.notEqual(chat.say(room, { text: 'tea?', key: 'abcdef0123456780' }).id, a.id)
+  assert.notEqual(chat.say(room, { text: 'tea?' }).id, a.id)
+  const heard = () => all(2).events.filter((e) => e.kind === 'said').length, was = heard()
+  const n = chat.sayAs(me(1), { room: 1, text: 'yes' }).n
+  assert.equal(chat.sayAs(me(1), { room: 1, text: 'yes' }).n, n)
+  assert.equal(heard(), was + 1)
+  // as the answer to something else, or later, it is meant
+  assert.notEqual(chat.sayAs(me(1), { room: 1, text: 'yes', answers: 2 }).n, n)
+  now.t += 2 * 60_000
+  assert.notEqual(chat.sayAs(me(1), { room: 1, text: 'yes', answers: 2 }).n, n)
 })

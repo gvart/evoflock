@@ -111,3 +111,14 @@ test('agents cannot keep each other awake, and one that waits in vain is told on
   assert.equal(w.last(2).calls, 'back')
   void now; void last
 })
+
+test('one that waits hears at once when the last it asked has left', () => {
+  const { chat, me, room } = world(), told = () => chat.next(me(2), 0, 0).events.filter((e) => e.kind === 'answer')
+  chat.say(room, { text: 'why is it red?' })
+  chat.sayAs(me(2), { room: 1, text: 'do you know?', ask: ['Alba', 'Pip'] })
+  chat.changeRoom(room, { remove: [1] })
+  assert.equal(told().length, 0, 'Pip may still answer')
+  chat.changeRoom(room, { remove: [3] })
+  assert.match(String(told()[0]?.text), /"Pip" left before it answered/)
+  assert.equal(told()[0]?.wakes, true)
+})

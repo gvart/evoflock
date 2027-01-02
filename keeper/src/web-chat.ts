@@ -273,7 +273,7 @@ export function chatRoutes(c: ChatContext) {
       }
       if (r[2] === '/messages' && method === 'POST') {
         const b = await body(), said = ch.say(id, { ...b, only: local(b.only) })
-        await deliver(ch, said.id, id)
+        if (!said.before) await deliver(ch, said.id, id)
         return { ok: true, ...said }
       }
       if (r[2] === '/read' && method === 'POST') {
