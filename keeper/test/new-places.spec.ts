@@ -216,6 +216,17 @@ test('a room that is for no project stands under Talks, and a talk between agent
   expect(wrong).toEqual([])
 })
 
+test('of many talks the menu shows those that have something for you, also an old one', async ({ page }) => {
+  await page.route(/\/api\/chat(\?|$)/, async (r) => {
+    const v = await (await r.fetch()).json(), like = v.rooms.find((x: any) => x.name === 'Low water')
+    v.rooms.push(...[1, 2, 3, 4, 5, 6].map((n) => ({ ...like, id: 9000 + n, name: `Talk ${n}`, last: null, unread: n === 2 ? 3 : 0 })))
+    await r.fulfill({ json: v })
+  })
+  await enter(house, page, '#/work')
+  const links = menu(page).getByRole('link', { name: /^Talk \d/ })
+  await expect(links).toHaveText([/^Talk 6/, /^Talk 5/, /^Talk 4/, /^Talk 2/])
+})
+
 test('on a phone Talks is a view of Everything', async ({ page }) => {
   const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
   await views(page, 'everything').filter({ hasText: 'Talks' }).click()
@@ -225,6 +236,10 @@ test('on a phone Talks is a view of Everything', async ({ page }) => {
   await page.locator('.pjr').getByRole('link', { name: /Tide clock/ }).click()
   await page.getByRole('link', { name: 'All talks' }).click()
   await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  // who comes in is chosen first: no keyboard over the faces
+  await page.locator('.body:not([inert])').getByRole('button', { name: 'Open a room' }).click()
+  await expect(page.getByRole('dialog', { name: 'Open a room' }).getByRole('button', { name: 'Alba' })).toBeFocused()
+  await page.keyboard.press('Escape')
   expect(wrong).toEqual([])
 })
 

@@ -68,7 +68,10 @@ function hint() {
   if (w === TEAM) return D.q.trim() ? '' : 'Something too large for one: they share the work, and you see the plan before anything starts.'
   if (w === SEVERAL) return ''
   if (!D.q.trim()) return 'Something to find, write, sort, plan or watch.'
-  if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${D.fit.why.text}` : '')
+  // one whose program has stopped begins nothing by itself
+  const off = (x) => x?.reach?.why === 'stopped' && !x.onTask && stateOf(x).is !== 'paused'
+  if (w === FIT) return D.fit?.error ?? (D.fit ? `${nameIn(D.fit)} would take it. ${off(byId(D.fit.id)) ? 'Its program does not run, so it begins once that is started again.' : D.fit.why.text}` : '')
+  if (off(c)) return `The program of ${n} does not run, so it begins once that is started again.`
   if (stateOf(c).is === 'paused') return `${n} is on pause, so it begins when the pause is over.`
   if (c.onTask) return !c.onTask.ready ? `${n} still gets ready, and begins right after.` : D.when === 'now' ? `${n} comes for it, and is gone when it is done.` : `${n} comes for it each time, and is gone when it is done.`
   return D.when === 'now' ? `${n} ${c.awake ? 'is awake and begins soon' : 'wakes up for it'}. In its hours for sleep it waits.` : D.when === 'tonight' ? `${n} begins at 20:00.` : `${n} does it ${daysSay(D.days).replace(/^[EOA]/, (x) => x.toLowerCase())} at ${D.time}.`

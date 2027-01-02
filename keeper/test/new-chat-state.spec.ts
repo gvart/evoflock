@@ -47,6 +47,7 @@ test('one whose program stopped in the middle of its work is not awake, and gets
   await alone(page, 3)
   await write(page, 'Are you there?')
   await expect(line(page)).toContainText('Pip can’t read it: its program does not run.')
+  await expect(page.locator('.twh .thw')).toHaveText('does not run')
   state(3, 'aliveAt', String(Date.now())); await again(page)
   await expect(line(page)).toContainText('gets it at its next step')
 })

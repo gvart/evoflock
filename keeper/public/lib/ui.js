@@ -149,7 +149,8 @@ export function dialog({ view, label, wide = false, safe = null }) {
     top().append(veil); boxes.push(me); me.draw()
     document.getElementById('pg').inert = true
     const list = canFocus(box), field = list.find((x) => /^(INPUT|TEXTAREA)$/.test(x.tagName) && !/checkbox|radio|range/.test(x.type))
-    ;(field ?? box.querySelector('[data-safe]') ?? list[0])?.focus({ preventScroll: true })
+    // on a phone a field brings up the keyboard: where something is chosen above it, that comes first
+    ;((isPhone() && field ? list[0] : field) ?? box.querySelector('[data-safe]') ?? list[0])?.focus({ preventScroll: true })
   })
 }
 /** await ask({ title: 'End Moss’s life?', text: '...', yes: 'End it', no: 'Keep it', red: true }) gives true or false. */

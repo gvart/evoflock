@@ -4,7 +4,7 @@ import { asText, chat, loadChat, openRooms, roomName, words } from '../lib/chat.
 import { foundIn, lastSaid, oneLine } from '../lib/chat-parts.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
-import { bare } from '../lib/rich.js'
+import { flat } from '../lib/rich.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
@@ -82,7 +82,7 @@ const plainly = (t) => t.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu
 export async function passOn(m) {
   const to = openRooms().filter((r) => r.id !== m.room && (r.kind === 'room' || byId(r.creature)?.alive))
   const S = { q: '' }, many = to.length > 8
-  const r = await dialog({ label: 'Pass it on', view: (close, draw) => { const q = plainly(S.q), some = to.filter((r) => plainly(roomName(r)).includes(q)); return html`<h2 class="dlh">Pass it on</h2><p class=${`dlt tqu${m.creature === null ? '' : ' sf'}`}>${bare(m.text) || m.files.map((f) => f.name).join(', ')}</p>${to.length ? html`${many ? html`<label class="vh" for="psq">Find a chat</label><input id="psq" class="fd" type="search" placeholder="Find a chat" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (q && some.length) close(some[0]) } }}>` : ''}<ul class="tps">${!some.length ? html`<li class="sm">No chat is called that.</li>` : some.map((r) => html`<li key=${r.id}><button type="button" class="mi" onclick=${() => close(r)}>${faces(r, 28)}<span class="el">${roomName(r)}</span></button></li>`)}</ul><p class="sm">A name that they don’t know there becomes “someone”.</p>` : html`<p class="dlt">There is no other room yet.</p>`}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` } })
+  const r = await dialog({ label: 'Pass it on', view: (close, draw) => { const q = plainly(S.q), some = to.filter((r) => plainly(roomName(r)).includes(q)); return html`<h2 class="dlh">Pass it on</h2><p class=${`dlt tqu${m.creature === null ? '' : ' sf'}`}>${flat(m.text) || m.files.map((f) => f.name).join(', ')}</p>${to.length ? html`${many ? html`<label class="vh" for="psq">Find a chat</label><input id="psq" class="fd" type="search" placeholder="Find a chat" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; draw() }} onkeydown=${(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (q && some.length) close(some[0]) } }}>` : ''}<ul class="tps">${!some.length ? html`<li class="sm">No chat is called that.</li>` : some.map((r) => html`<li key=${r.id}><button type="button" class="mi" onclick=${() => close(r)}>${faces(r, 28)}<span class="el">${roomName(r)}</span></button></li>`)}</ul><p class="sm">A name that they don’t know there becomes “someone”.</p>` : html`<p class="dlt">There is no other room yet.</p>`}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` } })
   if (r) await did(() => words.pass(m.room, m.id, r.id).then(() => loadChat()), `${roomName(r)} has it now.`)
 }
 export const faces = (r, w) => (r.kind === 'one' ? creature(byId(r.creature) ?? { id: r.creature }, w) : html`<span class="fcs">${r.members.slice(0, 3).map((m) => creature(byId(m.creature) ?? { id: m.creature }, w))}</span>`)
