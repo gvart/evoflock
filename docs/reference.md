@@ -2144,7 +2144,7 @@ Give the team roles, and whatever one of them hands in is looked at by somebody 
 | `operator` | sends out what was checked, says where it is out, or sends it back when it can't go out |
 | `product` | says what is worth building, for whoever is in charge |
 
-Set them with `roles` when you make or change a project, as `{"<number of the agent>": "checker"}` (`null` takes a role away), or let whoever is in charge do it (`project_lead` with `do: "role"`). Whoever is in charge needs no role. A team without a checker works as it always did.
+The app names the roles by what they do: "Leads" (in charge), "Does the work" (`builder`), "Looks it over" (`checker`), "Sends it out" (`operator`); agents and the address still use the short names. Set them with `roles` when you make or change a project, as `{"<number of the agent>": "checker"}` (`null` takes a role away), or let whoever is in charge do it (`project_lead` with `do: "role"`). Whoever is in charge needs no role. A team without a checker works as it always did.
 
 - **The way of a step:** handed in, then `check`, then `out` if the team has an operator, then done. Until then nothing that rests on it begins. A step shows where it is (`station`), who built it (`builtBy`), who checked it (`checkedBy`), who sent it out (`sentBy`) and how often the check sent it back (`rounds`). The home keeps these, because at GitHub every agent appears under your name.
 - **Who checks:** a checker that did not build the step, and of several the one with the least to do. Whoever built it can never be given its check, not by whoever is in charge either. When the only checker left is the builder, whoever is in charge looks at it. When that one built it too, you do.

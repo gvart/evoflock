@@ -108,7 +108,7 @@ test('the Overview: numbers held against something, panels, arranged by hand, an
   await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your subscription’s week'])
   await expect(page.locator('.k-fig').first()).toContainText('it began today')
   await expect(page.getByRole('region', { name: 'The board' })).toContainText('In progress')
-  await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba In charge/, /^Moss/, /^Pip/])
+  await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba Leads/, /^Moss/, /^Pip/])
   // what waits is answered right here: the ticket of one's own from the test before
   const waits = page.getByRole('group', { name: 'Waits for you' })
   await expect(waits).toContainText('Your turn: Choose the thumbnail')
@@ -403,7 +403,7 @@ test('what the team’s only checker built does not look checked: the board and 
   const card = page.getByRole('link', { name: /^FERR-1, Read the timetable/ })
   await expect(card).toContainText('Nobody else checked it')
   await card.click()
-  await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip built it, and nobody else in the team checks.')
+  await expect(page.locator('.pby')).toContainText('Nobody else checked it. Pip did it, and nobody else in the team checks.')
 })
 
 test('a team that lost its checker says so once on the Overview, with a way to name another or to leave it so', async ({ page }) => {
@@ -515,7 +515,7 @@ test('a long queue before the check stands in the team panel with what whoever i
   // the person can add somebody who checks; what waits is shared out
   await line.getByRole('combobox', { name: 'Who else checks' }).click()
   await page.getByRole('option', { name: 'Alba' }).click()
-  await expect(line).toContainText(/Alba, Pip check, since .+\. You made Alba a checker\./)
+  await expect(line).toContainText(/Alba, Pip check, since .+\. You asked Alba to check too\./)
   const held = (who: number) => P.get(id).steps.filter((s) => s.station === 'check' && s.who?.id === who).length
   await expect.poll(() => [held(3), held(1)]).toEqual([5, 5])
 })

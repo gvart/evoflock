@@ -6,7 +6,8 @@ import { html } from '../lib/view.js'
 import { change, nameIn, short } from './jobs-parts.js'
 import { at, here, who } from './projects.js'
 
-const ROLE = { lead: 'In charge', builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
+// by what they do, as Vladlen chose on 2027-01-02: the words fit a flat move as well as code
+const ROLE = { lead: 'Leads', builder: 'Does the work', checker: 'Looks it over', operator: 'Sends it out', product: 'Product' }
 const COLS = [['next', 'Next'], ['built', 'Being built'], ['check', 'Being checked'], ['out', 'Going out'], ['live', 'Live']]
 const LIVE_SHOWN = 4
 /** A team with roles, or one that was handed over: it has the board by stations. */

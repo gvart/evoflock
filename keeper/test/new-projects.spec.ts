@@ -505,7 +505,7 @@ test('a project that a team runs by itself: tickets by where they are, the team 
   await expect(col('Going out')).toContainText('Checked by Pip')
   await expect(col('Live')).toContainText('Shorter error texts')
   const side = page.locator('.tsd')
-  await expect(side).toContainText('Builder')
+  await expect(side).toContainText('Does the work')
   await expect(side).toContainText('Checks “Two harbours at once”')
   await expect(side).toContainText('“Ask me before anything costs money each month”')
   await expect(side).toContainText('Production')
