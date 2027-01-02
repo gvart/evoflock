@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { BARE } from './container.ts'
 import type { Program } from './extension.ts'
 
-export const LIMITS = { /** one message of the program */ line: 1024 * 1024, /** all it may have said without a line's end */ held: 2 * 1024 * 1024, startMs: 20_000, callMs: 30_000, idleMs: 5 * 60_000, boxes: 5, fileBytes: 512 * 1024, allBytes: 4 * 1024 * 1024 }
+export const LIMITS = { /** one message of the program */ line: 1024 * 1024, /** all it may have said without a line's end */ held: 2 * 1024 * 1024, /** what it may say for one question, and at most what it may have saved up: a program is answered to, it does not talk by itself */ said: 2 * 1024 * 1024, saved: 6 * 1024 * 1024, startMs: 20_000, callMs: 30_000, idleMs: 5 * 60_000, boxes: 5, fileBytes: 512 * 1024, allBytes: 4 * 1024 * 1024 }
 const AT = '/extension'
 const ME = { name: 'evoflock', version: '1' }, VERSION = '2025-06-18'
 
@@ -46,6 +46,8 @@ type Waiting = { yes(v: unknown): void; no(e: Error): void; timer: NodeJS.Timeou
 class Box {
   private p: ChildProcess
   private held = ''
+  /** how much it may still say: each question adds to it, everything it says takes from it */
+  private may = LIMITS.said
   private n = 0
   private waiting = new Map<number, Waiting>()
   private ready: Promise<void>
@@ -66,8 +68,10 @@ class Box {
   private rest(): void { clearTimeout(this.idle); this.idle = setTimeout(() => this.end('it was not needed for a while'), LIMITS.idleMs); this.idle.unref?.() }
   private say(m: unknown): void { if (!this.over) this.p.stdin!.write(`${JSON.stringify(m)}\n`) }
   private heard(s: string): void {
+    if (this.over) return
     this.held += s
-    if (this.held.length > LIMITS.held) return this.end('the program said more than is listened to')
+    // one that talks without end is ended: each line would have to be read, for as long as it runs
+    if (this.held.length > LIMITS.held || (this.may -= s.length) < 0) return this.end('the program said more than is listened to')
     for (let i = this.held.indexOf('\n'); i >= 0; i = this.held.indexOf('\n')) {
       const line = this.held.slice(0, i); this.held = this.held.slice(i + 1)
       if (!line.trim() || line.length > LIMITS.line) continue
@@ -86,7 +90,7 @@ class Box {
     return new Promise((yes, no) => {
       if (this.over) return no(new Error('the program is not running'))
       const id = ++this.n, timer = setTimeout(() => { this.waiting.delete(id); no(new Error('the program did not answer in time')); this.end('it did not answer in time') }, ms)
-      this.waiting.set(id, { yes, no, timer })
+      this.waiting.set(id, { yes, no, timer }); this.may = Math.min(this.may + LIMITS.said, LIMITS.saved)
       this.say({ jsonrpc: '2.0', id, method, params })
     })
   }

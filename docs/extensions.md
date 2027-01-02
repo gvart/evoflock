@@ -289,6 +289,10 @@ An extension may bring a tool server of its own: `"program": { "run": ["node", "
 - Every file is named with its sha256, and every package with its exact version, so that a yes covers exactly what was seen.
   The home fetches the packages; the program cannot.
 - With `"sign": "key"` it is given the key of its connection, which can go nowhere but to those hosts.
+- It is answered to, it does not talk by itself: for each question it may say 2 MB, one message 1 MB at most, and it has
+  30 seconds for an answer. One that says more, answers late or stops listening is ended and its container removed; it
+  starts again at its next use.
+- It has one processor, half a GB of memory, 64 processes and a `/tmp` of 64 MB, and can write nowhere else.
 
 ## From a repository
 

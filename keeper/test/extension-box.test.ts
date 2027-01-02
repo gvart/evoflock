@@ -68,3 +68,18 @@ test('a program that floods or falls silent is ended, and the asking fails in wo
   t.after(() => Object.assign(LIMITS, quick))
   await assert.rejects(boxes.use('tides', dir, program, 'sleep', {}), /did not answer in time/)
 })
+
+test('a program that answers and then never stops talking is ended, though every line of it could be read', async (t) => {
+  const { dir, program } = folder(t), kids: ReturnType<typeof spawn>[] = [], runs = standIn(dir, [])
+  const boxes = new Boxes({ ...runs, spawn: (args: string[]) => { const p = runs.spawn(args); kids.push(p); return p } })
+  t.after(() => { boxes.end(); kids.forEach((k) => k.kill('SIGKILL')) })
+  assert.deepEqual((await boxes.use('tides', dir, program, 'talk', {}) as { content: unknown }).content, [{ type: 'text', text: 'answered' }])
+  for (let i = 0; i < 100 && boxes.count; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.equal(boxes.count, 0, 'it is ended by what it said, not by its five minutes of rest')
+  // what the home reads of it from then on is nothing
+  const before = process.cpuUsage(); await new Promise((r) => setTimeout(r, 600)); const used = process.cpuUsage(before)
+  assert.ok((used.user + used.system) / 1000 < 300, `the home used ${Math.round((used.user + used.system) / 1000)} ms of its processor in 600 ms after that`)
+  // an honest one is started again at its next use, and many questions in a row are answered as before
+  for (let i = 0; i < 30; i++) assert.ok(await boxes.tools('tides', dir, program))
+})
+
