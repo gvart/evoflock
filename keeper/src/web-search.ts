@@ -72,8 +72,8 @@ export function searchRoutes(c: SearchContext) {
     return kept
   }
 
-  async function agents(q: string, l: Looked): Promise<Record<string, unknown>[]> {
-    const k = now(), here = await k.agents, projects = c.projects().filter((p) => !['done', 'ended'].includes(p.state))
+  async function agents(q: string, l: Looked, all: () => ProjectView[]): Promise<Record<string, unknown>[]> {
+    const k = now(), here = await k.agents, projects = all().filter((p) => !['done', 'ended'].includes(p.state))
     const hits = here.flatMap((a): Hit[] => {
       const named = a.name === null ? null : l.fits(a.name)
       const goal = a.alive ? a.goals.find((g) => l.in(g)) : undefined, leads = a.alive ? projects.find((p) => p.lead?.id === a.id && l.in(p.name)) : undefined
@@ -88,13 +88,13 @@ export function searchRoutes(c: SearchContext) {
     const proven = more.filter((x) => x.why.kind !== 'knows')
     return [...out, ...(out.length || proven.length ? proven : more)]
   }
-  function work(l: Looked): Record<string, unknown>[] {
+  function work(l: Looked, all: () => ProjectView[]): Record<string, unknown>[] {
     const hits: Hit[] = []
     for (const j of c.jobs()) {
       const r = j.run?.result, f = l.fits(j.text, [j.came?.name, j.came?.title, r?.title, r?.about, r?.text, ...(r?.files.map((x) => x.name) ?? []), ...(r?.items.map((x) => `${x.title} ${x.about}`) ?? [])].filter(Boolean).join('\n'))
       if (f !== null) hits.push({ fits: f, at: j.run?.since ?? j.createdAt, item: { kind: 'job', id: j.id, title: short(j.text), state: j.state, group: j.group, series: j.series, who: j.who, nextAt: j.nextAt, at: j.run?.since ?? j.createdAt } })
     }
-    for (const p of c.projects()) {
+    for (const p of all()) {
       const step = p.steps.find((s) => l.in(s.title)), f = l.fits(p.name, [p.about, p.gives, ...p.steps.flatMap((s) => [s.title, s.about, s.result]), ...p.files.map((x) => x.name)].filter(Boolean).join('\n'))
       if (f !== null) hits.push({ fits: f, at: p.endedAt ?? p.startedAt ?? p.createdAt, item: { kind: 'project', id: p.id, title: p.name, state: p.state, step: f > 2 && step ? { id: step.id, title: step.title } : null, team: p.team, done: p.done, of: p.of, at: p.endedAt ?? p.startedAt ?? p.createdAt } })
     }
@@ -146,7 +146,9 @@ export function searchRoutes(c: SearchContext) {
     const l = lookFor(q), missing: Part[] = []
     let unread: Who[] = []
     const parts: { part: Part; found: number; more: boolean; items: Record<string, unknown>[] }[] = []
-    const of: Record<Part, (l: Looked) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>> = { agents: (l) => agents(q, l), work, boards, talk, memories: async (l) => { const m = await memories(l, gone); unread = m.unread; return m.items } }
+    let asked: ProjectView[] | null = null
+    const projects = () => asked ??= c.projects()
+    const of: Record<Part, (l: Looked) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>> = { agents: (l) => agents(q, l, projects), work: (l) => work(l, projects), boards, talk, memories: async (l) => { const m = await memories(l, gone); unread = m.unread; return m.items } }
     if (l) for (const part of only ? [only] : PARTS) {
       if (gone()) break
       // one thing that can't be read takes nothing from the others

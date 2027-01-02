@@ -1,3 +1,4 @@
+import { statements } from './statements.ts'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -117,12 +118,14 @@ const NAMES: Record<ItemKind, string> = { note: 'a note', text: 'a text', shape:
 
 export class Whiteboards {
   private db: DatabaseSync
+  private prepared!: ReturnType<typeof statements>
   private now: () => number
   private people: People
   private tell: Tell
   constructor(path: string, now: () => number, people: People, tell: Tell = () => {}) {
     mkdirSync(dirname(path), { recursive: true })
     this.db = new DatabaseSync(path)
+    this.prepared = statements(this.db)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     // from before somebody could bring another: who brought whom, and whom a change is about
@@ -138,9 +141,9 @@ export class Whiteboards {
     })
   }
   close(): void { this.db.close() }
-  private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.db.prepare(sql).all(...a) as Row[] }
-  private one(sql: string, ...a: (string | number | null)[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined }
-  private run(sql: string, ...a: (string | number | null)[]): number | bigint { return this.db.prepare(sql).run(...a).lastInsertRowid }
+  private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.prepared(sql).all(...a) as Row[] }
+  private one(sql: string, ...a: (string | number | null)[]): Row | undefined { return this.prepared(sql).get(...a) as Row | undefined }
+  private run(sql: string, ...a: (string | number | null)[]): number | bigint { return this.prepared(sql).run(...a).lastInsertRowid }
   private tx<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try { const v = fn(); this.db.exec('COMMIT'); return v } catch (err) { this.db.exec('ROLLBACK'); throw err }

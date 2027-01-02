@@ -1,3 +1,4 @@
+import { statements } from './statements.ts'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -102,8 +103,12 @@ const listOf = (v: unknown, what: string, max: number): unknown[] => {
   return v
 }
 
+/** In SQL, of a job `j`: it is not over, or it comes again. */
+const LIVE = `(j.repeat IS NOT NULL OR j.next_at IS NOT NULL OR coalesce((SELECT r.state FROM runs r WHERE r.job = j.id ORDER BY r.id DESC LIMIT 1), 'back') IN (${OPEN.map((s) => `'${s}'`).join()}))`
+
 export class Jobs {
   readonly db: DatabaseSync
+  private prepared!: ReturnType<typeof statements>
   private readonly now: () => number
   private readonly people: People
   private readonly chat: () => Chat
@@ -116,6 +121,7 @@ export class Jobs {
     this.chat = chat
     this.zone = zone
     this.db = new DatabaseSync(path)
+    this.prepared = statements(this.db)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     // came later; the other service may do this at the same moment
@@ -126,9 +132,9 @@ export class Jobs {
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
   close(): void { this.db.close() }
-  private one<T = Row>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined }
-  private all<T = Row>(sql: string, ...a: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...a) as T[] }
-  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private one<T = Row>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.prepared(sql).get(...a) as T | undefined }
+  private all<T = Row>(sql: string, ...a: (string | number | null)[]): T[] { return this.prepared(sql).all(...a) as T[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.prepared(sql).run(...a) }
   private tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn()
     this.db.exec('BEGIN IMMEDIATE')
@@ -204,9 +210,7 @@ export class Jobs {
   }
   /** All that are not over, all that repeat, and the newest of the others. */
   list(): JobView[] {
-    const last = 'SELECT r.state FROM runs r WHERE r.job = j.id ORDER BY r.id DESC LIMIT 1'
-    const live = `(j.repeat IS NOT NULL OR j.next_at IS NOT NULL OR coalesce((${last}), 'back') IN (${OPEN.map((s) => `'${s}'`).join()}))`
-    const rows = [...this.all<Job>(`SELECT * FROM jobs j WHERE ${live}`), ...this.all<Job>(`SELECT * FROM jobs j WHERE NOT ${live} ORDER BY id DESC LIMIT ?`, LIST)]
+    const rows = [...this.all<Job>(`SELECT * FROM jobs j WHERE ${LIVE}`), ...this.all<Job>(`SELECT * FROM jobs j WHERE NOT ${LIVE} ORDER BY id DESC LIMIT ?`, LIST)]
     return rows.sort((a, b) => b.id - a.id).map((j) => this.view(j))
   }
   get(id: unknown): JobView { return this.view(this.job(id)) }

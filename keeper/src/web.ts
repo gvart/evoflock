@@ -9,6 +9,7 @@ import type { TLSSocket } from 'node:tls'
 import { fingerprint } from './tls.ts'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import { jsonAnswer } from './json-answer.ts'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Federation } from './federation.ts'
@@ -542,10 +543,7 @@ function makeSite(o: SiteOptions) {
   type Marked = Lead & { related: boolean; alert: 'high' | 'normal' | 'low'; task?: string }
   const leadCache = new Map<number, { at: number; took: number; seq: number; from: number; to: number; leads: Marked[]; capped: boolean; purpose: Map<number, string[]>; wakeInfo: Map<number, Row> }>()
 
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-    res.end(JSON.stringify(body))
-  }
+  const json = jsonAnswer
   const jsonOut = json
 
   function brain<T>(fn: (db: BrainDb) => T): T | null {
@@ -3072,7 +3070,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     try { return [{ creatureId: c.id, evolution: s.body() }] } catch { return [{ creatureId: c.id, evolution: null, broken: true }] } // evolution.ts said why
   })
   const { mtls, ...rest } = o
-  const say = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+  const say = jsonAnswer
   const withReads = <T>(fn: (r: Reads) => T): T => { const r = new Reads(join(o.keeperData!, 'reads.db'), o.clock ?? systemNow); try { return fn(r) } finally { r.close() } }
   const places = new Map<number, { keeperData?: string; brainPath: string }>()
   const place = (id: number) => {

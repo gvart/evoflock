@@ -1,3 +1,4 @@
+import { statements } from './statements.ts'
 import { lackLines, lackOf, type Lack } from './wants.ts'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -225,6 +226,8 @@ const cents = (n: number) => Math.round(n * 100) / 100
 
 export class Projects {
   readonly db: DatabaseSync
+  private names: Map<string, string | null> | null = null
+  private prepared!: ReturnType<typeof statements>
   private readonly now: () => number
   private readonly people: People
   private readonly chat: () => Chat
@@ -234,6 +237,7 @@ export class Projects {
     this.people = people
     this.chat = chat
     this.db = new DatabaseSync(path)
+    this.prepared = statements(this.db)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     this.db.exec('CREATE TABLE IF NOT EXISTS looks (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, step INTEGER NOT NULL, place TEXT NOT NULL, url TEXT NOT NULL, since INTEGER NOT NULL, due_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0)')
@@ -246,6 +250,8 @@ export class Projects {
     this.db.exec('CREATE TABLE IF NOT EXISTS home (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
     this.db.exec('CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, step INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL, by_life INTEGER NOT NULL, text TEXT NOT NULL)')
     this.db.exec('CREATE INDEX IF NOT EXISTS comments_step ON comments(step)')
+    // each project of the list is put together from these: in a home of some years nothing of it may be read from end to end
+    this.db.exec('CREATE INDEX IF NOT EXISTS steps_project ON steps(project); CREATE INDEX IF NOT EXISTS log_project ON log(project, at); CREATE INDEX IF NOT EXISTS works_step ON works(step); CREATE INDEX IF NOT EXISTS looks_project ON looks(project); CREATE INDEX IF NOT EXISTS decided_project ON decided(project)')
     this.db.exec('CREATE TABLE IF NOT EXISTS step_calls (step INTEGER NOT NULL, job INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (step, job))')
     // the other service may do this at the same moment
     this.tx(() => { for (const [t, c, type] of COLUMNS) if (!this.one('SELECT 1 AS y FROM pragma_table_info(?) WHERE name = ?', t, c)) {
@@ -259,9 +265,9 @@ export class Projects {
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
   close(): void { this.db.close() }
-  private one<T = Row>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined }
-  private all<T = Row>(sql: string, ...a: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...a) as T[] }
-  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private one<T = Row>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.prepared(sql).get(...a) as T | undefined }
+  private all<T = Row>(sql: string, ...a: (string | number | null)[]): T[] { return this.prepared(sql).all(...a) as T[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.prepared(sql).run(...a) }
   private tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn()
     this.db.exec('BEGIN IMMEDIATE')
@@ -321,6 +327,7 @@ export class Projects {
   /** What a ticket is for its board: also whether somebody began with it before. */
   private standing(s: Step): { state: string; station: string | null; begun: boolean } { return { state: s.state, station: s.station, begun: s.state === 'ready' && (s.rounds > 0 || this.one('SELECT 1 AS n FROM works WHERE step = ? LIMIT 1', s.id) !== undefined) } }
   private worked(s: Step): number { return (this.one('SELECT coalesce(sum(coalesce(to_at, ?) - from_at), 0) AS n FROM works WHERE step = ?', this.now(), s.id) as { n: number }).n }
+  private workedIn(p: Project): Map<number, number> { return new Map(this.all<{ step: number; n: number }>('SELECT step, sum(coalesce(to_at, ?) - from_at) AS n FROM works WHERE project = ? AND step IS NOT NULL GROUP BY step', this.now(), p.id).map((r) => [r.step, r.n])) }
   private question(s: Step): Asked | undefined { return this.one<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NULL ORDER BY id DESC LIMIT 1', s.id) }
   private answers(s: Step): Asked[] { return this.all<Asked>('SELECT * FROM asked WHERE step = ? AND answer IS NOT NULL ORDER BY id', s.id) }
   /** A step that somebody could go on with, and a day went by. One that waits for its turn, as the same one is at another step, does not stand still. */
@@ -334,6 +341,13 @@ export class Projects {
   private broke(p: Project): boolean { const u = this.used(p); return (p.most !== null && u.usd >= p.most) || (p.most_week !== null && u.week >= p.most_week) || (p.most_hours !== null && u.hours >= p.most_hours) }
   /** The name it has now, or the one it had in this project. */
   private nameIn(p: Project, l: Life): string | null {
+    const k = `${p.id} ${l.creature} ${l.life}`, had = this.names?.get(k)
+    if (had !== undefined) return had
+    const name = this.askName(p, l)
+    this.names?.set(k, name)
+    return name
+  }
+  private askName(p: Project, l: Life): string | null {
     if (this.people.life(l.creature)?.id === l.life) return this.people.name(l.creature) ?? this.people.role?.(l.creature) ?? null
     return this.one('SELECT name FROM team WHERE project = ? AND creature = ? AND life = ?', p.id, l.creature, l.life)?.name as string | null ?? null
   }
@@ -437,6 +451,11 @@ export class Projects {
     const cols = this.columns(p), code = p.code ?? codeOf(p.name)
     const said = new Map<number, Comment[]>()
     for (const c of this.all<{ id: number; step: number; at: number; by: number; by_life: number; text: string }>('SELECT c.* FROM comments c JOIN steps s ON s.id = c.step WHERE s.project = ? ORDER BY c.id', p.id)) said.set(c.step, [...(said.get(c.step) ?? []), { id: c.id, at: c.at, who: this.whoIn(p, { creature: c.by, life: c.by_life }), text: c.text }])
+    // asked once for the project, not once for every step
+    const after = new Map<number, number[]>(), answers = new Map<number, { question: string; answer: string; at: number }[]>(), push = <T>(m: Map<number, T[]>, k: number, v: T) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]) }
+    for (const r of this.all<{ step: number; n: number }>("SELECT r.step, s.n FROM steps s JOIN rests r ON r.on_step = s.id WHERE s.project = ? AND s.state != 'dropped' ORDER BY s.n", p.id)) push(after, r.step, r.n)
+    for (const a of this.all<Asked & { step: number }>('SELECT a.* FROM steps s JOIN asked a ON a.step = s.id WHERE s.project = ? AND a.answer IS NOT NULL ORDER BY a.id', p.id)) push(answers, a.step, { question: a.text, answer: a.answer!, at: a.answered_at! })
+    const worked = this.workedIn(p)
     return {
       code, columns: cols, ownColumns: p.columns !== null, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
@@ -444,8 +463,8 @@ export class Projects {
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       endless: this.endlessOf(p), alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: p.endless ? this.counts(p).tried : here.filter((s) => s.state === 'done').length, of: here.length,
-      steps: steps.map((s) => ({ key: `${code}-${s.n}`, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, up: s.state === 'stuck' && s.up === 1, comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: this.restsOn(s).filter((x) => x.state !== 'dropped').map((x) => x.n), result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
-        minutes: s.minutes, worked: this.worked(s), progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: this.answers(s).map((a) => ({ question: a.text, answer: a.answer!, at: a.answered_at! })), hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
+      steps: steps.map((s) => ({ key: `${code}-${s.n}`, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, up: s.state === 'stuck' && s.up === 1, comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: after.get(s.id) ?? [], result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
+        minutes: s.minutes, worked: worked.get(s.id) ?? 0, progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: answers.get(s.id) ?? [], hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
     }
   }
   /** Of one without an end: what is open, in the order in which it is tried, and what was tried last, the newest first. */
@@ -482,7 +501,10 @@ export class Projects {
   /** What is left to do, for project-time.ts. */
   tasks(id: unknown): Task[] {
     const p = this.project(id)
-    return this.steps(p).map((s) => ({ n: s.n, who: s.who === PERSON ? null : doer(s), state: s.state, after: this.restsOn(s).map((x) => x.n), guess: s.minutes, worked: this.worked(s), yes: this.needsYes(p, s) }))
+    const after = new Map<number, number[]>()
+    for (const r of this.all<{ step: number; n: number }>('SELECT r.step, s.n FROM steps s JOIN rests r ON r.on_step = s.id WHERE s.project = ? ORDER BY s.n', p.id)) after.set(r.step, [...(after.get(r.step) ?? []), r.n])
+    const worked = this.workedIn(p)
+    return this.steps(p).map((s) => ({ n: s.n, who: s.who === PERSON ? null : doer(s), state: s.state, after: after.get(s.id) ?? [], guess: s.minutes, worked: worked.get(s.id) ?? 0, yes: this.needsYes(p, s) }))
   }
   /** How long steps took that were handed in, and what they cost. */
   paces(): Pace[] {
@@ -490,7 +512,11 @@ export class Projects {
       WHERE s.state IN ('shown', 'done') AND s.result_by = s.who AND s.who != 0 GROUP BY s.id HAVING count(*) = count(w.to_at) AND ms > 0 ORDER BY s.id DESC LIMIT ?`, PACES).map(({ counted, usd, ...x }) => ({ ...x, usd: counted ? usd : null }))
   }
   get(id: unknown): ProjectView { return this.view(this.project(id)) }
-  list(): ProjectView[] { return this.all<Project>("SELECT * FROM projects ORDER BY state IN ('done', 'ended'), id DESC").map((p) => this.view(p)) }
+  list(): ProjectView[] {
+    // who somebody is stands in files of its own: read once for all projects of one answer
+    this.names = new Map()
+    try { return this.all<Project>("SELECT * FROM projects ORDER BY state IN ('done', 'ended'), id DESC").map((p) => this.view(p)) } finally { this.names = null }
+  }
   log(id: unknown): { at: number; by: Who | null; app: boolean; what: string; step: number | null; words: string | null }[] {
     return this.all('SELECT * FROM log WHERE project = ? ORDER BY id DESC LIMIT 300', this.project(id).id)
       .map((r) => ({ at: r.at as number, by: r.by ? { id: r.by as number, name: r.name as string | null } : null, app: r.by === null, what: r.what as string, step: r.step as number | null, words: r.words as string | null }))
