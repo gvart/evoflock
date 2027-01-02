@@ -378,3 +378,11 @@ test('the app brings its own letters and its name, and takes nothing from the in
   expect(await sideways(page)).toBe(false)
   expect(wrong).toEqual([])
 })
+
+test('a menu longer than the window keeps the settings in reach', async ({ page }) => {
+  await enter(page, '#/front'); await page.setViewportSize({ width: 1280, height: 330 })
+  const settings = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'App settings' })
+  expect(await page.locator('nav.side').evaluate((e) => e.scrollHeight > e.clientHeight), 'the menu is longer').toBe(true)
+  await expect(settings).toBeInViewport({ ratio: 1 })
+  await settings.click({ trial: true })
+})
