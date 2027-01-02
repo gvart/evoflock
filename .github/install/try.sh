@@ -29,8 +29,14 @@ if [[ $way == join ]]; then
   # shellcheck disable=SC2016,SC2089,SC2090  # get.exp gives it to a shell
   export CODE='curl -fsS -X POST -H "cookie: $cookie" -H "origin: $at" -H "content-type: application/json" -d "{}" "$at/api/hosts/pair" | sed "s/.*\"code\":\"\([^\"]*\)\".*/\1/"'
   run --join "$at"
-  for _ in $(seq 60); do ! ask "$at/api/hosts" | grep '"status":"online"' || { echo "== it joined"; exit 0; }; sleep 2; done
-  ask "$at/api/hosts"; fails "the house does not see it"
+  seen() { for _ in $(seq 60); do ! ask "$at/api/hosts" | grep '"status":"online"' || return 0; sleep 2; done; ask "$at/api/hosts"; fails "the house does not see it"; }
+  seen; echo "== it joined"
+  # taken out of the house in its page, it can come back by the same command
+  ask -X DELETE "$at/api/hosts/$(ask "$at/api/hosts" | sed 's/.*"hosts":\[{"id":"\([^"]*\)".*/\1/')"; echo
+  for _ in $(seq 30); do sudo test -e /var/lib/keeper/agent/agent.json || break; sleep 1; done
+  run --join "$at" | tee /tmp/back.log
+  grep -q 'Whoever lives here stays' /tmp/back.log || fails "it did not see that it is here"
+  seen; echo "== it joined again"; exit 0
 fi
 
 # again: up to date, nothing asked, the same password
