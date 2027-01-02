@@ -98,7 +98,7 @@ async function finish(S, check = false) {
   }
   S.draw()
   const d = draftOf(v.room), had = d.files.length
-  if (!v.brought) { await bringFiles(v.room, [v.file]); v.brought = d.files.length > had }
+  if (!v.brought) { await bringFiles(v.room, [v.file], false); v.brought = d.files.length > had }
   v.busy = false
   if (!v.brought) { S.draw(); return false }
   if (v.words) {

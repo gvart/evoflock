@@ -140,7 +140,7 @@ export const words = {
 // ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
 /** What one writes, without what is on its way. */
 const writing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, /** what was being written before that, and comes back after it */ before: null })
-const drafts = new Map(), nothing = () => ({ ...writing(), /** while something goes out: a promise of its end */ sending: null, /** what goes out right now, once that takes a moment: {text, files} */ out: null, /** files on their way */ coming: 0, /** it goes out when they are there: {done} */ soon: null, /** of each: {name, part, stop} */ going: [] })
+const drafts = new Map(), nothing = () => ({ ...writing(), /** while something goes out: a promise of its end */ sending: null, /** what goes out right now, once that takes a moment: {text, files} */ out: null, /** files on their way */ coming: 0, /** it goes out when they are there: {done} */ soon: null, /** of each: {name, part, stop} */ going: [], /** the ones that did not come, to be tried again: the files themselves */ failed: [] })
 // a draft outlives a reload, its files too: the home has them already, and keeps one in no message for a day
 const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
 const KEPT_FILES = 'draft-files', A_WHILE = 20 * 3600_000, brought = () => { try { return JSON.parse(localStorage.getItem(KEPT_FILES) ?? '{}') } catch { return {} } }
@@ -191,10 +191,24 @@ export function endEdit(room) { const d = draftOf(room); if (d.edit) Object.assi
 /** The next words answer this. What was between you and one alone stays so, until you say otherwise. */
 export function answerTo(m) { endEdit(m.room); Object.assign(draftOf(m.room), { answers: m.id, only: m.only?.creature ?? null }) }
 export const MOST_FILES = 20
-export async function bringFiles(room, list) {
+/** What was dropped or pasted, without the folders: a browser gives those no content. */
+export function filesFrom(data) {
+  const folders = [...data.items ?? []].map((i) => i.webkitGetAsEntry?.()).filter((e) => e?.isDirectory).map((e) => e.name), left = [...folders]
+  const l = [...data.files].filter((f) => { const i = left.indexOf(f.name); if (i < 0) return true; left.splice(i, 1); return false })
+  if (folders.length) tell(`“${folders[0]}” is a folder. Drop the files that are in it, or make a zip of it.`, { bad: true })
+  return l
+}
+/** What did not come, once more. */
+export function bringAgain(room) { const d = draftOf(room), l = d.failed; d.failed = []; return bringFiles(room, l) }
+/** Nothing comes along after all. */
+export function takeAllOut(room) { const d = draftOf(room); d.files = []; d.failed = []; for (const f of [...d.going]) f.drop?.(); keepDrafts(); changed() }
+/** `keep`: a file that did not come stays in the box, to be tried again. */
+export async function bringFiles(room, list, keep = true) {
   const d = draftOf(room), all = [...list], free = Math.max(0, MOST_FILES - d.files.length - d.coming), few = all.slice(0, free).map((file) => ({ file, name: file.name, part: 0 }))
-  if (few.length < all.length) tell(`${MOST_FILES} files at a time. The first ones are in.`)
+  if (few.length < all.length) tell(all.length - few.length === 1 ? `${MOST_FILES} files go with one message. ${all.at(-1).name} stayed out.` : `${MOST_FILES} files go with one message. The last ${all.length - few.length} stayed out, from ${all[few.length].name} on.`)
   d.coming += few.length; d.going.push(...few); changed()
+  // the newest is the one to see, where not all have room
+  requestAnimationFrame(() => { for (const u of document.querySelectorAll('.tyr')) u.scrollLeft = u.scrollWidth })
   const gone = (f) => { d.going = d.going.filter((x) => x !== f); d.coming--; changed() }
   let shown = 0, failed = false
   for (const f of few) {
@@ -210,7 +224,7 @@ export async function bringFiles(room, list) {
       const p = bringFile(f.file, f.on); f.stop = f.on.stop
       const got = await p
       if (!f.off) { d.files.push({ ...got, at: Date.now(), ...(f.file.head ? { head: f.file.head } : {}) }); keepDrafts() }
-    } catch (err) { if (!err.stopped) failed = true; if (err.status !== 401 && !err.stopped) tell(!err.status ? `${f.name} could not be brought.` : err.message.includes(f.name) ? err.message : `${f.name}: ${err.message}`, { bad: true }) }
+    } catch (err) { if (!err.stopped) failed = true; if (keep && !err.stopped && (!err.status || err.status >= 500)) d.failed.push(f.file); if (err.status !== 401 && !err.stopped) tell(!err.status ? `${f.name} could not be brought.` : err.message.includes(f.name) ? err.message : `${f.name}: ${err.message}`, { bad: true }) }
     gone(f)
   }
   // another handful may still be on its way
@@ -234,7 +248,7 @@ const endOf = (t) => LOOKS.find(([, is]) => (typeof is === 'function' ? is(t) : 
 export function pasted(room, e, field) {
   const from = e.clipboardData, text = from?.getData('text/plain') ?? '', d = draftOf(room)
   // an office program puts a picture of the words beside them
-  if (from?.files.length && !(text.trim() && from.types.includes('text/html'))) { e.preventDefault(); return void bringFiles(room, from.files) }
+  if (from?.files.length && !(text.trim() && from.types.includes('text/html'))) { e.preventDefault(); return void bringFiles(room, filesFrom(from)) }
   const over = field.value.length - (field.selectionEnd - field.selectionStart) + text.length > MOST_WORDS
   if (d.edit || (text.length <= LONG_TEXT && text.split('\n').length <= LONG_LINES && !over)) return
   e.preventDefault()

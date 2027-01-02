@@ -145,6 +145,7 @@ CREATE TABLE IF NOT EXISTS words (id INTEGER PRIMARY KEY, room_id INTEGER NOT NU
   answers INTEGER REFERENCES words(id), aside INTEGER NOT NULL DEFAULT 0, about TEXT, passed INTEGER NOT NULL DEFAULT 0, ask TEXT, pinned_at INTEGER,
   /* the same words in a creature's own brain, for a room with it alone */ brain_id INTEGER, brain_at INTEGER, read_at INTEGER);
 CREATE INDEX IF NOT EXISTS words_room ON words(room_id, id);
+CREATE INDEX IF NOT EXISTS words_gone ON words(gone_at) WHERE gone_at IS NOT NULL;
 /* words for one alone that its place has not taken yet; lost: why it never will */
 CREATE TABLE IF NOT EXISTS posts (word_id INTEGER PRIMARY KEY REFERENCES words(id), lost TEXT);
 CREATE TABLE IF NOT EXISTS words_was (word_id INTEGER NOT NULL REFERENCES words(id), text TEXT NOT NULL, at INTEGER NOT NULL);
@@ -866,10 +867,12 @@ export class Chat {
   roomFor(by: Life | null): { most: number; why: string } {
     const mb = (n: number) => `${Math.floor(n / 1024 / 1024)} MB`
     const disk = statfsSync(this.folder), fits = Math.max(SMALL_FILE, disk.bavail * disk.bsize - SPARE)
-    const left = by ? MAX_KEPT + this.moreFor(by) - (this.one('SELECT coalesce(sum(size), 0) AS n FROM files WHERE creature = ?', by.creature) as { n: number }).n : MAX_FILE
+    const left = by ? MAX_KEPT + this.moreFor(by) - this.keptOf(by.creature) : MAX_FILE
     if (left < Math.min(fits, MAX_FILE)) return { most: left, why: `there is no room for more of your files here: ${left < 1024 * 1024 ? 'nothing' : mb(left)} is left of ${Math.round((MAX_KEPT + this.moreFor(by!)) / 1024 ** 3 * 10) / 10} GB` }
     return fits < MAX_FILE ? { most: fits, why: `the disk of this home is nearly full: a file may be up to ${mb(fits)} now` } : { most: MAX_FILE, why: 'a file may be up to 1 GB' }
   }
+  /** What its files take here: the same content, sent again, lies on the disk once and counts once. */
+  private keptOf(creature: number): number { return (this.one('SELECT coalesce(sum(size), 0) AS n FROM (SELECT max(f.size) AS size FROM files f LEFT JOIN file_sums s ON s.id = f.id WHERE f.creature = ? GROUP BY coalesce(s.sum, f.id))', creature) as { n: number }).n }
   private moreFor(l: Life): number { return (this.one('SELECT bytes FROM more_room WHERE creature = ? AND life = ?', l.creature, l.life)?.bytes as number | undefined) ?? 0 }
   /** More room for its files here, for good: so many percent of what everyone has, and never more than `most` percent in all. */
   giveRoom(id: number, percent: number, most: number): void {
@@ -895,8 +898,11 @@ export class Chat {
     this.run('INSERT OR REPLACE INTO file_sums VALUES (?, ?)', id, sum)
     if (twin) try { linkSync(twin, `${at}.part`); renameSync(`${at}.part`, at) } catch { rmSync(`${at}.part`, { force: true }) /* a disk that can't: then it is there twice */ }
   }
-  /** Files in no message a day after they came. Those of a creature wait longer: what it said to its owner alone is read from its brain, whenever that is. */
+  /** Files in no message a day after they came. Those of a creature wait longer: what it said to its owner alone is read from its brain, whenever that is.
+   *  What was taken back can come again for a moment; a day later its files are gone for good, as whoever took them back expects. */
   private sweep(): void {
+    const day = this.now() - DAY
+    this.run('DELETE FROM word_files WHERE word_id IN (SELECT id FROM words WHERE gone_at < ?)', day)
     for (const f of this.all('SELECT id FROM files WHERE at < CASE creature WHEN 0 THEN ? ELSE ? END AND id NOT IN (SELECT file_id FROM word_files) AND id NOT IN (SELECT file_id FROM held)', this.now() - DAY, this.now() - 30 * DAY)) {
       this.run('DELETE FROM files WHERE id = ?', f.id as string)
       this.run('DELETE FROM file_sums WHERE id = ?', f.id as string)
@@ -1103,11 +1109,14 @@ export class Chat {
   /** Whether a message is there and was not taken back. */
   still(id: number): boolean { return this.one("SELECT 1 AS y FROM words WHERE id = ? AND kind = 'said' AND gone_at IS NULL", id) !== undefined }
   /** By words, by what it is, or by both; the newest first. */
-  find(q: string | Looked, o: { kind?: Kind; room?: number; before?: number; limit?: number } = {}): WordView[] {
+  find(q: string | Looked, o: { kind?: Kind; room?: number; before?: number; limit?: number; /** also by the names of what came with it */ names?: boolean } = {}): WordView[] {
     const words = typeof q === 'string' ? lookFor(q) : q
     if (!words && (!o.kind || (q as string).trim())) return []
     const where = ["w.gone_at IS NULL AND w.kind = 'said'"], args: (string | number)[] = []
-    if (words) { const f = this.having(words); where.push(f.sql); args.push(...f.args) }
+    if (words) {
+      const f = this.having(words), n = o.names ? sift(this.db, words, 'n.name') : null
+      where.push(n ? `(${f.sql} OR w.id IN (SELECT n.word_id FROM word_files n WHERE ${n.sql}))` : f.sql); args.push(...f.args, ...n?.args ?? [])
+    }
     if (o.kind === 'kept') where.push('w.pinned_at IS NOT NULL')
     else if (o.kind === 'aside') where.push('w.aside = 1')
     else if (o.kind === 'only') where.push('w.only_to IS NOT NULL')
