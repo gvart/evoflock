@@ -257,6 +257,33 @@ test('the columns of a board are renamed, added and taken away, and the home say
   expect(wrong.filter((x) => !/400/.test(x))).toEqual([])
 })
 
+test('tickets of a connected Linear stand on the board to read, in the column of what they are, and lead to Linear', async ({ page }) => {
+  let joined = false
+  const linear = () => ({ extension: 'linear', name: 'Linear', connection: { id: 'c-ln', name: 'Linear', icon: 'linear' }, panel: { name: 'Issues', empty: 'No issues in this project yet.' }, needs: joined ? [] : [{ key: 'project', name: 'Project in Linear' }],
+    parts: joined ? [{ name: 'Issues', show: 'board', by: 'state', more: false, old: false, items: [{ id: 'TID-7', title: 'Clock is one hour late', state: 'In Progress', kind: 'started', owner: 'Robin', link: 'https://linear.app/tide/issue/TID-7' }, { id: 'TID-8', title: 'Page about low tide', state: 'Backlog', kind: 'backlog' }, { id: 'TID-9', title: 'A zone for Lisbon', state: 'In Review', kind: 'started', link: 'javascript:alert(1)' }, { id: 'TID-2', title: 'First page', state: 'Shipped', kind: 'completed' }] }] : [] })
+  await page.route('**/api/extension-strips**', (route) => route.fulfill({ json: { strips: [linear()] } }))
+  await page.route('**/api/extension-choices**', (route) => { if (route.request().method() === 'POST') { joined = true; return route.fulfill({ json: { ok: true } }) } return route.fulfill({ json: { choices: [{ key: 'project', name: 'Project in Linear', options: [{ value: 'p1', show: 'Tide clock' }], chosen: null, old: false }] } }) })
+  const wrong = await enter(house, page, at('/board'), { width: 1440, height: 900 })
+  // nothing is chosen yet: the board says where to choose, and the Overview has the choice
+  await page.getByRole('link', { name: /Choose on the Overview which of its projects belongs here/ }).click()
+  await page.getByRole('region', { name: 'Extensions of this project' }).getByLabel('Which project in linear belongs to this project?').selectOption('p1')
+  await expect(page.getByText('Chosen for this project.')).toBeVisible()
+  await open(page, at('/board'))
+  const late = page.getByRole('link', { name: 'Clock is one hour late, in Linear, In Progress. Opens Linear' })
+  await expect(late).toHaveAttribute('href', 'https://linear.app/tide/issue/TID-7')
+  await expect(late).toHaveAttribute('target', '_blank')
+  await expect(late).toContainText('Robin'); await expect(late).toContainText('TID-7')
+  const inCol = async (t: string) => page.getByRole('listitem').filter({ hasText: t }).evaluate((e) => e.closest('section')!.querySelector('h2')!.firstChild!.textContent!.trim())
+  expect([await inCol('Clock is one hour late'), await inCol('Page about low tide'), await inCol('A zone for Lisbon'), await inCol('First page')]).toEqual(['In progress', 'To do', 'In review', 'Done'])
+  // one without a safe address is only shown; none of them can be dragged or opened as a ticket of the home
+  await expect(page.getByRole('listitem').filter({ hasText: 'A zone for Lisbon' }).getByRole('link')).toHaveCount(0)
+  expect(await page.locator('.pbx[draggable]').count()).toBe(0)
+  // they are not somebody's of the team: a choice of one hides them
+  await choose(page, 'Whose tickets', 'Moss')
+  await expect(late).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
 for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticket fit a phone and a desk, ${theme}`, async ({ page }) => {
   test.setTimeout(90_000)
   const wrong = await enter(house, page, at(), { theme, width: 390, height: 844 })
