@@ -80,12 +80,17 @@ const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
 const signedOut = () => (house.look.status === 'ok' ? house.look.signedOut ?? [] : [])
 const isOwn = (w: BrowserWindow) => w.webContents.getURL().startsWith(UI)
 let lastTray = '', lastChoices = ''
+let wasAway = false
 function changed(): void {
   if (!app.isReady() || !house || quitting) return // while quitting, no window may come back
   const s = state()
   for (const w of [main, panel, edge, prefs, joining]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
   const c = choices(), key = JSON.stringify(c)
   if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('evoflock-app', c) }
+  // back after being away (or unlocked again): it may have come back as a newer version
+  const ok = s.status === 'ok'
+  if (ok && wasAway) void houseAhead(s.origin)
+  wasAway = !ok && s.status !== 'none'
   drawTray(s)
   tidy()
   placeEdge()
@@ -769,7 +774,11 @@ async function start(): Promise<void> {
   // what the page sends to the house and has no answer to yet (see before-quit)
   const toHouse = (url: string) => sameOrigin(url, settings.now.origin)
   net.webRequest.onBeforeRequest((d, go) => { if (toHouse(d.url)) onTheWay.began(d.id, d.method); go({}) })
-  net.webRequest.onCompleted((d) => onTheWay.ended(d.id))
+  net.webRequest.onCompleted((d) => {
+    onTheWay.ended(d.id)
+    // somebody had to sign in again in the open window: the house was started again meanwhile, perhaps as a newer version
+    if (d.method === 'POST' && d.statusCode === 200 && toHouse(d.url) && new URL(d.url).pathname === '/login') void houseAhead(settings.now.origin)
+  })
   net.webRequest.onErrorOccurred((d) => onTheWay.ended(d.id))
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
