@@ -12,4 +12,6 @@
 .fr-a{display:flex;flex-wrap:wrap;gap:var(--sp-4);margin:var(--sp-4) 0 0}
 .fr-m{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-l);color:var(--acc);font-size:var(--fs-1);font-weight:var(--fw-2);text-decoration:none}
 .m .fr{padding:var(--sp-4) var(--side) var(--sp-5)}.m .fr-g{grid-template-columns:minmax(0,1fr)}
+/* on a phone one who only rests is a line, so the projects are not ten screens down */
+.fr-s{display:none}.m .calm .fr-s{display:inline}.m .calm .fr-b,.m .calm .fr-v{display:none}.m .calm>.k-in{justify-content:center;min-height:var(--ctl-l);padding-block:var(--sp-2)}
 @media (prefers-reduced-motion:reduce){.fr-t{transition:none}}

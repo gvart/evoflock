@@ -46,10 +46,10 @@ const WORKS = ['awake', 'waking']
 /** `row`: what it waits for, of the list that needs you. Only words that it wrote are no reason to hurry. */
 function agent(cx, c, row) {
   const st = stateOf(c), asks = !!row?.reasons.some((x) => x.kind !== 'wrote'), wrote = !!row && !asks, on = WORKS.includes(st.is) && !row
-  const right = asks ? html`<span class="k-chip need">Needs you</span>` : wrote ? html`<span class="k-chip on">New</span>` : on ? live(cap(st.word)) : ''
+  const right = asks ? html`<span class="k-chip need">Needs you</span>` : wrote ? html`<span class="k-chip on">New</span>` : on ? live(cap(st.word)) : html`<span class="fr-q fr-s">${cap(st.word)}</span>`
   const last = has('talk') ? roomWith(c.id)?.last : null, said = last && last.creature !== null && last.kind === 'said' && !last.gone ? opening(last.text) : '', first = row ? firstOf(row) : null, words = row ? asked(first) : said, own = !row || wrote || first?.what === 'question'
   const entry = row && has('talk') ? allWaiting().find((x) => x.e.items.some((i) => String(i.id) === String(c.id))) : null
-  return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? 'Waits for your answer' : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`)
+  return tile(`c${c.id}`, entry ? linkTo(entry.e) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? 'wrote to you' : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? 'Waits for your answer' : wrote ? 'Wrote to you' : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on ? '' : 'calm')
 }
 const AT = { planning: 'Makes the plan', paused: 'On pause' }
 function project(cx, x) {
