@@ -22,7 +22,7 @@ test("a file that is brought twice is there once, and another one of the same na
   text = "other cut"; // as long as the first
   assert.equal(await bring(), `It is at ${got}/film-2.mp4.`);
   assert.equal(await bring(), `It is at ${got}/film-2.mp4.`);
-  // one that its owner has changed since stays as it is
+  // one that was changed here since stays as it is
   fs.writeFileSync(path.join(got, "film-2.mp4"), "mine now!");
   assert.equal(await bring(), `It is at ${got}/film-3.mp4.`);
   assert.deepEqual(fs.readdirSync(got).sort(), ["film-2.mp4", "film-3.mp4", "film.mp4"]);
