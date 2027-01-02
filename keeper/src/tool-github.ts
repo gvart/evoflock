@@ -24,7 +24,12 @@ const inProject = async (a: Obj, at: At): Promise<May> => settingOf(at.projects,
 /** Whether it goes out without another question in a project that would ask: its person handed it to a team by name, and chose nothing for it themself. Their yes to the pull request is the one they give. */
 const handed = (at: At, p: Project): boolean => p.write && at.projects?.[String(p.id)] === undefined && at.delivery?.handed(p.name) === true
 /** The same for what sends work out that is already at GitHub. `known`: nothing in the call is new to the person. */
-const goingOut = (known: (a: Obj, at: At, p: Project) => boolean | Promise<boolean>) => async (a: Obj, at: At): Promise<May> => { const p = await projectFor(a, at), may = settingOf(at.projects, p); return may === 'ask' && handed(at, p) && await known(a, at, p) ? 'alone' : may }
+const goingOut = (known: (a: Obj, at: At, p: Project) => boolean | Promise<boolean>) => async (a: Obj, at: At): Promise<May> => {
+  // right after a start nobody has said yet what was checked: a "no" now would send checked work back
+  if (at.delivery && !at.delivery.told) throw new Refused(503, 'your home has only just started and does not know yet what its teams may send out. Nothing was done. Try again in half a minute')
+  const p = await projectFor(a, at), may = settingOf(at.projects, p)
+  return may === 'ask' && handed(at, p) && await known(a, at, p) ? 'alone' : may
+}
 /** A pull request from a branch that an agent here pushed: it was opened after a yes. One of a stranger was not. */
 const fromHere = async (a: Obj, at: At, p: Project): Promise<boolean> => { const x = await api(at.values, at.signal, at2(p, `/pulls/${a.number}`)); return x.head?.repo?.id === p.id && at.delivery!.ours(p.id, String(x.head.ref)) }
 const issue = (i: Obj) => ({ number: i.number, title: i.title, state: i.state, by: i.user?.login, at: i.created_at, labels: (i.labels ?? []).map((l: any) => l?.name ?? l), comments: i.comments, ...(i.pull_request ? { is_pull_request: true } : {}), link: i.html_url })
@@ -153,19 +158,28 @@ export const GITHUB_TOOLS: Tool[] = [
       const r = await api(at.values, at.signal, at2(p, `/pulls/${n}/merge`), { sha: commit, merge_method: method }, 'PUT', asApp(at, p))
       return { ...answerOf({ merged: r.merged !== false, commit: r.sha, into: p.main, note: 'It is in. See that it holds where it runs, then say so with project_check' }), say: `Merged pull request ${n} of ${p.name}` }
     } },
-  { name: 'start_workflow', about: 'Starts a workflow of a project by hand, such as the one that deploys it or the one that puts an earlier version back. Only for whoever sends things out in a team. It must be a workflow that can be started by hand (workflow_dispatch). Look how it went with read, at /actions/runs.', looks: false, does: 'changes', wants: 'start a workflow', needs: ['project', 'workflow'],
-    input: { project: PROJECT, workflow: { type: 'string', description: 'its file, such as deploy.yml', maxLength: 200 }, branch: { type: 'string', description: 'the branch or tag it runs on; the main branch unless you say otherwise', maxLength: 200 }, inputs: { type: 'string', description: 'what the workflow takes, as JSON of names with texts, such as {"environment":"staging"}', maxLength: 4000 } },
+  { name: 'start_workflow', about: 'Starts a workflow of a project by hand, such as the one that deploys it or the one that puts an earlier version back. Only for whoever sends things out in a team. It must be a workflow that can be started by hand (workflow_dispatch). Look how it went with read, at /actions/runs. The same one at the same commit is not started twice by mistake: if it was, you are told when, and give again to start it once more.', looks: false, does: 'changes', wants: 'start a workflow', needs: ['project', 'workflow'],
+    input: { project: PROJECT, workflow: { type: 'string', description: 'its file, such as deploy.yml', maxLength: 200 }, branch: { type: 'string', description: 'the branch or tag it runs on; the main branch unless you say otherwise', maxLength: 200 }, inputs: { type: 'string', description: 'what the workflow takes, as JSON of names with texts, such as {"environment":"staging"}', maxLength: 4000 }, again: { type: 'boolean', description: 'start it although the same was started before at this commit: once you have looked how that one went' } },
     // on another branch it would run what nobody checked
     may: goingOut((a, _at, p) => a.branch === undefined || branchOf(a.branch) === p.main),
-    async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), workflow: String(a.workflow), branch: branchOf(a.branch ?? p.main), inputs: a.inputs ? String(a.inputs) : null } },
+    async shows(a, at) { const p = await projectFor(a, at); return { project: seen(p), workflow: String(a.workflow), branch: branchOf(a.branch ?? p.main), inputs: a.inputs ? String(a.inputs) : null, again: a.again === true ? 'yes, the same was started before' : null } },
     async run(a, at) {
       const p = await projectFor(a, at), file = String(a.workflow).trim()
       if (!at.delivery?.operator) throw new Refused(403, 'only whoever sends things out in a team starts a workflow: the operator. Tell whoever is in charge what should be started')
       if (!/^[\w.-]{1,200}\.ya?ml$/.test(file)) throw new Refused(400, 'workflow must be the name of its file, such as deploy.yml')
       let inputs: Obj = {}
       if (a.inputs !== undefined) { try { inputs = JSON.parse(String(a.inputs)) } catch { throw new Refused(400, 'inputs must be JSON') } if (typeof inputs !== 'object' || inputs === null || Array.isArray(inputs) || Object.values(inputs).some((v) => typeof v !== 'string')) throw new Refused(400, 'inputs must be names with texts') }
-      await api(at.values, at.signal, at2(p, `/actions/workflows/${encodeURIComponent(file)}/dispatches`), { ref: branchOf(a.branch ?? p.main), inputs }, 'POST', asApp(at, p))
-      return { ...answerOf({ started: file, on: branchOf(a.branch ?? p.main), note: `It takes a moment to appear. See how it goes with read, path /actions/workflows/${file}/runs?per_page=3` }), say: `Started ${file} of ${p.name}` }
+      const ref = branchOf(a.branch ?? p.main), kept = at.delivery.started
+      if (!kept) throw new Refused(503, 'what is started cannot be kept right now, so nothing was started')
+      const one = { repo: p.name, workflow: file, ref, sha: String((await api(at.values, at.signal, at2(p, `/commits/${encodeURIComponent(ref)}`))).sha), inputs: inputs as Record<string, string> }, before = kept.at(one)
+      if (before !== null && a.again !== true) throw new Refused(409, `${file} was started before at this very commit, ${one.sha.slice(0, 12)}, on ${new Date(before).toISOString().slice(0, 16).replace('T', ' ')} UTC, so it was not started again. Look how that went with read, path /actions/workflows/${file}/runs?per_page=3. If it runs or went well, go on from there. If it failed, never appeared, or should run once more, give again: true`)
+      kept.add(one)
+      try { await api(at.values, at.signal, at2(p, `/actions/workflows/${encodeURIComponent(file)}/dispatches`), { ref, inputs }, 'POST', asApp(at, p)) } catch (err) {
+        // what GitHub refused did not begin; after anything else nobody knows
+        if (before === null && err instanceof Refused && err.status < 500) kept.drop(one)
+        throw err
+      }
+      return { ...answerOf({ started: file, on: ref, note: `It takes a moment to appear. See how it goes with read, path /actions/workflows/${file}/runs?per_page=3` }), say: `Started ${file} of ${p.name}` }
     } },
   { name: 'revert_pull_request', about: 'Takes back a pull request that your team sent out and that breaks things: it opens a pull request that undoes it, and merges that at once. Anyone in the team may do this, and should before looking for the cause. Say so in the project too, with project_check and take_back, so that the work is built and checked again.', looks: false, does: 'changes', wants: 'take back a pull request', needs: ['project', 'number'],
     input: { project: PROJECT, number: NUMBER, why: { type: 'string', description: 'what broke, in a line', maxLength: 300 } },
@@ -176,13 +190,17 @@ export const GITHUB_TOOLS: Tool[] = [
       if (!at.delivery?.undoes(p.name, n) && !at.delivery?.passed(p.name, n)) throw new Refused(403, 'only a pull request that went out through a team you are in can be taken back here. For anything else, tell your person')
       const x = await api(at.values, at.signal, at2(p, `/pulls/${n}`))
       if (!x.merged) throw new Refused(409, 'this pull request was not merged, so there is nothing to take back')
-      const g = await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String, $body: String) { revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"`, body: withBehind(`Reverts #${n}`, await behind(at, p)) } }, 'POST', asApp(at, p))
-      const made = g?.data?.revertPullRequest?.revertPullRequest
+      // one that was opened before, and not merged because of its checks or a power cut, is gone on with
+      const had = at.delivery!.undoneBy(p.name, n), old = had && await api(at.values, at.signal, at2(p, `/pulls/${had.number}`)), again = had && at.delivery!.undoneBy(p.name, had.number)
+      if (old?.merged && !(again && (await api(at.values, at.signal, at2(p, `/pulls/${again.number}`))).merged)) return answerOf({ taken_back: n, by: had!.number, merged: true, link: old.html_url, note: 'it was taken back already' })
+      const goOn = old && !old.merged && old.state === 'open' && old.head?.sha === had!.sha && old.base?.ref === p.main
+      const g = goOn ? null : await api(at.values, at.signal, '/graphql', { query: 'mutation($id: ID!, $title: String, $body: String) { revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body }) { revertPullRequest { number url headRefOid } } }', variables: { id: x.node_id, title: `Revert "${String(x.title).slice(0, 200)}"`, body: withBehind(`Reverts #${n}`, await behind(at, p)) } }, 'POST', asApp(at, p))
+      const made = goOn ? { number: had!.number, url: old.html_url, headRefOid: had!.sha } : g?.data?.revertPullRequest?.revertPullRequest
       if (!made?.number) throw new Refused(502, `GitHub could not make the pull request that takes it back${g?.errors?.[0]?.message ? `: ${String(g.errors[0].message).slice(0, 200)}` : ''}. Take it back with git instead: git revert on a branch of your own, and a pull request`)
       // it puts back what was there, and was checked, before: it needs no check of its own
-      at.delivery!.allow(p.name, Number(made.number), String(made.headRefOid))
+      at.delivery!.allow(p.name, Number(made.number), String(made.headRefOid), n)
       // these words are new to everybody: where its person wants to see such first, they stay here
-      if (a.why && settingOf(at.projects, p) === 'alone') await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: withoutAi(a.why) }, 'POST', asApp(at, p)).catch(() => null)
+      if (a.why && !goOn && settingOf(at.projects, p) === 'alone') await api(at.values, at.signal, at2(p, `/issues/${made.number}/comments`), { body: withoutAi(a.why) }, 'POST', asApp(at, p)).catch(() => null)
       try {
         const r = await api(at.values, at.signal, at2(p, `/pulls/${made.number}/merge`), { sha: made.headRefOid, merge_method: 'squash' }, 'PUT', asApp(at, p))
         return { ...answerOf({ taken_back: n, by: made.number, merged: r.merged !== false, link: made.url }), say: `Took back pull request ${n} of ${p.name}` }

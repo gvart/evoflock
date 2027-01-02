@@ -72,8 +72,11 @@ const delivery = tellDelivery(projects, (c) => helper(c))
 const home = (id: number): boolean => { try { return isHome(readHome(keeperData), id, people.life(id)?.id) } catch { return false } }
 const project = projectForCreature({ projects, chat, how, home, ask: (c) => helper(c), changed: delivery })
 // what the person changed in a team is seen here, and a relay that started anew hears it again
-setInterval(() => { void delivery() }, 30_000).unref()
-void delivery()
+// until it heard it nothing goes out, so after a start this does not wait long
+let due = 0
+const tell = async () => { if (performance.now() >= due && await delivery()) due = performance.now() + 29_000 }
+setInterval(() => { void tell() }, 3000).unref()
+void tell()
 // a moment after something went out, the places it runs at are looked at
 let visiting = false
 setInterval(() => {

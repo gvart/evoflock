@@ -157,6 +157,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
     await up.close(); await x.again()
     tick(ms)
     up = await begin(); ({ base, url, projects, jobs, chat } = up)
+    await up.changed()
     await signIn()
     for (const c of all) Object.assign(c, creature(c.id, c.name))
     off(); over = new Promise((done) => { off = done })

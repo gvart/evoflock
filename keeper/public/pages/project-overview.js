@@ -79,7 +79,7 @@ function panel(cx, p, x, w) {
   const open = !OVER.includes(p.state), all = here(p)
   if (x.kind === 'waits' && w.length) {
     // cards are for a few: what the team asks comes first, and past three the rest are lines that lead to their tickets
-    const l = [...w.filter((y) => y.kind !== 'yours'), ...w.filter((y) => y.kind === 'yours')], few = cx.state.allWaits ? l : l.slice(0, WAITS), rest = l.slice(few.length)
+    const rest_ = together(cx, w) ? w.filter((y) => !(y.kind === 'result' && y.checked && y.step)) : w, l = [...rest_.filter((y) => y.kind !== 'yours'), ...rest_.filter((y) => y.kind === 'yours')], few = cx.state.allWaits ? l : l.slice(0, WAITS), rest = l.slice(few.length)
     return html`<div class="pow" role="group" aria-label="Waits for you">${few.map((y) => wants(cx, p, y))}${rest.length ? html`<section class="k-card pov" aria-label=${`${rest.length} more wait for you`}><div class="k-who"><h2>${rest.length} more wait for you</h2><span></span></div><ul class="k-rows">${rest.slice(0, ROWS).map((y) => { const s = y.step && p.steps.find((t) => t.id === y.step.id); return html`<li key=${`${y.kind}${y.id}`}>${s ? html`<span class="k-mono">${s.key}</span><a href=${boardTo(cx, p, s.id)}>${s.title}</a>` : html`<span>${y.question ?? y.text ?? 'Something of the project'}</span>`}<small>${y.kind === 'yours' ? 'Your turn' : `${nameIn(byId(y.creature) ?? { id: y.creature, name: null })} ${y.kind === 'stuck' ? 'is stuck' : y.kind === 'result' ? 'shows you' : 'asks'}`}</small></li>` })}</ul><div class="k-acts"><button type="button" class="btn sm" onclick=${() => cx.set({ allWaits: true })}>Show all ${l.length}</button></div></section>` : ''}</div>`
   }
   if (x.kind === 'waits') return w.length ? '' : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
@@ -182,6 +182,29 @@ ${back.length ? row('undo', '', `${n_(back.length, 'ticket was', 'tickets were')
 ${l ? row('smile', 'nd', `${gone} ${l.lead && l.checker && l.lead !== l.checker ? 'are' : 'is'} gone`, lostWords(p), html`<span class="pos-p">${l.lead ? leads(cx, p) : ''}${l.checker && can.length ? pick({ value: '', label: 'Who checks', options: [{ value: '', label: 'Nobody checks' }, ...can.map((m) => ({ value: m.id, label: nameIn(m) }))], onchange: (x) => x && put({ roles: { [x]: 'checker' } }, `${nameIn(can.find((m) => String(m.id) === String(x)))} checks from now on.`) }) : ''}</span>`) : ''}</ul>
 <div class="k-acts"><button type="button" class="btn pri xs" onclick=${() => change(cx, (b) => post(at(p, '/looked'), b), { words: 'Seen. What happens from now on is told here next time.' })}>Seen</button><span></span><a class="k-out" href=${boardTo(cx, p)}>The board ${icon('next', 14)}</a></div></section>`
 }
+/** Results that somebody other than their builder checked, and nothing of which goes outside: from two on they get one yes. */
+const CHECKED_SHOWN = 4
+const checkedOf = (w) => w.filter((y) => y.kind === 'result' && y.checked && y.step)
+const together = (cx, w) => !cx.state.allWaits && checkedOf(w).length > 1
+function checkedCard(cx, p, w) {
+  if (OVER.includes(p.state)) return ''
+  const res = w.filter((y) => y.kind === 'result'), l = checkedOf(w), apart = res.length - l.length
+  const put = (body, words) => change(cx, (b) => patch(at(p), b), { body, words })
+  const ask = html`<button type="button" class="btn xs" onclick=${() => put({ checkedOk: false }, 'You are asked about each result again.')}>Ask me again</button>`
+  // switched on, it says so where the results used to wait, as long as the team has somebody who checks
+  if (p.checkedOk && l.length < 2) return p.roles.some((r) => r.role === 'checker') ? html`<section class="k-card pov pos pock" aria-label="Checked by the team">${whose({ sign: html`<span class="pos-i" aria-hidden="true">${icon('check', 16)}</span>`, name: 'Checked by the team', from: 'this project', right: chip('On', 'on'), head: 2 })}<p class="k-says"><span>A ticket that somebody else checked is done without your yes. What nobody else checked, and what goes outside, still waits for you.</span>${ask}</p></section>` : ''
+  if (!together(cx, w)) return ''
+  const all = here(p), rows = cx.state.allChecked ? l : l.slice(0, CHECKED_SHOWN)
+  const yes = () => change(cx, (b) => post(at(p, '/yes-all'), b), { body: { steps: l.map((y) => y.step.id) }, words: `Yes to ${n_(l.length, 'result', 'results')}. They are done.` })
+  return html`<section class="k-card pov pos pock" aria-label="Checked by the team">${whose({ sign: html`<span class="pos-i" aria-hidden="true">${icon('check', 16)}</span>`, name: 'Checked by the team', from: `${res.length} wait`, right: chip('Needs you', 'need'), head: 2 })}
+<p class="pos-t">${l.length} were checked by somebody else</p><p class="sm">of ${n_(res.length, 'result', 'results')} that ${res.length === 1 ? 'waits' : 'wait'} for your yes</p>
+${res.length <= 40 ? segs(res.map((y) => (y.checked ? 'ok' : 'nd')), `${l.length} of ${res.length} results were checked by somebody else`) : ''}
+<ul>${rows.map((y) => { const t = all.find((x) => x.id === y.step.id); return html`<li key=${y.id}><span class="pock-r"><a class="k-mono" href=${boardTo(cx, p, y.step.id)} aria-label=${`${t?.key ?? ''}, ${y.step.title}`}>${t?.key ?? `#${y.step.n}`}</a><span>${y.step.title}</span></span><small>${y.checked} checked</small></li>` })}</ul>
+${l.length > rows.length ? html`<button type="button" class="tx" onclick=${() => cx.set({ allChecked: true })}>${l.length - rows.length} more</button>` : ''}
+${apart ? html`<p class="sm">${n_(apart, 'other waits', 'others wait')} apart, each with its own yes: nobody else checked ${apart === 1 ? 'it' : 'them'}, or ${apart === 1 ? 'it goes' : 'they go'} outside.</p>` : ''}
+${p.checkedOk ? '' : html`<p class="k-says"><span>Let a ticket be done once somebody else checked it? You would still be asked about what nobody checked and what goes outside.</span><button type="button" class="btn xs" onclick=${() => put({ checkedOk: true }, 'From now on what somebody else checked is done without your yes.')}>Let it be done</button></p>`}
+<div class="k-acts"><button type="button" class="btn pri xs" onclick=${yes}>Yes to these ${l.length}</button><button type="button" class="btn xs" onclick=${() => cx.set({ allWaits: true })}>One by one</button>${p.checkedOk ? ask : ''}</div></section>`
+}
 function wanted(cx, p) {
   const w = p.overview.wants
   if (!w) return ''
@@ -199,6 +222,6 @@ export function overview(cx, p, w) {
   const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
-  return html`${head}${p.since ? sinceCard(cx, p) : lostNote(cx, p)}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
+  return html`${head}${p.since ? sinceCard(cx, p) : lostNote(cx, p)}${checkedCard(cx, p, w)}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(cx, p, id))}</div>` : ''}
 ${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}${open ? strip(cx, p) : ''}`
 }

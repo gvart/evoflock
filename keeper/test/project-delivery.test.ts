@@ -15,6 +15,11 @@ test('what the teams may send out goes to the relay through the helper, and a re
   await tell()
   assert.match(said.mock.calls.at(-1)!.arguments.join(' '), /did not take what the teams may send out: the relay cannot be reached/)
   answer = async () => { throw new Error('no helper') }
+  assert.equal(await tell(), false)
+  assert.match(said.mock.calls.at(-1)!.arguments.join(' '), /did not take.*no helper/)
+  // it is tried again every few seconds: the same fault is said once
   await tell()
-  assert.match(said.mock.calls.at(-1)!.arguments.join(' '), /could not be told.*no helper/)
+  assert.equal(said.mock.callCount(), 2)
+  answer = async () => ({ ok: true })
+  assert.equal(await tell(), true)
 })

@@ -163,7 +163,8 @@ export class Gathering {
       if (first) this.v.creatures.push({ ...r, reasons, level: first.level, at: first.at, id: global(r.id), host, ...(state.online || state.at === null ? {} : { seenAt: state.at }) })
     }
     for (const x of said.news) if (open(global(x.id)) > 0) this.v.news.push({ ...x, id: global(x.id), reason: { ...x.reason, id: `${host}:${x.reason.id}` } })
-    for (const m of said.machine) this.v.machine.push({ ...m, creatures: m.creatures.map(global) })
+    // it says "this computer" of itself
+    for (const m of said.machine) this.v.machine.push({ ...m, text: `${name}: ${m.text}`, creatures: m.creatures.map(global) })
     for (const u of said.unseen) this.v.unseen.push({ ...u, ...(u.id === undefined ? {} : { id: global(u.id) }), host })
   }
 

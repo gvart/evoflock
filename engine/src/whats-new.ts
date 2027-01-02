@@ -105,6 +105,8 @@ export const NEWS: readonly New[] = [
     text: "When you send things out in a team, such as videos, say with project_check, when you let it pass, in how many days it can be seen how they did. In a project without an end you are woken then: look at the numbers and keep with project_next whether it helped and what to learn from it. Whoever is in charge is told." },
   { id: "look-at-one-step", from: [582], when: (h) => h.inProject, tools: ["project_look.step"],
     text: "In a project with many steps, project_look now leaves out older done steps and says how many. Give it step, the number of one, to see that step in full, with what came of it." },
+  { id: "started-once", from: [595], when: (h) => h.inProject && connected(h, /^github/i), tools: [],
+    text: "When you send things out in a team at GitHub, the same workflow is not started twice at the same commit by mistake, so a wake that was cut off cannot deploy twice. You are told when it was started: look how it went, and give again when it should run once more. Taking back a pull request goes on with the one that is open for that already." },
 ];
 
 /** state: the ids of what it was told, as a list */

@@ -83,7 +83,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
       if (g.lives) {
         const name = g.repos.find((r) => !r.left)!.full_name, n = Math.max(...Object.keys(g.pulls).map(Number)) + 1, ref = `revert-${of}`, title = String(body.variables.title)
         git(name, 'update-ref', `refs/heads/${ref}`, onMain(name, `${g.pulls[of]!.before}^{tree}`, title))
-        g.pulls[n] = { sha: '', ref, title, text: body.variables.body }
+        g.pulls[n] = { sha: '', ref, title, text: body.variables.body, ...(g.pulls[of]!.held ? { held: g.pulls[of]!.held } : {}) }
         return say({ data: { revertPullRequest: { revertPullRequest: { number: n, url: `https://x/pull/${n}`, headRefOid: headOf(name, g.pulls[n]!) } } } })
       }
       g.pulls[of + 1] = { sha, ...(g.pulls[of]!.held ? { held: g.pulls[of]!.held } : {}) }
@@ -115,6 +115,7 @@ export async function github(t: Pick<TestContext, 'after'>) {
       return say({ merged: true, sha: 'e'.repeat(40) })
     }
     if (one) return say({ number: Number(sent![1]), node_id: `PR_${sent![1]}`, title: one.title ?? 'Show summer time', body: one.text, state: one.merged ? 'closed' : 'open', merged: one.merged === true, merged_at: one.merged ? '2026-12-31T10:00:00Z' : null, mergeable: one.merged ? null : !one.held, head: { ref: one.ref ?? 'fix/clock', sha: one.sha, repo: { id: repo.id } }, base: { ref: one.base ?? 'main' }, html_url: `${repo.html_url}/pull/${sent![1]}` })
+    if (rest === `/commits/${repo.default_branch}`) return say({ sha: git(repo.full_name, 'rev-parse', repo.default_branch) })
     const checked = /^\/commits\/([0-9a-f]{40})\/(check-runs|status)$/.exec(rest), its = checked ? Object.values(g.pulls).find((x) => x.sha === checked[1]) : undefined
     if (its) return say(checked![2] === 'status' ? { statuses: [] } : { check_runs: (its.checks ?? [['tests', 'success']]).map(([name, s]) => ({ name, status: ['queued', 'in_progress'].includes(s) ? s : 'completed', conclusion: ['queued', 'in_progress'].includes(s) ? null : s })) })
     // what the extension's cards and lists read by their paths

@@ -97,3 +97,51 @@ test('what is public is changed, taken off and put back; only what belongs there
   await assert.rejects(p.do({ do: 'off', slug: 'old-moss', off: true }), /taken back/)
   assert.equal(p.view().state, 'out')
 })
+
+test('a publishing whose answer is lost is looked up, and never done twice', async () => {
+  const { p } = app(), named = (name: string) => file({ name }), many = (slug: string) => hub.how.shared.filter((a) => a.slug.startsWith(slug)).map((a) => a.latest), none = () => null
+  house = await key('uploads')
+  await yes(p)
+  try {
+    // lost on its way back: it is there, so it counts
+    let id = await leave(named('Lost'))
+    await p.do({ do: 'read', id })
+    hub.how.trips = (at) => (/\/publish$/.test(at) ? 'lost' : null)
+    assert.equal((await p.do({ do: 'publish', read: id, id, form: form({ name: 'Lost' }) }) as any).slug, 'lost')
+    assert.deepEqual(many('lost'), [1])
+    // never arrived: it is not there, and the next press does it
+    id = await leave(named('Dropped')); await p.do({ do: 'read', id })
+    hub.how.trips = (at) => (/\/publish$/.test(at) ? 'drop' : null)
+    await assert.rejects(p.do({ do: 'publish', read: id, id, form: form({ name: 'Dropped' }) }), /didn’t answer, and Dropped is not public/)
+    hub.how.trips = none
+    assert.equal((await p.do({ do: 'publish', read: id, id, form: form({ name: 'Dropped' }) }) as any).slug, 'dropped')
+    // and then the line is gone for longer. The next press finds it, also when the file was made once more for another licence
+    id = await leave(named('Silent')); await p.do({ do: 'read', id })
+    let gone = false
+    hub.how.trips = (at) => { if (/\/publish$/.test(at)) { gone = true; return 'lost' } return gone ? 'drop' : null }
+    await assert.rejects(p.do({ do: 'publish', read: id, id, form: form({ name: 'Silent' }) }), /can’t tell whether Silent is public now/)
+    hub.how.trips = none
+    const again = await leave(file({ name: 'Silent', licence: 'cc-by-4.0', made: FILE.made + 5000 })), n = hub.forms.length
+    assert.equal((await p.do({ do: 'publish', read: id, id: again, form: form({ name: 'Silent', licence: 'cc-by-4.0' }) }) as any).slug, 'silent')
+    assert.deepEqual([many('silent'), hub.forms.length], [[1], n])
+    // a new version too
+    id = await leave(named('Silent'), 'silent'); await p.do({ do: 'read', id })
+    hub.how.trips = (at) => (/\/publish$/.test(at) ? 'lost' : null)
+    assert.equal((await p.do({ do: 'publish', read: id, id, form: form({ name: 'Silent', notes: 'More' }) }) as any).latest, 2)
+  } finally { hub.how.trips = none }
+})
+
+test('a change whose answer is lost is sent once more, and then said for what it is', async () => {
+  const { p } = app()
+  await yes(p)
+  try {
+    let n = 0
+    hub.how.trips = (at) => (/^PUT/.test(at) && !n++ ? 'lost' : null)
+    assert.equal((await p.do({ do: 'off', slug: 'old-moss', off: true }) as any).state, 'off')
+    assert.equal(n, 2)
+    hub.how.trips = (at) => (/^PUT/.test(at) && n++ < 3 ? 502 : null)
+    assert.equal((await p.do({ do: 'off', slug: 'old-moss', off: true }) as any).state, 'off')
+    hub.how.trips = (at) => (/^PUT/.test(at) ? 'lost' : null)
+    await assert.rejects(p.do({ do: 'off', slug: 'old-moss', off: false }), /can’t tell whether it was done/)
+  } finally { hub.how.trips = () => null }
+})

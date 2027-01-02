@@ -3,7 +3,7 @@ import { del, Failed } from '../lib/api.js'
 import { bringFile } from '../lib/chat.js'
 import { href } from '../routes.js'
 import { creature } from '../lib/creature.js'
-import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
+import { byId, house, living, nameOf, refresh, stateOf, takesJobs } from '../lib/house.js'
 import { fileLink } from '../lib/media.js'
 import { clock, date, DAY, midnight, weekday, when } from '../lib/time.js'
 import { ask, icon, pick, say } from '../lib/ui.js'
@@ -25,8 +25,8 @@ export function soon(ms, now = Date.now()) {
 export const carry = { text: '', who: null }
 /** The clock that the app shows is the one that counts for what is typed. */
 export const zoneHere = () => house.now?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-/** Who can take work: lives here, on this machine, and not on its own. The server has the last word. */
-export const able = () => living().filter((c) => !c.host && c.mode !== 'alone')
+/** Who can take work. */
+export const able = () => living().filter(takesJobs)
 
 /** Sends something; where the server first wants a word from the person, asks for it. Null: the person said no. */
 async function sure(call, body) {

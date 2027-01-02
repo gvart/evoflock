@@ -101,6 +101,7 @@ test('the most urgent stands first; each is counted under all its reasons; the m
   const f = far.done()
   assert.deepEqual(f.creatures.map((r) => [r.id, r.host, r.seenAt]), [['h2:4', 'h2', T0 - HOUR], ['h2:3', 'h2', T0 - HOUR], ['h2:1', 'h2', T0 - HOUR]])
   assert.deepEqual(f.unseen.map((u) => u.why), ['unreachable'])
+  assert.match(f.machine[0]!.text, /^shed: /, 'it says of which computer')
   for (const bad of [null, {}, { ...v, creatures: [{}] }, { ...v, creatures: [{ ...v.creatures[0], reasons: [] }] }]) assert.equal(readNeeds(bad), null)
 })
 
