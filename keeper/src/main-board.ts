@@ -27,7 +27,7 @@ import { teamNews } from './team-news.ts'
 import { trainingNews } from './training-news.ts'
 import { finishHandOvers } from './hand-over.ts'
 import { callForSteps, costsFrom, lookAfter, projectForCreature, tellDelivery, useFrom } from './project-serve.ts'
-import { online, visit } from './site-visit.ts'
+import { faultsAt, online, visit } from './site-visit.ts'
 import { isHome, readHome } from './home.ts'
 import { whiteboardForCreature } from './whiteboard-serve.ts'
 import { Whiteboards } from './whiteboards.ts'
@@ -87,6 +87,7 @@ setInterval(() => {
     const look = async (url: string) => { const r = await visit(url).catch((err: Error) => ({ ok: false, why: err.message, inside: false })); return r.ok || r.inside || await online() ? r : null }
     for (const l of projects.dueLooks()) { const r = await look(l.url); if (r) projects.looked(l.id, r.ok, r.why) }
     for (const l of projects.dueSites()) { const r = await look(l.url); if (r) projects.siteLooked(l.project, l.url, r.ok, r.why) }
+    for (const l of projects.dueFaults()) { const r = await faultsAt(l.ask, l.headers); if (r.ok || await online()) projects.faultsRead(l.project, l.url, r) }
   })().catch((err) => console.error('projects: a look at where it runs failed:', (err as Error).message)).finally(() => { visiting = false })
 }, 20_000).unref()
 // and how it asks its person for what it may not do yet
