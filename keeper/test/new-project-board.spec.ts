@@ -497,3 +497,25 @@ test('results that somebody else checked get one yes on the Overview, and the pr
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
+
+test('a long queue before the check stands in the team panel with what whoever is in charge did, and a picker adds somebody who checks', async ({ page }) => {
+  const P = work.projects
+  const steps = Array.from({ length: 10 }, (_, i) => ({ title: `Plank ${i + 1}`, who: 2, after: [] }))
+  const id = P.create({ name: 'Jetty planks', about: 'Planks', team: [1, 2, 3], lead: 1, most: 10, show: 'end', roles: { 2: 'builder', 3: 'checker' }, steps: [...steps, { title: 'Open the jetty', who: 1, after: steps.map((_, i) => i) }] }).id
+  P.start(id)
+  const mine = (who: number) => (P.seenBy({ creature: who, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Jetty planks')!.project
+  for (const a of [2, 3]) for (const b of ((P.seenBy({ creature: a, life: 1 })?.projects ?? []) as { project: number; steps: { step: number; state: string }[] }[]).flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step })))) { try { work.step(a, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  for (let n = 1; n <= 10; n++) { work.step(2, 'take', { project: mine(2), step: n }); work.step(2, 'hand_in', { project: mine(2), step: n, text: 'Cut.' }) }
+  P.settle()
+  await enter(house, page, `#/projects/${id}`, { width: 1440, height: 900 })
+  const team = page.getByRole('region', { name: 'The team' }), line = team.getByRole('status')
+  await expect(line).toContainText('10 tickets wait for a check')
+  await expect(line).toContainText(/Pip checks alone, since .+\. Alba was told\./)
+  await expect(line).not.toContainText('Needs you')
+  // the person can add somebody who checks; what waits is shared out
+  await line.getByRole('combobox', { name: 'Who else checks' }).click()
+  await page.getByRole('option', { name: 'Alba' }).click()
+  await expect(line).toContainText(/Alba, Pip check, since .+\. You made Alba a checker\./)
+  const held = (who: number) => P.get(id).steps.filter((s) => s.station === 'check' && s.who?.id === who).length
+  await expect.poll(() => [held(3), held(1)]).toEqual([5, 5])
+})

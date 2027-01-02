@@ -1492,3 +1492,35 @@ test('a check counts only while whoever made it is still in the team, and an age
   const w = all.waiting().find((x) => x.kind === 'result' && x.step!.n === 1)!
   assert.equal(all.answer(w.id, true, undefined).state, 'done')
 })
+
+test('a long queue before the check is said once to whoever is in charge; a new checker takes a share of what waits, never its own work', () => {
+  const { all, act, now, news, chat } = world()
+  for (const id of [1, 2, 3]) chat.knows({ creature: id, life: 1 }, 'jobs only endless stations')
+  const steps = Array.from({ length: 12 }, (_, i) => ({ title: `Part ${i + 1}`, who: i < 10 ? 2 : 1, after: [] }))
+  const p = all.start(all.create({ ...SHOP, show: 'end', roles: { 2: 'builder', 3: 'checker' }, steps: [...steps, { title: 'Open', who: 1, after: steps.map((_, i) => i) }] }).id)
+  const told = () => news(1).filter((e) => e[0] === 'queue').length
+  for (let n = 1; n <= 9; n++) { act(2, 'take', { step: n }); act(2, 'hand_in', { step: n, text: 'Built.' }) }
+  act(1, 'take', { step: 11 }); act(1, 'hand_in', { step: 11, text: 'Built by the lead.' })
+  all.settle()
+  // ten wait with one checker: more than eight
+  let q = all.get(p.id).queue!
+  assert.deepEqual([q.waits, q.checkers.map((c) => c.name), q.did, q.needs], [10, ['Pip'], [], false])
+  assert.equal(told(), 1)
+  all.settle()
+  assert.equal(told(), 0, 'said once')
+  // whoever is in charge makes itself a checker too: it takes a share, but not the ticket it built
+  act(1, 'role', { who: 'Alba', role: 'checker' })
+  const held = (who: number) => all.get(p.id).steps.filter((s) => s.station === 'check' && s.who?.id === who).map((s) => s.n)
+  assert.equal(held(1).length, 5); assert.equal(held(3).length, 5)
+  assert.ok(!held(1).includes(11), 'its own work stays with the other one')
+  q = all.get(p.id).queue!
+  assert.deepEqual(q.did, [{ by: 'Alba', made: 'Alba' }])
+  // a day without anybody seeing to it would have made it the person's; now it is not
+  now.t += 25 * 60 * MIN
+  assert.equal(all.get(p.id).queue!.needs, false)
+  // the queue is short again: nothing is said any more
+  for (const n of held(3).slice(0, 3)) { act(3, 'take', { step: n }); act(3, 'pass', { step: n, text: 'Tried.' }) }
+  for (const n of held(1).slice(0, 3)) { act(1, 'take', { step: n }); act(1, 'pass', { step: n, text: 'Tried.' }) }
+  all.settle()
+  assert.equal(all.get(p.id).queue, null)
+})

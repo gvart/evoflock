@@ -53,6 +53,8 @@ export type Helped = 'yes' | 'no' | 'unclear'
 export type Since = { from: number; /** done since then, */ done: number[]; /** of those, what nobody but its builder could check, */ unchecked: number[]; /** stuck since then and still, */ stuck: number[]; /** sent back by a check or by whoever is in charge, and not done yet */ sentBack: number[]; /** how many were done then, of how many there are now */ doneThen: number }
 /** So long without a look, and what happened is told in one place. */
 const AWAY_MS = 8 * 60 * 60_000
+/** How many tickets may wait for each one who checks before whoever is in charge is told that it is too many. */
+const QUEUE = 8
 /** What a team with roles did in a stretch of time, counted by the home from its own notes and not by the team. */
 export type TeamWork = { from: number; /** how often something went out, and was taken back */ out: number; back: number; /** tickets that came in from outside */ came: number; /** how often a place did not answer after something went out */ broke: number
   members: { who: Who; role: Role | 'lead' | null; /** handed in to be checked */ built: number; /** said that a piece of work is good */ passed: number; /** sent a piece of work back */ sentBack: number; /** sent out */ sent: number; /** handed in what nobody else could check */ unchecked: number }[]; /** how often work went on without a check, because only its builder checks in this team */ unchecked: number
@@ -61,6 +63,7 @@ export type Report = { id: number; from: number; at: number; text: string | null
 export type Endless = { rhythm: Rhythm; /** when it is taken up next; null before it starts */ turnAt: number | null; /** when the next report is due, and a new week of its limits begins */ reportAt: number | null; /** since it began */ tried: number; helped: number; /** in this week so far */ now: { tried: number; helped: number }; /** the newest first */ reports: Report[] }
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
+  /** more wait for a check than those who check can take: said while it is so */ queue: { waits: number; checkers: Who[]; since: number; /** who was made a checker since, and by whom (null: the person) */ did: { by: string | null; made: string }[]; /** nobody in the team sees to it */ needs: boolean } | null;
   /** what somebody else in the team checked is done without the person's yes */ checkedOk: boolean;
   /** the letters before the number of its tickets, */ code: string; /** the columns of its board, */ columns: Column[]; /** whether they are its own, */ ownColumns: boolean
   /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** its person chose one layout for all projects (a project with `own` keeps its own), */ all: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
@@ -155,13 +158,14 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* it has no end: when it is taken up, as JSON, and when that is next */ ['projects', 'endless', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'rhythm', 'TEXT'], ['projects', 'turn_at', 'INTEGER'], ['projects', 'report_at', 'INTEGER'], ['projects', 'week_from', 'INTEGER NOT NULL DEFAULT 0'],
   /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], /* who the team lost, as JSON {lead, checker, at}, until its person has seen to it */ ['projects', 'lost', 'TEXT'], /* when its person last said that they have seen what happened; null: never, then from when it was made */ ['projects', 'looked_at', 'INTEGER'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'],
   /* what somebody else in the team checked is done without the person's yes */ ['projects', 'checked_ok', 'INTEGER NOT NULL DEFAULT 0'],
+  /* since when more wait for a check than those who check can take: said once to whoever is in charge */ ['projects', 'queue_at', 'INTEGER'],
   /* its person wants to be asked before one of the team arranges the Overview, and what one of them would like it to show */ ['projects', 'overview_asks', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'overview_want', 'TEXT'], ['projects', 'want_by', 'INTEGER'], ['projects', 'want_life', 'INTEGER'], ['projects', 'want_at', 'INTEGER'],
   ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   /* it looks whether a way back worked: who is told if not; null: whoever sent it out */ ['looks', 'back_by', 'INTEGER'], ['looks', 'back_life', 'INTEGER'], /* how often somebody was told that it does not answer */ ['looks', 'told', 'INTEGER NOT NULL DEFAULT 0'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
-type Project = { checked_ok: number; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
+type Project = { checked_ok: number; queue_at: number | null; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
 type Step = { priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
@@ -476,7 +480,7 @@ export class Projects {
     const worked = this.workedIn(p)
     const unchecked = new Set(this.all<{ step: number }>("SELECT DISTINCT step FROM log WHERE project = ? AND what = 'no check' AND step IS NOT NULL", p.id).map((r) => r.step))
     return {
-      code, columns: cols, ownColumns: p.columns !== null, checkedOk: p.checked_ok === 1, overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
+      code, columns: cols, ownColumns: p.columns !== null, checkedOk: p.checked_ok === 1, queue: this.queueOf(p), overview: { ...this.layout(p), all: this.forAllOf() !== null, own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
       id: p.id, name: p.name, about: p.about, lost: p.lost === null ? null : JSON.parse(p.lost) as { lead: string | null; checker: string | null; at: number }, since: this.sinceOf(p, steps, unchecked), files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
@@ -815,8 +819,47 @@ export class Projects {
     this.run('UPDATE team SET role = ? WHERE project = ? AND creature = ? AND life = ?', role, p.id, l.creature, l.life)
     this.note(p, by, 'role', null, `${this.nameIn(p, l) ?? `number ${l.creature}`}: ${role ?? 'none'}`)
     if (!same(by, l)) this.tell(p, l, 'role', { words: role ?? 'none', by })
+    if (role === 'checker') this.share(p, l)
     // what it held at a station goes to another one who can, or back into the usual way
     if (role === null || (role !== 'checker' && role !== 'operator')) for (const s of this.steps(p)) if (s.station !== null && same(doer(s), l) && !over(s)) this.moveOn(p, s, l)
+  }
+  /** Somebody new checks: of what waits for a check with the others and is not begun, it takes its share, but never what it built. */
+  private share(p: Project, to: Life): void {
+    const waits = () => this.all<Step>("SELECT * FROM steps WHERE project = ? AND station = 'check' AND state = 'ready' ORDER BY since", p.id)
+    const of = (l: Life) => waits().filter((s) => same(doer(s), l)).length
+    let first = true
+    for (const s of waits().reverse()) {
+      const from = doer(s), made = builder(s)
+      if (same(from, to) || (made && made.creature === to.creature) || of(from) - of(to) < 2) continue
+      this.run('UPDATE steps SET who = ?, who_life = ? WHERE id = ?', to.creature, to.life, s.id)
+      const next = this.stepOf(p, s.id)
+      this.note(p, null, 'to check', next, this.nameIn(p, to))
+      this.tell(p, to, 'check', { step: next, wakes: first }); first = false
+    }
+  }
+  /** More wait for a check than those who check can take: whoever is in charge hears it once and can make another one a checker.
+   *  It is over when the queue is short again. */
+  private queue(p: Project): void {
+    if (p.state !== 'running') return
+    const n = (this.one("SELECT count(*) AS n FROM steps WHERE project = ? AND station = 'check' AND state = 'ready'", p.id) as { n: number }).n
+    const who = this.all<Life>("SELECT creature, life FROM team WHERE project = ? AND left_at IS NULL AND role = 'checker'", p.id)
+    if (!who.length) return
+    if (p.queue_at === null && n > QUEUE * who.length) {
+      this.tx(() => {
+        this.run('UPDATE projects SET queue_at = ? WHERE id = ?', this.now(), p.id)
+        this.note(p, null, 'queue', null, `${n}`)
+        if (p.lead) this.tell(p, leadOf(p), 'queue', { words: `${n} wait for a check, ${who.length === 1 ? `only ${this.nameIn(p, who[0]!) ?? 'one'} checks` : `${who.length} check`}`, wakes: true, lead: true })
+      })
+    } else if (p.queue_at !== null && n <= Math.ceil(QUEUE / 2) * who.length) this.run('UPDATE projects SET queue_at = NULL WHERE id = ?', p.id)
+  }
+  /** What its person reads of a long queue: how many wait, who checks, and what whoever is in charge did about it. `needs`: nobody in
+   *  the team sees to it, because nobody is in charge or a day went by. */
+  private queueOf(p: Project): ProjectView['queue'] {
+    if (p.queue_at === null || p.state !== 'running') return null
+    const n = (this.one("SELECT count(*) AS n FROM steps WHERE project = ? AND station = 'check' AND state = 'ready'", p.id) as { n: number }).n
+    const who = this.all<Life>("SELECT creature, life FROM team WHERE project = ? AND left_at IS NULL AND role = 'checker' ORDER BY creature", p.id)
+    const did = this.all<{ by: number | null; name: string | null; words: string | null }>("SELECT by, name, words FROM log WHERE project = ? AND what = 'role' AND id > coalesce((SELECT max(id) FROM log WHERE project = ? AND what = 'queue'), 0) AND words LIKE '%: checker' ORDER BY id", p.id, p.id)
+    return { waits: n, checkers: who.map((l) => this.whoIn(p, l)!), since: p.queue_at, did: did.map((d) => ({ by: d.by === PERSON ? null : d.name, made: String(d.words).replace(/: checker$/, '') })), needs: !did.length && (!p.lead || this.now() - p.queue_at > DAY) }
   }
   /** Whoever held a step at a station cannot any more: another one with the role takes it, else whoever is in charge, else the owner looks at it. */
   private moveOn(p: Project, s: Step, from: Life): void {
@@ -2085,6 +2128,7 @@ export class Projects {
         if (lost.lead !== had.lead || lost.checker !== had.checker) this.run('UPDATE projects SET lost = ? WHERE id = ?', JSON.stringify(lost), p.id)
       })
     }
+    for (const p of this.all<Project>("SELECT * FROM projects WHERE state = 'running'")) this.queue(p)
     this.flush()
   }
   /** What is to be looked at again on a day: how something did that is out in the world by now, also when its project is done
