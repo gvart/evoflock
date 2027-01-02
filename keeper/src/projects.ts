@@ -664,6 +664,20 @@ export class Projects {
     this.run('UPDATE steps SET cost = ?, cost_paid = ? WHERE id = ?', cost, paid, s.id)
     this.note(p, by, 'cost', s, cost === null ? 'nothing' : `${cost} ${paid ? 'paid' : 'promised'}`)
   }
+  /** A step that is new can say its day, that it comes back and what it costs at once. */
+  private setLife(p: Project, s: Step, v: Row, by: Life | null): void {
+    if (v.due !== undefined && v.due !== null) this.setDue(s, { due: v.due, dueWhy: v.dueWhy ?? v.due_why })
+    if (v.again !== undefined && v.again !== null) this.setAgain(p, s, v.again, by)
+    if (v.cost !== undefined && v.cost !== null) this.setCost(p, s, { cost: v.cost }, by)
+  }
+  /** The round that is open is left out: its next day is here and nobody did it. The same ticket goes on at the next round. */
+  private skipRound(p: Project, s: Step, by: Life | null): void {
+    const a = this.againOf(s)
+    if (!a?.late) throw new No('a round can be left out once its next day is here and it is still open', 409)
+    this.run('INSERT INTO step_rounds (step, round, at, result, by) VALUES (?, ?, ?, ?, ?)', s.id, s.round, this.now(), 'Left out.', null)
+    this.run('UPDATE steps SET round = round + 1, next_on = ? WHERE id = ?', nextOn(JSON.parse(s.again!) as Again, this.now()), s.id)
+    this.note(p, by, 'skipped', s, String(s.round))
+  }
   /** How a step comes back, which round it is at and what its rounds so far gave; null for one that is done once. */
   private againOf(s: Step): { every: Again['every']; on: number; round: number; next: string | null; late: boolean; past: { round: number; at: number; result: string | null; by: string | null }[] } | null {
     if (s.again === null) return null
@@ -1075,7 +1089,7 @@ export class Projects {
     if (!Array.isArray(v) || v.length > MAX_STEPS) throw new No(`steps must be a list of up to ${MAX_STEPS} steps`)
     const out = v.map((s, i): Draft => {
       if (!isObj(s)) throw new No('a step must be an object')
-      only(s, ['title', 'about', 'who', 'after', 'minutes', 'calls', 'takes', 'hope'])
+      only(s, ['title', 'about', 'who', 'after', 'minutes', 'calls', 'takes', 'hope', 'due', 'due_why', 'again', 'cost'])
       if (s.takes !== undefined && s.takes !== null && !(Array.isArray(s.takes) && s.takes.every((x) => typeof x === 'string'))) throw new No('takes must be a list of files of the project, by id or name')
       const after = s.after === undefined ? (i ? [i - 1] : []) : s.after
       if (!Array.isArray(after) || !after.every((x) => Number.isInteger(x) && x >= 0 && x < v.length && x !== i)) throw new No('after must be the places of other steps in this list, from 0')
@@ -1506,12 +1520,13 @@ export class Projects {
   }
   stepAdd(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('a step must be an object')
-    only(v, ['title', 'about', 'who', 'after', 'minutes', 'calls', 'takes', 'hope', 'namesOk', 'joinOk', 'priority', 'column'])
+    only(v, ['title', 'about', 'who', 'after', 'minutes', 'calls', 'takes', 'hope', 'namesOk', 'joinOk', 'priority', 'column', 'due', 'dueWhy', 'again', 'cost'])
     return this.tx(() => {
       const p = this.openOne(id)
       this.checkNames([String(v.title ?? ''), String(v.about ?? ''), String(v.hope ?? '')], this.team(p), OWNER, v.namesOk)
       const added = this.addStep(p, v, OWNER, (x) => (x === undefined ? leadOf(p) : this.member(p, x, v)), p.endless === 1)
       if (v.priority !== undefined) this.run('UPDATE steps SET priority = ? WHERE id = ?', priorityFrom(v.priority), added.id)
+      this.setLife(p, added, v, OWNER)
       if (p.state === 'planning') this.setState(p, 'planned')
       this.advance(p.id, OWNER)
       if (v.column !== undefined) { this.move(this.project(p.id), this.stepOf(p, added.id), v.column); this.advance(p.id, OWNER) }
@@ -1520,16 +1535,17 @@ export class Projects {
   }
   stepChange(id: unknown, step: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['title', 'about', 'who', 'after', 'minutes', 'words', 'takes', 'hope', 'first', 'on', 'namesOk', 'joinOk', 'priority', 'column', 'due', 'dueWhy', 'again', 'cost', 'paid'])
+    only(v, ['title', 'about', 'who', 'after', 'minutes', 'words', 'takes', 'hope', 'first', 'on', 'namesOk', 'joinOk', 'priority', 'column', 'due', 'dueWhy', 'again', 'cost', 'paid', 'skip'])
     if (v.on !== undefined && v.on !== true) throw new No('on is true, for one that was put aside')
     return this.tx(() => {
       const p = this.openOne(id)
       let s = this.stepOf(p, step)
       // how often it comes back can be said between its rounds too, when it lies with what is done
+      if (v.skip !== undefined) { if (v.skip !== true) throw new No('skip is true'); this.skipRound(p, s, OWNER) }
       if (v.again !== undefined) this.setAgain(p, s, v.again, OWNER)
       // what it costs and that it is paid can be said of one that is done too: a bill comes after
       this.setCost(p, s, v, OWNER)
-      if (Object.keys(v).every((k) => ['again', 'cost', 'paid'].includes(k))) return this.get(p.id)
+      if (Object.keys(v).every((k) => ['again', 'cost', 'paid', 'skip'].includes(k))) return this.get(p.id)
       if (over(s)) throw new No('that step is over', 409)
       if (v.priority !== undefined) this.run('UPDATE steps SET priority = ? WHERE id = ?', priorityFrom(v.priority), s.id)
       if (v.dueWhy !== undefined && v.dueWhy !== null) this.checkNames([String(v.dueWhy)], this.team(p), OWNER, v.namesOk)
@@ -2110,7 +2126,7 @@ export class Projects {
         const named = v.name === undefined || v.name === null || v.name === '' ? null : line(v.name, 'the name of the project', MAX_SHORT)
         if (named && named !== p.name && p.name === short(p.about.trim().split('\n')[0]!, MAX_NAME)) { this.checkNames([named], this.team(p), me, false); this.run('UPDATE projects SET name = ?, code = ? WHERE id = ?', named, codeFor(named), p.id); this.note(p, me, 'named', null, named); this.nameRoom(p, named) }
         if (p.endless) this.putIdeas(p, steps, me)
-        else { this.clearSteps(p); this.putSteps(p, steps, me) }
+        else { this.clearSteps(p); this.putSteps(p, steps, me); const made = this.steps(p); if (made.length === list.length) list.forEach((x, i) => { if (isObj(x)) this.setLife(p, made[i]!, x, me) }) }
         this.setState(p, 'planned')
         this.run('UPDATE projects SET planned_at = ?, gives = ?, plan = plan + 1 WHERE id = ?', this.now(), gives || null, p.id)
         this.begin(p, null, me, from)
@@ -2126,6 +2142,7 @@ export class Projects {
           this.checkNames([String(v.title ?? ''), String(v.about ?? ''), String(v.hope ?? '')], this.team(p), me, false)
           if (p.endless) this.book(p, me, from)
           const s = this.addStep(p, { title: v.title, about: v.about, who: v.who, after: v.after, minutes: v.minutes, calls: v.calls, takes: v.takes, hope: v.hope }, me, who, p.endless === 1 && v.first === true)
+          if (!p.endless) this.setLife(p, s, v, me)
           this.advance(p.id, me)
           return say(p.endless ? `It is number ${s.n} on the list.` : `It is step ${s.n}.`)
         }
