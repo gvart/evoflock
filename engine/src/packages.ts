@@ -8,7 +8,7 @@ import { z } from "zod";
 
 // Packages of npm and PyPI that everyone here shares. They are fetched outside of here and can only be read; what this does is
 // to ask for them, and to lead a folder of its own to them.
-export type PackSet = { kind: "npm" | "python" | "browser"; path: string; packages: string[]; more: number; scripts?: string[] };
+export type PackSet = { kind: "npm" | "python" | "browser" | "voice"; path: string; packages: string[]; more: number; scripts?: string[]; voice?: { id: string; name: string; language: string; speaker?: number; credit?: string } };
 export type PackageReply = { state: "ready" | "asked" | "fetching"; sets?: PackSet[] };
 
 const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };

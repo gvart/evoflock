@@ -64,6 +64,7 @@ export default {
 | `lib/media.js` | `media(files)`: pictures, films, sounds and files of a message; `look` opens one large. A film has the app's own player (`.vpl`), never the browser's `controls` |
 | `lib/artifact.js` | `openText`: a long text or code beside the conversation, or over the page. A web page that was sent (`live`) is shown as it looks, closed in |
 | `lib/voice.js` | records a voice, through the app where there is one |
+| `lib/voice-pick.js` | `voicePick`: voices to listen to and choose one of, on the card that asks for a free voice |
 | `lib/sounds.js` | `whole(src)` fetches a sound whole before it plays, and keeps it |
 | `lib/playing.js` | only one sound or film plays at a time, by itself; a `new Audio()` needs `aloud(el)`, and `hush()` pauses what plays |
 | `lib/copy.js` | `copyText`, also on a page without https |
