@@ -136,7 +136,11 @@ function panel() {
 /** What a card needs of the place it stands in. */
 const CARDS = { draw: () => paint(), href, talkTo: ({ creature: id }) => { const r = roomWith(id); if (r) openHead(id_(r)) } }
 const closer = () => html`<button type="button" aria-label="Close" onclick=${() => shut()}>${icon(DOWN)}</button>`
-async function go(room) { stay.end = true; S.missed = 0; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing() }
+async function go(room) {
+  // what was typed since the last frame is drawn first: the box is emptied only when what it holds is known
+  if (drawn) { cancelAnimationFrame(drawn); drawn = 0; now() }
+  stay.end = true; S.missed = 0; S.seen = false; await boxOf(CARDS, S, room, true).send(() => sendDraft(room)); if (S.open && S.at === String(room)) typing()
+}
 
 let root = null, drawn = 0, stay = stays()
 /** The heads' own place, and the column beside a whiteboard while the chat stands there. */

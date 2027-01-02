@@ -272,6 +272,25 @@ test('the heads open the one chat, and what is written there is sent once', asyn
   expect(wrong).toEqual([])
 })
 
+for (const [where, hash, label] of [['the small chat', '#/c/2', 'Your words'], ['Talk', '#/talk', '']] as const) {
+  test(`what is written and sent within one frame leaves the box of ${where} empty, and the next words go alone`, async ({ page }) => {
+    await enter(page, hash)
+    if (label) await page.getByRole('button', { name: 'Write to Moss' }).click()
+    const words = label ? page.getByLabel(label) : page.locator('#tw')
+    await expect(words).toBeVisible()
+    await words.evaluate((t: HTMLTextAreaElement) => {
+      t.value = 'Quick one'; t.dispatchEvent(new Event('input', { bubbles: true }))
+      t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    const said = (text: string) => (label ? page.getByRole('log') : page.locator('.body:not([inert])')).getByText(text, { exact: true }).first()
+    await expect(said('Quick one')).toBeVisible()
+    await expect(words).toHaveValue('')
+    await words.pressSequentially('And this'); await words.press('Enter')
+    await expect(said('And this')).toBeVisible()
+    await expect(words).toHaveValue('')
+  })
+}
+
 test('pausing works from the page, and can be ended there', async ({ page }) => {
   await enter(page, '#/c/2')
   await page.getByRole('button', { name: 'Pause it for a while' }).click()
