@@ -108,6 +108,8 @@ const drafts = new Map(), nothing = () => ({ ...writing(), /** while something g
 const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
 const KEPT_FILES = 'draft-files', A_WHILE = 20 * 3600_000, brought = () => { try { return JSON.parse(localStorage.getItem(KEPT_FILES) ?? '{}') } catch { return {} } }
 export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) { const l = brought()[room]; drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '', files: Array.isArray(l) ? l.filter((f) => f?.id && f.at > Date.now() - A_WHILE) : [] }) } return d }
+/** What was written in a chat and not sent, for the lists that lead to it; '' when there is nothing. */
+export const unsent = (room) => { if (room === null || room === undefined) return ''; const d = draftOf(room), by = d.edit ? d.before ?? writing() : d; return by.text.trim().replace(/\s+/g, ' ').slice(0, 120) || by.files[0]?.name || '' }
 export function keepDrafts() {
   const all = store(), files = brought()
   for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room]; const l = [...d.before?.files ?? [], ...d.files].filter((f) => f.at); if (l.length) files[room] = l; else delete files[room] }

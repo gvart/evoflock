@@ -1,7 +1,7 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { chat, loadWords, roomOf, takeBack, undoCommand, words } from './chat.js'
+import { chat, loadWords, roomOf, takeBack, undoCommand, unsent, words } from './chat.js'
 import { creature } from './creature.js'
 import { byId, nameOf, refresh } from './house.js'
 import { media } from './media.js'
@@ -107,8 +107,9 @@ export function foundIn(text, q) {
   const bits = text.slice(from, from + 300).split(/([\p{L}\p{N}\p{M}]+)/u)
   return html`${from ? '… ' : ''}${bits.map((w, i) => { const n = i % 2 ? hit(w)?.length : 0; return n ? html`<mark>${[...w].slice(0, n).join('')}</mark>${[...w].slice(n).join('')}` : w })}`
 }
-/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
+/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. What you wrote there and did not send comes first. */
 export function lastSaid(r) {
+  const own = unsent(r.id); if (own) return `Not sent yet: ${own}`
   const m = r.last
   if (!m || m.kind !== 'said') return ''
   const by = m.creature === null ? 'You' : r.kind === 'room' ? nameOf(byId(m.creature)) || m.name || 'Someone' : '', words = m.gone ? 'taken back' : oneLine(m)
