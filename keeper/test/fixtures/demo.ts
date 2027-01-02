@@ -131,7 +131,9 @@ export async function demo(o: { /** the port of a real relay, so that connection
     const home = homeOf(id)
     mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'notes.md'), `# ${s.goal}\n\n${s.note}\n`)
   }
-  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash: hashPassword(DEMO_PASSWORD), clock, ...(o.timeZone ? { timeZone: o.timeZone } : {}), ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.evoflock ? { evoflock: o.evoflock } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
+  // the same after each start, as in a home
+  const passwordHash = hashPassword(DEMO_PASSWORD)
+  const page = (port: number) => startWeb({ port, host: '127.0.0.1', passwordHash, clock, ...(o.timeZone ? { timeZone: o.timeZone } : {}), ...(o.telegram ? { telegram: o.telegram } : {}), ...(o.evoflock ? { evoflock: o.evoflock } : {}), ...(o.outside ? { outside: o.outside } : {}), ...(o.publicDir ? { publicDir: o.publicDir } : {}),
     ...localWeb({ keeperData, creatureData: e.dataDir, socketPath: '/nonexistent', creatureUid: e.owner.uid, roots: c.roots, send: (cmd, creature) => steward.handle(creature === undefined ? cmd : { ...cmd, creature }) }) })
   let web = await page(o.port ?? 0)
   if (o.relay) await startRelay({ dir: join(c.root, 'models'), connections: join(c.root, 'connections'), port: o.relay, host: '127.0.0.1', keyOf: () => null, spend: untouched, asks: join(c.root, 'asks.db'), files: join(c.root, 'files'), uses: join(c.root, 'uses.db'), github: join(c.root, 'github.sealed') })

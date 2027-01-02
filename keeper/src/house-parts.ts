@@ -74,15 +74,15 @@ export async function* pack(dir: string, o: TarOptions = {}): AsyncGenerator<Buf
 }
 
 /** The other way round. The folder must be there. */
-export async function unpack(dir: string, data: AsyncIterable<Buffer>, who?: Owner | null): Promise<void> {
-  const p = spawn('tar', ['-x', '-p', '-S', '-C', dir], { ...as(who), cwd: '/', env: { PATH, LC_ALL: 'C' }, stdio: ['pipe', 'ignore', 'pipe'] })
+/** `without`: names at the top that are not taken from the file, whatever it has. */
+export async function unpack(dir: string, data: AsyncIterable<Buffer>, who?: Owner | null, without: string[] = []): Promise<void> {
+  const p = spawn('tar', ['-x', '-p', '-S', '-C', dir, '--anchored', '--no-wildcards', ...without.flatMap((f) => [`--exclude=./${f}`, `--exclude=${f}`])], { ...as(who), cwd: '/', env: { PATH, LC_ALL: 'C' }, stdio: ['pipe', 'ignore', 'pipe'] })
   const { over, moved } = ended(p, [0], 'the files could not be written')
   try {
     await pipeline(async function* () { for await (const b of data) { yield b; moved() } }, p.stdin!)
   } catch (err) {
-    p.kill('SIGKILL')
-    // when it ended first, it says why
-    if ((err as NodeJS.ErrnoException).code !== 'EPIPE') throw err
+    // it ended first: it says why, or had all it needs, as the last bytes of a tar are only filling
+    if (!['EPIPE', 'ERR_STREAM_PREMATURE_CLOSE'].includes((err as NodeJS.ErrnoException).code ?? '')) { p.kill('SIGKILL'); throw err }
   }
   await over
 }
@@ -104,9 +104,9 @@ export function liveDbs(keeperData: string): string[] {
   const each = existsSync(join(keeperData, 'creatures')) ? readdirSync(join(keeperData, 'creatures')).filter((n) => /^\d+$/.test(n)) : []
   return [...dbs(''), ...dbs('board'), ...each.flatMap((n) => dbs(join('creatures', n)))]
 }
-/** What of the keeper's folder stays where it is: the password of this house, what it is paired with as somebody else's, what
+/** What of the keeper's folder stays where it is: the password of this house and who is signed in, what it is paired with as somebody else's, what
  *  is made for a moment, and the free model, which is fetched again. */
-export const KEEPER_STAYS = ['moving', 'password.json', 'mirror', 'agent', 'nightly.json', 'kept']
+export const KEEPER_STAYS = ['moving', 'password.json', 'sign-ins.json', 'mirror', 'agent', 'nightly.json', 'kept']
 /** Where this home saves itself every night, in the folders of the accounts and of the keys. */
 export const NIGHTLY_STAYS = ['nightly.enc', 'nightly.key']
 export const KEEPER_NEVER = ['*.db-wal', '*.db-shm', '*.db-journal', '*.gguf*', '*.tmp', ...HALVES]

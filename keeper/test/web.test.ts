@@ -6,7 +6,9 @@ import { openBrain } from '../src/brain-read.ts'
 import { writePasswordHash } from '../src/setup.ts'
 import { hashPassword } from '../src/web.ts'
 import { MIGRATIONS } from './fixtures/brain-schema.ts'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { SignIns } from '../src/sign-ins.ts'
 import { join } from 'node:path'
 import { fakeProc } from './fixtures/host.ts'
 import { machineNoise } from './fixtures/noise.ts'
@@ -83,7 +85,63 @@ test('a new password ends every other sign-in, also when it was changed on the c
     writePasswordHash(w.dir, hashPassword('and another one'))
     assert.equal((await get(w, '/api/now', mine)).status, 401)
     assert.equal((await post(w, '/login', { password: 'and another one' })).status, 200)
+    writePasswordHash(w.dir, hashPassword(PASSWORD))
+    assert.equal((await get(w, '/api/now', await login(w))).status, 200, 'whoever signs in first after that stays')
   } finally { await w.close() }
+})
+
+test('a sign-in outlasts a restart of the home, for 30 days; signing out, a new password and a damaged file end it', async () => {
+  const w = await makeWorld({ web: (dir) => ({ keeperData: dir }) }), file = join(w.dir, 'sign-ins.json'), passwordHash = hashPassword(PASSWORD)
+  /** The home after a start: who is in, by their cookies. */
+  const after = async (cookies: string[], o: { at?: number; hash?: string } = {}) => {
+    const { startWeb } = await import('../src/web.ts'), { EventLog } = await import('../src/log.ts')
+    const web = await startWeb({ port: 0, host: '127.0.0.1', passwordHash: o.hash ?? passwordHash, log: new EventLog(join(w.dir, 'events.db')), brainPath: join(w.dir, 'brain.db'), shotsDir: w.dir, backupDir: w.dir, keeperData: w.dir, clock: () => o.at ?? T0, send: async () => ({ ok: true }) })
+    try { return await Promise.all(cookies.map(async (cookie) => (await fetch(`http://127.0.0.1:${web.port}/api/setup`, { headers: { cookie } })).status)) } finally { await web.close() }
+  }
+  try {
+    writePasswordHash(w.dir, passwordHash)
+    const a = await login(w), b = await login(w), kept = readFileSync(file, 'utf8')
+    assert.equal(statSync(file).mode & 0o777, 0o600)
+    for (const c of [a, b]) assert.equal(kept.includes(c.split('=')[1]!), false, 'only its hash')
+    assert.deepEqual(await after([a, b, 'session=nobody', `session=${JSON.parse(kept)[0].is}`]), [200, 200, 401, 401])
+    assert.deepEqual(await after([a], { at: T0 + 30 * DAY_MS - 1 }), [200])
+    assert.deepEqual(await after([a], { at: T0 + 30 * DAY_MS }), [401])
+    // signing out
+    const out = await post(w, '/logout', {}, { cookie: b })
+    assert.match(out.headers.get('set-cookie')!, /^session=; .*Max-Age=0/)
+    assert.equal((await post(w, '/logout', {}, { cookie: a, origin: 'http://evil.example' })).status, 403)
+    assert.deepEqual([(await get(w, '/api/setup', a)).status, (await get(w, '/api/setup', b)).status], [200, 401])
+    assert.deepEqual(await after([a, b]), [200, 401])
+    // a file that can't be read, or is none
+    const good = readFileSync(file, 'utf8'), one = JSON.parse(good)[0]
+    for (const bad of ['', good.slice(0, -3), '{}', 'null', '[null, 5, {}]', JSON.stringify([{ ...one, until: null }]), JSON.stringify([{ ...one, until: '9' }]), JSON.stringify([{ ...one, by: undefined }]), JSON.stringify([{ ...one, is: 5 }])]) {
+      writeFileSync(file, bad)
+      assert.deepEqual(await after([a, 'session=']), [401, 401], bad)
+    }
+    rmSync(file)
+    assert.deepEqual(await after([a]), [401])
+    // a new password while the home stood still, and one chosen in the app
+    writeFileSync(file, good)
+    writePasswordHash(w.dir, hashPassword('set on the computer'))
+    assert.deepEqual(await after([a]), [401])
+    writePasswordHash(w.dir, passwordHash)
+    const mine = await login(w), other = await login(w)
+    assert.equal((await post(w, '/api/setup', { step: 'password', data: { password: 'chosen in the app' } }, { cookie: mine })).status, 200)
+    assert.deepEqual(await after([mine, other]), [200, 401])
+  } finally { await w.close() }
+})
+
+test('when who is signed in cannot be kept, nobody who was signed out comes back', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'signs-')), err = t.mock.method(console, 'error', () => {})
+  const s = new SignIns(dir, 0)
+  s.add('a', 100, 0, 'pw'); s.add('b', 100, 0, 'pw')
+  // a folder in the way: the new list can't be written
+  mkdirSync(join(dir, 'sign-ins.json.tmp'))
+  s.end('a')
+  assert.deepEqual([s.has('a', 1), s.has('b', 1)], [false, true], 'it goes on while it runs')
+  assert.equal(existsSync(join(dir, 'sign-ins.json')), false)
+  assert.ok(err.mock.callCount() > 0)
+  assert.equal(new SignIns(dir, 0, ['pw']).has('b', 1), false)
 })
 
 test('a POST from another origin is refused, and so is a non-JSON body', async () => {

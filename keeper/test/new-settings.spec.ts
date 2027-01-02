@@ -648,3 +648,16 @@ test('a home in another time zone: Home says so, one press takes this device’s
     expect(wrong).toEqual([])
   } finally { await there.close(); if (was === undefined) delete process.env.TZ; else process.env.TZ = was }
 })
+
+test('signing out of this browser asks for the password again, here and nowhere else', async ({ page, browser }) => {
+  await enter(page, '#/app')
+  const there = await browser.newContext(), other = await there.newPage()
+  try {
+    await enter(other, '#/front')
+    await press(page, 'Sign out')
+    await expect(page.getByLabel('Password')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Password')).toBeVisible()
+    expect((await other.request.get(`${house.base}/api/setup`)).status()).toBe(200)
+  } finally { await there.close() }
+})

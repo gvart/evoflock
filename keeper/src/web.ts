@@ -74,6 +74,7 @@ import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
+import { SignIns } from './sign-ins.ts'
 import { ownZone, savedZone } from './zone.ts'
 import { diskTrouble, isFull, wentWrong } from './full.ts'
 import { nightlyPages } from './web-nightly.ts'
@@ -172,7 +173,7 @@ export type WebOptions = {
 type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   /** every caller is already known (the agent's observatory) */
   trusted?: boolean
-  sessions: Map<string, number>
+  sessions: SignIns
   /** a site for one creature of many: no setup and no login of its own */
   scoped?: boolean
   /** every creature's summary, for /api/creatures */
@@ -828,23 +829,20 @@ function makeSite(o: SiteOptions) {
 
   /** A new password ends every sign-in but the one it was chosen from, and those of the house itself, which never end. */
   function onlyHere(mine?: string): void {
-    for (const [t, exp] of sessions) if (t !== mine && exp !== Infinity) sessions.delete(t)
+    sessions.only(mine, mine === undefined ? undefined : passwordNow())
     passwordAt = changedAt()
   }
   // it can also be changed on the computer itself (deploy/get.sh --password)
   const passwordIn = o.globalData ?? o.keeperData
   const changedAt = () => { try { return passwordIn && !o.scoped ? statSync(join(passwordIn, 'password.json')).mtimeMs : 0 } catch { return 0 } }
   let passwordAt = changedAt()
+  const passwordNow = () => (setupData && readPasswordHash(setupData)) || o.passwordHash
 
   function authed(req: IncomingMessage): boolean {
     if (o.trusted) return true
     if (!o.scoped && changedAt() !== passwordAt) onlyHere()
     const token = cookieOf(req)
-    if (!token) return false
-    const exp = sessions.get(token)
-    if (exp === undefined) return false
-    if (exp <= now()) { sessions.delete(token); return false }
-    return true
+    return !!token && sessions.has(token, now())
   }
 
   function latest(type: string | string[]): Event | undefined {
@@ -2026,7 +2024,7 @@ function makeSite(o: SiteOptions) {
     const sending = o.send(body as Command).catch((err): Result => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
     // remembered before the send finishes, so a second click in flight waits for the first
     if (c.do === 'message' && typeof c.text === 'string') {
-      for (const [t] of lastSent) if (!sessions.has(t)) lastSent.delete(t)
+      for (const [t] of lastSent) if (!sessions.has(t, now())) lastSent.delete(t)
       lastSent.set(token, { text: c.text, at: now(), result: sending })
     }
     const result = await sending
@@ -2113,7 +2111,8 @@ function makeSite(o: SiteOptions) {
     // re-check after the await: parallel requests all passed the first check
     if (shut()) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
-    if (typeof pw !== 'string' || ![(setupData && readPasswordHash(setupData)) || o.passwordHash, o.appKeyHash].some((h) => h && checkPassword(pw, h))) {
+    const by = typeof pw === 'string' ? [passwordNow(), o.appKeyHash].find((h) => h && checkPassword(pw, h)) : undefined
+    if (!by) {
       const n = (fails.get(from)?.n ?? 0) + 1
       if (fails.size >= 1000) fails.clear()
       fails.set(from, n >= MAX_FAILS ? { n: 0, until: now() + LOCK_MS } : { n, until: 0 })
@@ -2121,9 +2120,10 @@ function makeSite(o: SiteOptions) {
       return json(res, 401, { ok: false, error: 'wrong password' })
     }
     fails.delete(from)
-    for (const [t, exp] of sessions) if (exp <= now()) sessions.delete(t)
+    // the password was changed on the computer: the others end now, not with the next question, which would be from whoever signs in here
+    if (changedAt() !== passwordAt) onlyHere()
     const token = randomBytes(32).toString('hex')
-    sessions.set(token, now() + SESSION_MS)
+    sessions.add(token, now() + SESSION_MS, now(), by)
     res.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'set-cookie': `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`,
@@ -2176,6 +2176,12 @@ function makeSite(o: SiteOptions) {
     }
 
     if (method === 'POST' && path === '/login') return login(req, res)
+    if (method === 'POST' && path === '/logout') {
+      const token = cookieOf(req)
+      if (token) sessions.end(token)
+      res.setHeader('set-cookie', 'session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+      return json(res, 200, { ok: true })
+    }
     // a new host pairing: it proves it holds a code; no login, few tries
     if (method === 'POST' && path === '/api/hosts/accept' && fed) return accept(req, res)
     if (method === 'GET' && ((path === '/auth/callback' && ownModels) || SIGNED_BACK.includes(path))) return planBack(req, res)
@@ -2936,7 +2942,9 @@ const ELSEWHERE = 'that is not possible yet for a creature on another machine'
 
 /** The observatory: creature 1 at /api/..., every creature also at /api/c/:id/..., one login for all. */
 export function startWeb(o: WebOptions): Promise<Web> {
-  const sessions = new Map<string, number>()
+  // a host agent has no sign-in of its own
+  const signedFrom = o.mtls ? null : o.globalData ?? o.keeperData ?? null
+  const sessions = new SignIns(signedFrom, (o.clock ?? systemNow)(), [(signedFrom && readPasswordHash(signedFrom)) || o.passwordHash, ...(o.appKeyHash ? [o.appKeyHash] : [])])
   const sites = new Map<number, Site>()
   const list = () => o.creatures?.list() ?? [{ id: 1, runtime: 'bare' as const }]
   const purposes = o.keeperData ? new Purposes(o.keeperData) : undefined
@@ -3255,7 +3263,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return { status: r.status, body: await r.json() }
   }
   const telegram = chat && jobs ? new Telegram({ dir: o.keeperData!, call: house, ...o.telegram, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
-  if (telegram) sessions.set(inside, Infinity)
+  if (telegram) sessions.add(inside, Infinity, (o.clock ?? systemNow)())
   const starts = chat && jobs ? new Starts({ db: join(o.keeperData!, 'starts.db'), now: o.clock ?? systemNow, chat: chat.chat, people, jobs, send: (c) => o.send(c), ...(work ? { tickets: { handed: () => work.all().deaf(), hears: (id: number) => work.all().hears(id), again: (id: number, v: { title: string; from: string }) => work.all().ticketAgain(id, v), add: (id: number, v: { title: string; text: string; link: string | null; from: string }) => work.all().ticket(id, v), has: (id: number) => work.all().list().some((p) => p.id === id && !['done', 'ended'].includes(p.state)) } } : {}), ...o.outside, log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } } }) : undefined
   const ownerLog = (payload: Record<string, unknown>) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } }
   const evoflock = o.keeperData && !mtls ? new Evoflock({ dir: o.keeperData, clock: o.clock ?? systemNow, log: ownerLog, ...o.evoflock }) : undefined
