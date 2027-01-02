@@ -10,7 +10,7 @@ import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, face, nameIn, short } from './jobs-parts.js'
 import { pauses, useOf } from './project-card.js'
-import { boardTo, dueSays, inColumn, soonMark } from './project-board.js'
+import { boardTo, coins, dueSays, inColumn, soonMark } from './project-board.js'
 import { sign } from './connections-brands.js'
 import { partOf, stripsNow } from '../lib/extension-strip.js'
 import { says } from '../lib/extension-tiles.js'
@@ -24,6 +24,16 @@ const NUMBERS = { done: 'Done in 7 days', pace: 'Time for a ticket', sentBack: '
 const n_ = (n, one, many) => `${n} ${n === 1 ? one : many}`
 /** Younger than two weeks, there is no whole week before to hold its numbers against: then they say since when it runs. */
 /** Under the board's numbers: the tickets whose day cannot move and is three days away or less, the nearest first. Nothing where there is none. */
+/** The person's own money in the project: paid, promised and what is left of what it may cost them. Only where something costs them. */
+const yourMoney = (cx, p) => {
+  const m = p.money; if (!m) return ''
+  const f = cx.state.budget, all = Math.max(m.budget ?? 0, m.paid + m.promised) || 1, over = m.left !== null && m.left < 0
+  const keep = async (e) => { e.preventDefault(); const n = Number(String(f.n).replace(',', '.')); if (n > 0 && await change(cx, (b) => patch(at(p), b), { body: { budget: n, ...(f.coin.trim() ? { coin: f.coin.trim() } : {}) }, words: 'Kept.' })) cx.set({ budget: null }) }
+  const says = [`${coins(p, m.paid)} paid`, `${coins(p, m.promised)} promised`, m.budget === null ? '' : over ? `${coins(p, -m.left)} over ${coins(p, m.budget)}` : `${coins(p, m.left)} left of ${coins(p, m.budget)}`].filter(Boolean).join(', ')
+  return html`<div class="pom"><h3>Your money</h3><div class="pomb" role="img" aria-label=${says}><i class="pd" style=${`flex:${m.paid}`}></i><i class="pr" style=${`flex:${m.promised}`}></i><i style=${`flex:${Math.max(0, all - m.paid - m.promised)}`}></i></div><p class=${over ? 'bad' : ''}>${says}${over ? html` ${chip('Over', 'bad')}` : ''}</p>
+${f ? html`<form class="pomf" onsubmit=${keep}><label for="pomn">What it may cost you</label><input id="pomn" inputmode="decimal" maxlength="12" value=${f.n} placeholder="5000" oninput=${(e) => { f.n = e.target.value }} required><label for="pomc">In</label><input id="pomc" maxlength="4" value=${f.coin} placeholder="$" oninput=${(e) => { f.coin = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button><button type="button" class="btn xs qt" onclick=${() => cx.set({ budget: null })}>Never mind</button></div></form>`
+    : html`<button type="button" class="tx" onclick=${() => cx.set({ budget: { n: m.budget === null ? '' : String(m.budget), coin: m.coin } })}>${m.budget === null ? 'Say what it may cost you' : 'Change what it may cost you'}</button>`}</div>`
+}
 const closeDays = (cx, p) => { const l = here(p).map((s) => [s, dueSays(s)]).filter(([s, d]) => d && s.due.left <= 3).sort((a, b) => a[0].due.left - b[0].due.left).slice(0, 3); return l.length ? html`<ul class="pod" aria-label="Days that cannot move">${l.map(([s, d]) => html`<li><a href=${boardTo(cx, p, s.id)}>${chip(d[0], d[1])}<span>${s.title}</span></a></li>`)}</ul>` : '' }
 const youngOf = (p) => { const d = Math.floor((Date.now() - (p.startedAt ?? p.createdAt ?? 0)) / 86_400_000); return d >= 14 ? '' : d < 1 ? 'it began today' : `it began ${n_(d, 'day', 'days')} ago` }
 /** A number with what it is held against: [value, comparison, tone]. More done is good, more sent back is not. */
@@ -95,7 +105,7 @@ function panel(cx, p, x, w) {
   if (x.kind === 'waits') return w.length ? '' : card(PANELS.waits, html`<p class="pos">Nothing waits for you</p><p class="sm">${open ? 'What the team asks, and every result that needs your yes, stands here.' : 'The project is over.'}</p>`)
   if (x.kind === 'board') {
     const l = p.columns.map((c) => [c, inColumn(p, c).length]), n = all.length
-    return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>${closeDays(cx, p)}` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
+    return card(PANELS.board, n ? html`<div class="pob" role="img" aria-label=${l.map(([c, k]) => `${c.name} ${k}`).join(', ')}>${l.filter(([, k]) => k).map(([c, k]) => html`<i class=${c.kind} style=${`flex:${k}`}></i>`)}</div><ul class="pol">${l.map(([c, k]) => html`<li><i class=${c.kind} aria-hidden="true"></i><span>${c.name}</span><b>${k}</b></li>`)}</ul>${closeDays(cx, p)}${yourMoney(cx, p)}` : html`<p class="sm">No tickets yet. Write the first one on the board.</p>`, { to: { href: boardTo(cx, p), name: 'Open the board' } })
   }
   if (x.kind === 'lately') { const l = (cx.data.log ?? []).slice(0, LATELY); return card(PANELS.lately, l.length ? html`<ol class="poh">${l.map((e) => { const s = p.steps.find((y) => y.n === e.step); return html`<li><small>${when(e.at)}</small><span>${happened(p, e)}${s ? html`: <a href=${boardTo(cx, p, s.id)}>${short(s.title, 60)}</a>` : ''}</span></li>` })}</ol>` : html`<p class="sm">Nothing happened yet. What the team does is told here.</p>`) }
   if (x.kind === 'team') return card(PANELS.team, p.team.length ? html`${queueLine(cx, p)}<ul class="pot">${p.team.map((m) => { const s = all.find((y) => y.who?.id === m.id && y.state === 'working') ?? all.find((y) => y.who?.id === m.id && ['asks', 'stuck', 'shown'].includes(y.state)) ?? all.find((y) => y.who?.id === m.id && y.state === 'ready'), role = p.lead?.id === m.id ? 'Leads' : ROLE[p.roles.find((r) => r.who.id === m.id)?.role] ?? ''

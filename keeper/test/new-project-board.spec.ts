@@ -579,3 +579,36 @@ test('a ticket comes back when its person says so: the choice is one quiet line 
   await page.getByRole('option', { name: 'No, it is done once', exact: true }).click()
   await expect.poll(() => P.get(id).steps[0]!.again).toBeNull()
 })
+
+test('what a ticket costs its person is one quiet line until it costs something; then the ticket says paid or promised and the Overview counts it against what the project may cost', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour party', about: 'A party', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Book the hall', who: 2, after: [] }, { title: 'Order the cake', who: 3, after: [] }] }).id
+  P.start(id)
+  const [hall, cake] = P.get(id).steps
+  P.stepChange(id, cake!.id, { cost: 300 }); P.stepChange(id, cake!.id, { paid: true })
+  await enter(house, page, `#/projects/${id}/board/${hall!.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Costs you')
+  await about.getByRole('button', { name: 'Say what it costs you' }).click()
+  await about.getByLabel('What it costs you').fill('1200')
+  await about.getByRole('button', { name: 'Keep it' }).click()
+  await expect(about).toContainText('$1,200')
+  await expect(about).toContainText('Promised')
+  await about.getByRole('button', { name: 'It is paid' }).click()
+  await expect(about.getByRole('button', { name: 'Not paid yet' })).toBeVisible()
+  expect(P.get(id).steps[0]!.cost).toEqual({ amount: 1200, paid: true })
+  P.stepChange(id, hall!.id, { paid: false })
+  // the Overview: paid, promised, and once it is said, what is left of what it may cost
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}`)
+  const money = page.locator('.pom')
+  await expect(money).toContainText('$300 paid, $1,200 promised')
+  await expect(async () => { await money.getByRole('button', { name: 'Say what it may cost you' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  await money.getByLabel('What it may cost you').fill('2000')
+  await money.getByRole('button', { name: 'Keep it' }).click()
+  await expect(money).toContainText('$300 paid, $1,200 promised, $500 left of $2,000')
+  // the board's card says what is still to pay, and nothing on the one that is paid
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbc').filter({ hasText: 'Book the hall' })).toContainText('$1,200 to pay')
+  await expect(page.locator('.pbc').filter({ hasText: 'Order the cake' })).not.toContainText('to pay')
+})

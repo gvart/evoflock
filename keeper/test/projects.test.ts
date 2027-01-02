@@ -1613,3 +1613,33 @@ test('a ticket that comes back is one ticket with counted rounds: done, it stand
   act(1, 'ticket', { step: 1, again: { every: 'days', on: 2 } }); assert.equal(at().again!.next, day(2))
   act(1, 'ticket', { step: 1, again: null }); assert.equal(at().again, null)
 })
+
+test('a project keeps count of its person\'s own money: what a ticket costs them, paid or promised, against what it may cost; rounds that were paid stay in the sum', () => {
+  const { all, act, now } = world()
+  const p = all.start(all.create({ name: 'Wedding', team: [1, 2], lead: 1, most: 5, show: 'end', steps: [{ title: 'Book the hall', who: 2, after: [] }, { title: 'Pay the band each month', who: 2, after: [] }] }).id)
+  const at = (n: number) => step(all, p.id, n), money = () => all.get(p.id).money
+  assert.deepEqual([money(), at(1).cost], [null, null], 'nothing of it until something costs them')
+  all.stepChange(p.id, at(1).id, { cost: 1200 })
+  assert.deepEqual([at(1).cost, money()], [{ amount: 1200, paid: false }, { coin: '$', budget: null, paid: 0, promised: 1200, left: null }])
+  assert.throws(() => all.stepChange(p.id, at(1).id, { cost: -5 }), /above 0/)
+  assert.throws(() => all.stepChange(p.id, at(2).id, { paid: true }), /what it costs first/)
+  all.change(p.id, { budget: 5000, coin: '€' })
+  assert.throws(() => all.change(p.id, { coin: '12' }), /sign or letters/)
+  // whoever is in charge notes a cost too; nobody else
+  act(1, 'ticket', { step: 2, cost: 300.5 })
+  assert.throws(() => act(2, 'ticket', { step: 2, cost: 1 }), /in charge/)
+  all.stepChange(p.id, at(1).id, { paid: true })
+  assert.deepEqual(money(), { coin: '€', budget: 5000, paid: 1200, promised: 300.5, left: 3499.5 })
+  assert.ok(all.log(p.id).some((l) => l.what === 'cost' && l.words === '1200 paid'))
+  // a done ticket can still be paid: the bill comes after
+  act(2, 'take', { step: 2 }); act(2, 'hand_in', { step: 2, text: 'Asked for the bill.' })
+  if (at(2).state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  all.stepChange(p.id, at(2).id, { again: { every: 'days', on: 1 } }); all.stepChange(p.id, at(2).id, { paid: true })
+  assert.equal(money()!.paid, 1500.5)
+  // its next round costs the same, promised anew, and what was paid stays counted
+  now.t += 86_400_000; all.settle()
+  assert.deepEqual([at(2).again!.round, at(2).cost, money()!.paid, money()!.promised], [2, { amount: 300.5, paid: false }, 1500.5, 300.5])
+  // over what it may cost: left goes below nothing
+  all.stepChange(p.id, at(1).id, { cost: 4000 }); assert.equal(money()!.left, 5000 - 4000 - 300.5 - 300.5)
+  all.stepChange(p.id, at(1).id, { cost: null }); assert.equal(at(1).cost, null)
+})
