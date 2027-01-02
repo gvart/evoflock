@@ -3,8 +3,8 @@
 import { creature, drafted } from '../lib/creature.js'
 import { byId, house, living, nameOf, reachWords, stateOf, waitsIn } from '../lib/house.js'
 import { head, live, num, segs, whose } from '../lib/parts.js'
-import { OVER, shared } from '../lib/places.js'
-import { chat, roomWith } from '../lib/chat.js'
+import { OVER, shared, talks } from '../lib/places.js'
+import { chat, roomName, roomOf, roomWith } from '../lib/chat.js'
 import { flat } from '../lib/rich.js'
 import { allWaiting, countOf, linkTo, MANY } from '../lib/waiting.js'
 import { atWork, doing } from '../lib/trainings.js'
@@ -56,6 +56,11 @@ function agent(cx, c, row) {
   const entry = row && has('talk') ? allWaiting().find((x) => x.e.items.some((i) => String(i.id) === String(c.id))) : null
   return tile(`c${c.id}`, entry ? linkTo(entry.e) : fresh ? cx.href('talk', { sub: roomWith(c.id).id }) : cx.href('home', { c: c.id }), `${nameOf(c)}, ${asks ? 'needs you' : wrote ? says : st.word}`, html`${whose({ sign: creature(c, 22, { awake: c.awake }), name: nameOf(c), from: c.home ? 'looks after your home' : c.temp ? `here for ${c.temp.work}` : '', right })}${big(asks ? (first?.kind === 'failed' ? 'Can’t work' : 'Waits for your answer') : wrote ? says : cap(st.word), words ? '' : reachWords(c))}${words ? (own ? voice(words) : html`<span class="fr-v">${words}</span>`) : ''}`, row || on || fresh ? '' : 'calm')
 }
+/** A room of several in which something was written since you were there: how much, and the last words. */
+function room(cx, r) {
+  const last = r.last, by = last && last.kind === 'said' && !last.gone ? byId(last.creature) : null, says = r.unread > 1 ? `${r.unread} new messages` : '1 new message', words = by ? opening(last.text) : '', who = by ?? byId(r.members[0]?.creature)
+  return tile(`r${r.id}`, cx.href('talk', { sub: r.id }), `Room ${roomName(r)}, ${says}`, html`${whose({ sign: who ? creature(who, 22, { awake: who.awake }) : icon('talk', 20), name: roomName(r), from: by ? `${nameOf(by)} wrote last` : 'room', right: html`<span class="k-chip on">New</span>` })}${big(says, '')}${words ? voice(words) : ''}`)
+}
 /** Agents that stopped and ask nothing else: many at once have one cause, and are one tile; Everything starts them again. */
 const halted = (row) => !!row && row.reasons.some((x) => x.what === 'stopped') && row.reasons.every((x) => x.what === 'stopped' || x.kind === 'wrote')
 /** `all`: how many stopped, with those that have a tile of their own because they ask for something else too. */
@@ -72,7 +77,8 @@ function project(cx, x) {
   const plain = AT[p.state] ?? (p.state === 'planned' ? (p.endless ? 'Its list waits for you' : 'The plan waits for your yes') : now?.title ?? farSays(p)), answer = waits && p.state !== 'planned' ? (n === 1 ? '1 waits for you' : `${n} wait for you`) : plain
   const of = p.endless ? 0 : p.of ?? 0, done = p.done ?? 0, going = now?.state === 'working'
   const l = (p.steps ?? []).filter((s) => s.state !== 'dropped'), drawn = of > 0 && of <= 16 ? segs(l.length === of ? l.map(p.state === 'planned' ? () => '' : pieceOf) : Array.from({ length: of }, (_v, i) => (i < done ? 'ok' : i === done && going ? 'go' : '')), `${done} of ${of} ${board ? 'tickets' : 'steps'} done`) : ''
-  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, sinceSays(p) || (answer === plain ? farSays(p) : waiting.length > 1 ? several(waiting) : plain))}${drawn}`)
+  const fresh = has('talk') && !p.alone ? roomOf(x.room)?.unread ?? 0 : 0, under = [sinceSays(p) || (answer === plain ? farSays(p) : waiting.length > 1 ? several(waiting) : plain), fresh ? many(fresh, 'new message') : ''].filter(Boolean).join(', ')
+  return tile(x.key, cx.href('projects', { sub: p.id }), `Project ${p.name}`, html`${whose({ sign: icon('jobs', 20), name: p.name, from: p.endless ? 'without an end' : going || waits ? '' : 'project', right: waits ? html`<span class="k-chip need">Needs you</span>` : going ? live('At work') : '' })}${big(answer, under)}${drawn}`)
 }
 function training(cx, l) {
   return tile(`t${l.name}`, cx.href('train'), `${l.name}, in training`, html`${whose({ sign: drafted(l.name, 22), name: l.name, from: 'in the Lab', right: live('Trains') })}${big('In training', doing(l))}`)
@@ -104,7 +110,7 @@ export default {
   view(cx) {
     const all = living().filter((c) => !c.onTask), needy = new Map((house.needs?.creatures ?? []).map((r) => [String(r.id), r]))
     const agents = [...all].sort((a, b) => Number(needy.has(String(b.id))) - Number(needy.has(String(a.id))) || Number(unread(b) > 0) - Number(unread(a) > 0) || Number(!!b.awake) - Number(!!a.awake))
-    const off = agents.filter((c) => halted(needy.get(String(c.id)))), down = off.length >= MANY ? off : [], up = agents.filter((c) => !down.includes(c)), asking = up.filter((c) => needy.has(String(c.id))).length
+    const off = agents.filter((c) => halted(needy.get(String(c.id)))), down = off.length >= MANY ? off : [], up = agents.filter((c) => !down.includes(c)), wrote = talks().map((t) => roomOf(t.room)).filter((r) => r?.unread).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0)), hurry = up.slice(0, SOME).filter((c) => needy.has(String(c.id)) || unread(c) > 0).length, asking = up.filter((c) => needy.has(String(c.id))).length
     // also those that one agent does alone, which the menu lists with that agent
     const projects = [...shared(), ...(house.projects ?? []).filter((p) => p.alone && !OVER.includes(p.state)).map((p) => ({ key: `p${p.id}`, room: p.room, project: p }))], lines = has('lab') ? (house.training?.lines ?? []).filter(atWork) : []
     const waits = waitsNow(), awake = all.filter((c) => c.awake).length
@@ -114,7 +120,7 @@ export default {
     const home = arranged()?.home, kinds = inOrder(KINDS, home)
     const by = {
       waits: () => waiting(cx),
-      agents: () => { const l = up.slice(0, SOME).map((c) => agent(cx, c, needy.get(String(c.id)))); if (down.length) l.splice(Math.min(asking, l.length), 0, stopped(cx, down, agents.filter((c) => needy.get(String(c.id))?.reasons.some((x) => x.what === 'stopped')).length)); return l },
+      agents: () => { const l = up.slice(0, SOME).map((c) => agent(cx, c, needy.get(String(c.id)))); l.splice(hurry, 0, ...wrote.slice(0, SOME).map((r) => room(cx, r))); if (down.length) l.splice(Math.min(asking, l.length), 0, stopped(cx, down, agents.filter((c) => needy.get(String(c.id))?.reasons.some((x) => x.what === 'stopped')).length)); return l },
       projects: () => html`${projects.slice(0, SOME).map((x) => project(cx, x))}`,
       trainings: () => lines.map((l) => training(cx, l)),
       better: () => few(team?.better).map((b) => better(cx, b)),
