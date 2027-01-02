@@ -14,7 +14,7 @@ import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory, type Creature } from './observatory.ts'
-import { isOlder, serveOwnPages, versionOf } from './pages.ts'
+import { aheadKey, isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
@@ -223,8 +223,21 @@ async function openHouse(origin: string, place: string, turn: number): Promise<v
   const mine = app.getVersion(), [version] = await Promise.all([homes.isHere(origin) ? mine : versionOf(origin, fetcher), ownPages()])
   if (!main || turn !== opening) return
   if (version !== undefined && isOlder(version, mine)) { if (old?.origin !== origin || !old.updating) isOld(origin, version) } else old = null
+  void houseAhead(origin, version)
   if (old && (old.updating || settings.now.oldFine !== fineKey(old))) return showOld()
   main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
+}
+/** The house is newer than this app, for example brought up to date from another computer while this app was open. The app's
+ *  own page still works with it, and misses what is new: said once, and the app looks for its own newer version at once. */
+async function houseAhead(origin: string | null, known?: string | null): Promise<void> {
+  if (origin === null) return
+  const version = known !== undefined ? known : await versionOf(origin, fetcher)
+  if (origin !== settings.now.origin) return
+  const key = aheadKey(origin, version, app.getVersion(), settings.now.toldAhead)
+  if (!key) return
+  settings.set({ toldAhead: key })
+  tell('Your Evoflock at home is newer than this app', `It runs ${version}, this app is ${app.getVersion()}. Everything works as before. Update the app to see what is new.`, () => { void lookNow().then(() => showPrefs()) })
+  if (settings.now.lookForUpdates) void lookNow()
 }
 const fineKey = (o: { origin: string; version: string | null }) => [o.origin, o.version ?? '', app.getVersion()].join(' ')
 function showOld(): void {
@@ -753,7 +766,7 @@ async function start(): Promise<void> {
   screen.on('display-metrics-changed', placeEdge)
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
-  setInterval(() => void lookByItself(), 3_600_000)
+  setInterval(() => { void lookByItself(); void houseAhead(settings.now.origin) }, 3_600_000)
   setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
   if (startedByComputer() && settings.now.origin !== null && !wanted) changed(); else showMain()
   // it may have been stopped with the computer, or be older than this app

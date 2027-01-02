@@ -1,0 +1,92 @@
+// The real app when things around it go wrong: the line to the house drops and comes back, the app is started twice, and
+// the house is newer than the app.
+//   xvfb-run -a node --test test/conditions.it.ts
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer as createHttp } from 'node:http'
+import { createServer, connect, type Server, type Socket } from 'node:net'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { makeWorld, PASSWORD, type World } from '../../keeper/test/fixtures/seed.ts'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const data = mkdtempSync(join(tmpdir(), 'desk-cond-'))
+let w: World, app: ElectronApplication, line: Server, base = ''
+const open = new Set<Socket>()
+let port = 0
+/** The line between the app and its house: up, or cut with everything on it. */
+async function up() {
+  const to = Number(new URL(w.base).port)
+  line = createServer((s) => { const t = connect(to, '127.0.0.1'); open.add(s); open.add(t); s.pipe(t); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
+  line.listen(port, '127.0.0.1'); await once(line, 'listening'); port = (line.address() as { port: number }).port
+}
+async function cut() { for (const s of open) s.destroy(); await new Promise((r) => line.close(r)) }
+async function page(part: string): Promise<Page> {
+  for (let i = 0; i < 100; i++) { const p = app.windows().find((x) => x.url().includes(part)); if (p) return p; await new Promise((r) => setTimeout(r, 100)) }
+  throw new Error(`no window with ${part}: ${app.windows().map((x) => x.url()).join(', ')}`)
+}
+const shot = async (p: Page, name: string) => { if (process.env.SHOTS) { mkdirSync(process.env.SHOTS, { recursive: true }); await p.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }).catch(() => {}) } }
+
+before(async () => {
+  w = await makeWorld({ settings: true })
+  writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
+  await up(); base = `http://127.0.0.1:${port}`
+  writeFileSync(join(data, 'app.json'), JSON.stringify({ lookForUpdates: false, origin: base }))
+  app = await _electron.launch({ args: ['--no-sandbox', `--user-data-dir=${data}`, ROOT] })
+})
+after(async () => { await app?.close().catch(() => {}); await cut().catch(() => {}); await w?.close() })
+
+const OFF = 'Evoflock doesn’t answer. This is how it was.'
+const bar = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[role=status],[role=alert]')].map((e) => (e as HTMLElement).innerText.trim()).filter(Boolean).join(' | '))
+
+test('the line to the house drops while the window is open: the page says so and stays, and when the line is back the notice goes by itself', async () => {
+  const p = await page(base)
+  await p.waitForSelector('#in:not([hidden]) #pw'); await p.fill('#pw', PASSWORD); await p.click('#in button[type="submit"]'); await p.waitForSelector('#page h1')
+  const title = await p.textContent('#page h1')
+  await cut()
+  await p.waitForFunction((off) => [...document.querySelectorAll('[role=status],[role=alert]')].some((e) => (e as HTMLElement).innerText.includes(off)), OFF, { timeout: 30_000 })
+  await shot(p, 'line-cut')
+  // the window stays where it was, with what it showed: it is not sent to the page that asks for an address
+  await new Promise((r) => setTimeout(r, 3000))
+  assert.deepEqual(app.windows().map((x) => x.url().split('#')[0]), [`${base}/`])
+  assert.equal(await p.textContent('#page h1'), title)
+  await up()
+  await p.waitForFunction((off) => ![...document.querySelectorAll('[role=status],[role=alert]')].some((e) => (e as HTMLElement).innerText.includes(off)), OFF, { timeout: 40_000 })
+  assert.doesNotMatch(await bar(p), /doesn’t answer/)
+  // still signed in: the house answers the page's questions as before
+  assert.equal(await p.evaluate(() => fetch('/api/creatures').then((r) => r.status)), 200)
+})
+
+test('started a second time, the app does not run twice: the second one ends and the first shows its window', async () => {
+  await app.evaluate(({ BrowserWindow }) => { for (const b of BrowserWindow.getAllWindows()) b.hide() })
+  const second = spawn(join(ROOT, 'node_modules/electron/dist/electron'), ['--no-sandbox', `--user-data-dir=${data}`, ROOT], { stdio: 'ignore' })
+  const code = await Promise.race([once(second, 'exit').then(([c]) => c), new Promise((r) => setTimeout(r, 20_000, 'still running'))])
+  if (code === 'still running') second.kill('SIGKILL')
+  assert.equal(code, 0)
+  for (let i = 0; i < 50 && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((b) => b.isVisible()))); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((b) => b.isVisible()).map((b) => b.webContents.getURL().split('#')[0])), [`${base}/`])
+})
+
+test('a house that was brought to a newer version than the app while the app was open: the app notes it once, and goes on working', async () => {
+  const kept = () => JSON.parse(readFileSync(join(data, 'app.json'), 'utf8')) as { toldAhead?: string | null }
+  assert.equal(kept().toldAhead ?? null, null)
+  await cut()
+  // the same address now answers as a newer house would
+  const newer = createHttp((q, r) => { r.setHeader('content-type', q.url === '/' ? 'text/html' : 'application/json'); r.setHeader('x-evoflock-version', '99.1.0'); r.statusCode = q.url === '/' ? 200 : 401; r.end(q.url === '/' ? '<title>Observatory</title>' : '{}') }).listen(port, '127.0.0.1')
+  await once(newer, 'listening')
+  try {
+    // the window is asked for again, as a press on the icon does
+    await app.evaluate(({ app: a }) => { a.emit('second-instance', {}, ['evoflock', 'evoflock://agents/@ada-l/marlow/v/3']) })
+    const want = `${base} 99.1.0 ${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version}`
+    for (let i = 0; i < 100 && kept().toldAhead !== want; i++) await new Promise((r) => setTimeout(r, 100))
+    assert.equal(kept().toldAhead, want)
+    // the window still shows the house, not a page of the app that stops the person
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.deepEqual(app.windows().map((x) => x.url().split('#')[0]), [`${base}/`])
+  } finally { newer.closeAllConnections(); await new Promise((r) => newer.close(r)); await up() }
+})
