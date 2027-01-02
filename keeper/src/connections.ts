@@ -433,7 +433,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     const iconOf = (x: Connection): string => (x.kind === BOXED ? 'spark' : itsKind(x).icon)
     const save = (next: Partial<Store>) => { s = { ...s, ...next }; saveStore(dir, s) }
     const known = (): Connection => { const x = s.connections.find((y) => y.id === c.id); if (!x) throw new Refused(404, 'no such connection'); return x }
-    const put = (x: Connection) => { save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) }); /* it was signed in again or changed: what failed before is asked at once */ readers.get(dir)?.reads.mended(x.id) }
+    const put = (x: Connection) => { save({ connections: s.connections.map((y) => (y.id === x.id ? x : y)) }); /* it was signed in again or changed: what failed before is asked at once */ readers.get(dir)?.reads.mended(x.id); if (relay) void ofRelay(relay, `?mended=${x.id}`).catch(() => {}) }
     /** What an extension lets a person choose once for the whole connection, in the order of its file: a later one may want an earlier one. */
     const choosable = (p: Extension, project = false) => Object.entries(p.choose ?? {}).filter(([, ch]) => (ch.per === 'project') === project)
     const numbered = (v: unknown): number | undefined => { if (v === undefined) return undefined; if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 1e9) throw new Refused(400, 'project must be the number of a project'); return v as number }
@@ -472,11 +472,11 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
       case 'connection-list': {
         const here = living().filter((p) => !p.over)
         // the list is there also when the relay is not
-        const today = s.connections.length && relay ? await ofRelay(relay, '').then((v) => v.today as Record<string, Today>, () => null) : null
+        const told = s.connections.length && relay ? await ofRelay(relay, '').then((v) => v, () => null) : null, today = told && (told.today as Record<string, Today>), over = Array.isArray(told?.ended) ? told.ended as string[] : []
         return yes({
           connections: s.connections.map((x) => {
             const k = kindFor(x)
-            const p = extensionsHere().find((e) => fits(e, x)), silent = readers.get(dir)?.reads.wants(x.id)
+            const p = extensionsHere().find((e) => fits(e, x)), silent = over.includes(x.id) ? 'ended' as const : readers.get(dir)?.reads.wants(x.id)
             return { ...about(x), ...(silent ? { silent } : {}), ...(p && (p.cards?.length || p.widget || p.first || choosable(p).length) ? { adds: { first: !!p.first, name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),

@@ -124,6 +124,11 @@ test('YouTube and Google Calendar: with the app of Evoflock, one connection per 
   assert.match((await h.use(cal.connect!.about!.id, 'search', { q: 'dentist' })).text, /found dentist/)
   h.s.ended = true; h.s.forget()
   assert.match((await h.tried(id)).say, /sign.in.*(ended|again)/i)
+  // an agent that uses it is told so, and from then on the list of connections says it: the person sees it without any extension
+  const told = await h.use(id, 'my_channel').then((r) => `${r.status} ${r.text}`, (e: Error) => e.message)
+  assert.match(told, /sign-in at .* has ended/)
+  assert.deepEqual((await h.list()).map((x) => [x.id === id, x.silent]).filter(([mine]) => mine), [[true, 'ended']])
+  assert.equal((await h.list()).find((x) => x.id !== id)?.silent, undefined, 'no other connection is blamed')
   assert.deepEqual([...kindsHere(h.x.dir)].filter((k) => /tube|cal/.test(k)).sort(), ['calendar', 'youtube'])
   // removing it ends it at Google too, also when that cannot be reached or was over already
   const n = h.s.revoked.length, two = (await h.list()).find((x) => x.name === 'Second')!.id

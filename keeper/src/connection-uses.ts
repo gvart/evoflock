@@ -20,6 +20,7 @@ export function openUses(file: string, o: { zone(): string; now(): number }) {
   db.exec(`PRAGMA busy_timeout = 2000; PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS uses (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, connection TEXT NOT NULL, at INTEGER NOT NULL, does TEXT, method TEXT NOT NULL, path TEXT NOT NULL, file TEXT, status INTEGER, cost INTEGER NOT NULL, ask TEXT);
     CREATE TABLE IF NOT EXISTS branches (repo INTEGER NOT NULL, branch TEXT NOT NULL, creature INTEGER NOT NULL, life INTEGER NOT NULL, PRIMARY KEY (repo, branch)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS ended (connection TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS uses_connection ON uses(connection, at)`)
   const today = () => dayStart(o.now(), o.zone())
   const spent = (connection: string) => (db.prepare('SELECT coalesce(sum(cost), 0) AS n FROM uses WHERE connection = ? AND at >= ?').get(connection, today()) as { n: number }).n
@@ -42,6 +43,12 @@ export function openUses(file: string, o: { zone(): string; now(): number }) {
     /** Under which name the answer to a question was kept, which is known only later. */
     keptAs: (creature: number, life: number, ask: string, file: unknown): void => { db.prepare('UPDATE uses SET file = ? WHERE ask = ? AND creature = ? AND life = ?').run(oneLine(file, 300), ask, creature, life) },
     left: (connection: string, money: Money): number => Math.max(0, usd(nano(money.day) - spent(connection))),
+    /** A service said that the sign-in of this connection has ended, or it answered again: kept, so that it is known after a restart. */
+    signIn(connection: string, over: boolean): void {
+      if (over) db.prepare('INSERT OR IGNORE INTO ended (connection, at) VALUES (?, ?)').run(connection, o.now()); else db.prepare('DELETE FROM ended WHERE connection = ?').run(connection)
+    },
+    /** The connections whose sign-in has ended and that did not answer since. */
+    ended: (): string[] => (db.prepare('SELECT connection FROM ended ORDER BY at').all() as { connection: string }[]).map((r) => r.connection),
     today(): Record<string, Today> {
       return Object.fromEntries((db.prepare('SELECT connection, count(does) AS uses, sum(cost) AS cost FROM uses WHERE at >= ? GROUP BY connection').all(today()) as { connection: string; uses: number; cost: number }[]).map((r) => [r.connection, { uses: r.uses, cost: usd(r.cost) }]))
     },

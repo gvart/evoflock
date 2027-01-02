@@ -176,7 +176,30 @@ export async function tryConnection(c: Connection, ms: number): Promise<{ ok: bo
 }
 /** Makes one call. `may`: what is allowed now, or else what the connection says; `free`: anything, for a test by a person or
  *  after their yes. */
+/** Where it is kept that a sign-in ended: set where the uses are kept. Without it nothing is noted. */
+let signIns: { /** null until what was kept could be read */ over: Set<string> | null; store(): Uses | null } | null = null
+const ENDED = /sign-in at .{1,80} has ended|has to sign in again/
+/** Notes what a call told about the sign-in of its connection: ended when the service said so, fine when it answered. */
+function noteSignIn(c: Connection, err?: unknown): void {
+  if (!signIns) return
+  const over = err instanceof Refused && ENDED.test(err.message)
+  if (err !== undefined && !over) return
+  try {
+    const all = signIns.store()
+    if (!all) return
+    const known = (signIns.over ??= new Set(all.ended()))
+    if (over === known.has(c.id)) return
+    all.signIn(c.id, over); if (over) known.add(c.id); else known.delete(c.id)
+  } catch { /* then it is said at the next call */ }
+}
+/** Makes one call, and notes whether the sign-in of its connection still holds. */
 export async function callWith(c: Connection, a: Call, o: How = {}): Promise<Answer> {
+  let r: Answer
+  try { r = await callOnce(c, a, o) } catch (err) { noteSignIn(c, err); throw err }
+  if (r.status < 400) noteSignIn(c)
+  return r
+}
+async function callOnce(c: Connection, a: Call, o: How = {}): Promise<Answer> {
   const use = kindFor(c)?.use, may = o.free ? 'alone' : o.may ?? c.may
   if (!use) throw new Refused(409, 'this connection cannot be used yet')
   if (!METHODS.includes(a.method)) throw new Refused(400, `method must be one of ${METHODS.join(', ')}`)
@@ -287,6 +310,7 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
   // when nobody can say, nothing is done
   const fromElsewhere = (creature: number) => { try { return strange(creature) } catch (err) { console.error('connections:', (err as Error).message); throw new Refused(503, 'your connections cannot be used right now') } }
   /** Whether it pushed that branch, in the life it is in. */
+  signIns = { over: null, store: uses }
   const mineOf = (creature: number, life: number) => (repo: number, branch: string) => { const by = uses()?.branches.ownerOf(repo, branch); return by?.creature === creature && by.life === life }
   const heldOf = (creature: number) => (id: string) => files()?.find(creature, id) ?? null
   /** What the teams allow at GitHub, as the home told it last; and the pull requests that take one back, which were made here. It is not kept: the home says it again every half minute. */
@@ -435,7 +459,10 @@ export function connectionRoutes(dir: string, asks: () => Asks | null = () => nu
       const all = uses()
       if (!all) throw new Refused(503, 'what was done cannot be read')
       const q = new URLSearchParams(query), of = q.get('of'), before = q.get('before')
-      return json(res, of === null ? { today: all.today() } : { uses: all.of(of, before === null ? null : Number(before)) })
+      // the person signed in again or changed it: what was noted of its sign-in is forgotten
+      const mended = q.get('mended')
+      if (mended !== null) { all.signIn(mended, false); signIns?.over?.delete(mended); return json(res, {}) }
+      return json(res, of === null ? { today: all.today(), ended: all.ended() } : { uses: all.of(of, before === null ? null : Number(before)) })
     }
     // what a person looks at of GitHub, asked here because here is the newest key
     const [, one, what] = /^\/github\/([a-z0-9]{1,40})\/(projects|news|try)$/.exec(address) ?? []
