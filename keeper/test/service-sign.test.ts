@@ -129,6 +129,14 @@ test('YouTube and Google Calendar: with the app of Evoflock, one connection per 
   assert.match(told, /sign-in at .* has ended/)
   assert.deepEqual((await h.list()).map((x) => [x.id === id, x.silent]).filter(([mine]) => mine), [[true, 'ended']])
   assert.equal((await h.list()).find((x) => x.id !== id)?.silent, undefined, 'no other connection is blamed')
+  // the person signs in again: nothing is said of it any more, and it works
+  h.s.ended = false
+  const second = h.s.who; h.s.who = { ...h.s.who, id: 'UC1', title: 'Tide and Clock' }
+  { const again = await h.press({ id, kind: undefined, port: 8080 }); assert.ok(again.ok, again.error) }
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal((await h.list()).find((x) => x.id === id)?.silent, undefined)
+  assert.equal(JSON.parse((await h.use(id, 'my_channel')).text).name, 'Tide and Clock')
+  h.s.who = second
   assert.deepEqual([...kindsHere(h.x.dir)].filter((k) => /tube|cal/.test(k)).sort(), ['calendar', 'youtube'])
   // removing it ends it at Google too, also when that cannot be reached or was over already
   const n = h.s.revoked.length, two = (await h.list()).find((x) => x.name === 'Second')!.id
