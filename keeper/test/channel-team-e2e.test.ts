@@ -10,7 +10,10 @@ import { tube } from './fixtures/youtube.ts'
 
 /** Evo looks after the home; Lena leads, Pia makes, Cleo checks and Otto posts. Vox speaks and Cut edits: both come only for a task. */
 async function world(t: TestContext) {
-  const now = { t: Date.now() }
+  // the next Saturday at 03:45: what is due waits for nine in the morning and the report for Monday, so the hour at which this runs must not count
+  const at = new Date()
+  at.setUTCDate(at.getUTCDate() + (6 - at.getUTCDay() + 7) % 7); at.setUTCHours(3, 45, 0, 0)
+  const now = { t: at.getTime() }
   // the tools for videos go by the clock of the computer
   t.mock.method(Date, 'now', () => now.t)
   const x = await tube(t, 'ask', { clock: { now: () => now.t, mono: () => performance.now() } }), b = await buffer(t)
