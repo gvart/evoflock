@@ -275,7 +275,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
   function takeFree(f) {
     set({ free: f, freePick: s.freePick ?? f.offers.find((x) => x.best && !x.no)?.id ?? f.offers.find((x) => !x.no)?.id ?? null })
     if (f.phase === 'ready') return void arrived(f)
-    if (f.phase === 'none' || f.phase === 'failed') return
+    if (f.phase === 'none' || (f.phase === 'failed' && !f.goes)) return
     const n = turn
     timer = setTimeout(async () => { const now = await get('/models/free').catch(() => null); if (n === turn && s.step === 'connect' && s.maker === 'free') takeFree(now ?? f) }, 1500)
   }
@@ -291,7 +291,7 @@ ${m.keyed ? field({ id: 'ai-key', label: 'Its key, if it has one', type: 'passwo
     if (!f) return form(lookFree, html`${Wrong()}${Busy()}${Row(s.wrong ? 'Try again' : '')}`)
     if (f.phase !== 'none') {
       const x = f.offers.find((o) => o.id === f.id) ?? f.offers[0], part = Math.min(100, Math.floor((f.have / x.bytes) * 100)), failed = f.phase === 'failed'
-      return form(startFree, html`<div class="bx aid" key="way"><h2 class="h2">${x.name} ${failed ? 'did not get here' : 'is on its way'}</h2><span class="tr" role="progressbar" aria-label=${`Download of ${x.name}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${part}><span style=${`width:${part}%`}></span></span><p>${failed ? sentence(f.error) : FAR[f.phase] ?? `${gb(f.have)} of ${gb(x.bytes)} is here.`}</p><p class="sm">You can leave this page. It goes on, and is under Models when it is ready.</p></div>${Wrong()}${Busy()}${Row(failed ? 'Try again' : '', { extra: html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${stopFree}>Stop and delete it</button>` })}`)
+      return form(startFree, html`<div class="bx aid" key="way"><h2 class="h2">${x.name} ${failed ? (f.goes ? 'waits for the internet' : 'did not get here') : 'is on its way'}</h2><span class="tr" role="progressbar" aria-label=${`Download of ${x.name}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${part}><span style=${`width:${part}%`}></span></span><p>${failed ? sentence(f.error) : FAR[f.phase] ?? `${gb(f.have)} of ${gb(x.bytes)} is here.`}</p><p class="sm">${failed && !f.goes ? 'What is here already stays, and it goes on from there.' : failed ? 'You can leave this page. It is tried again by itself every few minutes, and goes on where it was.' : 'You can leave this page. It goes on, and is under Models when it is ready.'}</p></div>${Wrong()}${Busy()}${Row(failed ? 'Try again' : '', { extra: html`<button type="button" class="btn" ?disabled=${!!s.busy} onclick=${stopFree}>Stop and delete it</button>` })}`)
     }
     const x = f.offers.find((o) => o.id === s.freePick)
     return form(startFree, html`<div class="aim two" role="radiogroup" aria-label="Which one">${f.offers.map((o) => html`<button type="button" role="radio" key=${o.id} aria-checked=${String(o.id === s.freePick)} ?disabled=${!!o.no} onclick=${() => set({ freePick: o.id })}><span><b>${o.name}</b><span class="sm">${o.no ?? `${gb(o.bytes + o.program)} to download. Needs a computer with about ${Math.ceil(o.needs / 1e9)} GB of memory. ${o.note}`}</span></span></button>`)}</div>

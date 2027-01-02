@@ -48,6 +48,8 @@ const MINUTE = 60_000
 export type FreePhase = 'none' | 'model' | 'checking' | 'program' | 'starting' | 'testing' | 'ready' | 'failed'
 export type FreeView = {
   phase: FreePhase; id: string | null; have: number; error: string | null
+  /** a failed one that is tried again by itself: only the internet was missing */
+  goes: boolean
   /** its entry in the list of models, once it runs */
   model: string | null
   /** what this machine has, in bytes */
@@ -73,7 +75,11 @@ export type FreeOptions = {
 type Kept = { id: string; key: string; entry: string | null }
 
 /** Why it stopped, in words for the page. */
-class Trouble extends Error {}
+class Trouble extends Error {
+  /** it may be gone in a while, with nobody doing anything */
+  readonly passing: boolean
+  constructor(message: string, passing = false) { super(message); this.passing = passing }
+}
 class Ended extends Error {}
 
 export function freeModel(o: FreeOptions) {
@@ -90,7 +96,7 @@ export function freeModel(o: FreeOptions) {
   try { kept = JSON.parse(readFileSync(file, 'utf8')) as Kept } catch { /* none is wanted */ }
   if (kept && !offers.some((x) => x.id === kept!.id)) kept = null
   let phase: FreePhase = !kept ? 'none' : kept.entry ? 'ready' : 'model'
-  let error: string | null = null
+  let error: string | null = null, goes = false
   /** One that was ended says nothing more. */
   const to = (p: FreePhase, signal: AbortSignal) => { if (signal.aborted) throw new Ended(); phase = p }
   let job: { stop: AbortController; done: Promise<void> } | null = null
@@ -113,17 +119,18 @@ export function freeModel(o: FreeOptions) {
     const part = `${at(x.id)}.part`
     if (size(part) > x.bytes) rmSync(part)
     const fs = statfsSync(o.dir)
-    const room = o.room?.() ?? fs.bavail * fs.bsize
-    if (room < x.bytes - size(part) + PROGRAM.unpacked) throw new Trouble(`There is too little room on the disk: it needs about ${Math.ceil((x.bytes - size(part) + PROGRAM.unpacked) / 1e8) / 10} GB free.`)
+    const room = o.room?.() ?? fs.bavail * fs.bsize, full = () => new Trouble(`There is too little room on the disk: it needs about ${Math.ceil((x.bytes - size(part) + PROGRAM.unpacked) / 1e8) / 10} GB free.`)
+    if (room < x.bytes - size(part) + PROGRAM.unpacked) throw full()
     for (let empty = 0; size(part) < x.bytes;) {
       const from = size(part)
       try { await piece(x, part, from, signal) } catch (err) {
         if (signal.aborted) throw new Ended()
         if (err instanceof Trouble) throw err
+        if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw full()
         console.error('the free model: the download broke off:', (err as Error).message)
       }
       empty = size(part) > from ? 0 : empty + 1
-      if (empty >= 5) throw new Trouble('The download does not go on. Check the internet connection of this computer, and try again.')
+      if (empty >= 5) throw new Trouble('The download does not go on. Check the internet connection of this computer, and try again.', true)
       if (size(part) < x.bytes) await sleep(waitMs * Math.max(1, empty), undefined, { signal }).catch(() => { throw new Ended() })
     }
     to('checking', signal)
@@ -173,7 +180,7 @@ export function freeModel(o: FreeOptions) {
       to('program', signal)
       try { await o.runner.runAsync(['pull', '-q', image], { timeout: 60 * MINUTE }) } catch (err) {
         console.error('the free model: its program could not be downloaded:', (err as Error).message)
-        throw new Trouble('The program that runs the model could not be downloaded. Check the internet connection of this computer, and try again.')
+        throw new Trouble('The program that runs the model could not be downloaded. Check the internet connection of this computer, and try again.', true)
       }
     }
     to('starting', signal)
@@ -201,7 +208,7 @@ export function freeModel(o: FreeOptions) {
 
   function work(): void {
     const k = kept!, x = offerOf(k.id)!, stop = new AbortController()
-    error = null
+    error = null; goes = false
     phase = 'model'
     const mine = { stop, done: Promise.resolve() }
     job = mine
@@ -223,6 +230,7 @@ export function freeModel(o: FreeOptions) {
         if (stop.signal.aborted || err instanceof Ended) return
         if (!(err instanceof Trouble)) console.error('the free model:', (err as Error).message)
         error = err instanceof Trouble ? err.message : 'It could not be set up on this computer; the log there has the details. Try again.'
+        goes = err instanceof Trouble && err.passing
         phase = 'failed'
         const ms = Math.min(again.ms * 2 || MINUTE, 10 * MINUTE)
         again = { at: Date.now() + ms, ms }
@@ -232,7 +240,7 @@ export function freeModel(o: FreeOptions) {
 
   return {
     view: (): FreeView => ({
-      phase, id: kept?.id ?? null, error, model: kept?.entry ?? null, memory,
+      phase, id: kept?.id ?? null, error, goes, model: kept?.entry ?? null, memory,
       have: kept ? size(at(kept.id)) || size(`${at(kept.id)}.part`) : 0,
       offers: offers.map((x) => ({
         id: x.id, name: x.name, maker: x.maker, licence: x.licence, licenceUrl: x.licenceUrl, bytes: x.bytes, note: x.note,
@@ -254,6 +262,7 @@ export function freeModel(o: FreeOptions) {
         for (const f of readdirSync(o.dir)) if (!f.startsWith(`${x.id}.`)) rmSync(join(o.dir, f), { force: true })
         keep({ id: x.id, key: randomBytes(24).toString('hex'), entry: null })
       }
+      again = { at: 0, ms: 0 }
       work()
     },
     /** Ends what runs and deletes all of it. Its entry in the list is the caller's to remove, before this. */
@@ -261,7 +270,7 @@ export function freeModel(o: FreeOptions) {
       const was = job
       was?.stop.abort()
       job = null
-      kept = null; phase = 'none'; error = null
+      kept = null; phase = 'none'; error = null; goes = false; again = { at: 0, ms: 0 }
       rmSync(file, { force: true })
       // a program on its way cannot be stopped; what it does afterwards is nothing
       if (was) await Promise.race([was.done, sleep(2000)])
@@ -271,9 +280,9 @@ export function freeModel(o: FreeOptions) {
       await quiet(['rmi', image])
       if (!kept) rmSync(o.dir, { recursive: true, force: true })
     },
-    /** At the helper's start and every few seconds: a download that a restart cut off goes on, and a server that is down is started. */
+    /** At the helper's start and every few seconds: a download that a restart or a missing internet cut off goes on, and a server that is down is started. */
     async keep(): Promise<void> {
-      if (!kept || job || (phase === 'failed' && !kept.entry) || Date.now() < again.at) return
+      if (!kept || job || (phase === 'failed' && !kept.entry && !goes) || Date.now() < again.at) return
       if (kept.entry && await running()) return
       if (kept && !job) work()
     },
