@@ -82,7 +82,7 @@ export function viewsOf(room) {
   if (all) out.push({ id: 'work', name: 'Work', to: href('work'), n: busy('all') })
   else if (p.kind === 'agent') out.push({ id: 'work', name: 'Work', to: href('work', { sub: ['in', room] }), n: busy(room) })
   else if (p.project && !pr) out.push({ id: 'work', name: 'Work', to: href('projects', { sub: p.project.id }), n: OVER.includes(p.project.state) ? 0 : Math.max(0, p.project.of - p.project.done) })
-  if (all && isPhone() && has('talk') && living().length > 1) out.push({ id: 'talks', name: 'Talks', to: href('talks'), n: talks().reduce((n, r) => n + (roomOf(r.room)?.unread ?? 0), 0) })
+  if (all && isPhone() && has('talk') && living().length > 1) out.push({ id: 'talks', name: 'Talks', to: href('talks'), n: talks().length })
   if (has('white')) out.push({ id: 'whiteboards', name: 'Whiteboards', to: href('whiteboards', all ? {} : { sub: ['in', room] }), n: (all ? boards : boardsIn(boards, room)).length })
   // where the agents write to each other
   if (all && has('talk') && living().length > 1) out.push({ id: 'boards', name: 'Without you', to: href('boards'), n: 0 })

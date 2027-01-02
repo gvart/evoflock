@@ -70,7 +70,7 @@ function entryHere() {
   if (!route) return ''
   if (route.creature) return isPhone() ? 'agents' : ''
   if (room !== null && room !== 'all') { const p = placeOf(room); return !p || p.kind === 'app' ? 'all' : p.kind === 'agent' ? (isPhone() ? 'agents' : '') : isPhone() ? (p.kind === 'room' ? 'all' : 'projects') : `r${room}` }
-  return route.name === 'projects' && !here.sub[0] ? 'projects' : ['jobs', 'talk', 'whiteboards'].includes(route.menu) ? 'all' : route.menu
+  return route.name === 'projects' && !here.sub[0] ? 'projects' : (['jobs', 'talk', 'whiteboards'].includes(route.menu) || (route.menu === 'talks' && isPhone())) ? 'all' : route.menu
 }
 function menu() {
   const at = entryHere(), me = chosen(), warn = house.needs?.machine?.length ?? 0, talk = has('talk'), all = talk ? allWaiting().map((x) => x.e) : [], waits = talk ? all.length : 0, hot = stops(all)

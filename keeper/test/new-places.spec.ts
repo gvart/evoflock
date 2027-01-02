@@ -210,6 +210,8 @@ test('on a phone Talks is a view of Everything', async ({ page }) => {
   const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
   await views(page, 'everything').filter({ hasText: 'Talks' }).click()
   await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: /^Everything/ })).toHaveAttribute('aria-current', 'page')
+  await expect(views(page, 'everything').filter({ hasText: 'Talks' })).toHaveText(`Talks ${await page.locator('.pjr').getByRole('listitem').count()}`)
   await page.locator('.pjr').getByRole('link', { name: /Tide clock/ }).click()
   await page.getByRole('link', { name: 'All talks' }).click()
   await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
