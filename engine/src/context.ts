@@ -2,7 +2,7 @@ import { boardLine, type BoardNews } from "./board.ts";
 import fs from "node:fs";
 import { ownNote } from "./brain.ts";
 import type { Brain, Goal, Step } from "./brain.ts";
-import { personLine, roomsSection } from "./chat.ts";
+import { begunOn, personLine, roomsSection } from "./chat.ts";
 import type { Body } from "./hardware.ts";
 import { describeBody } from "./hardware.ts";
 import { readRules, RULES_KEY, rulesText } from "./rules.ts";
@@ -254,6 +254,7 @@ export function buildPrompt(i: {
   // what its person said comes before everything else, and is always told whole
   const unread = brain.unread();
   if (unread.length > 0) head.push(`Unread messages from your person. Answer them first, with say, before anything else; then do what they ask:\n${unread.map((u) => `- ${u.line}`).join("\n")}`);
+  if (begunOn(brain)) head.push("You had read some of these new words before, in a wake that was cut off before you answered. Look at what is done already, so that nothing is done twice, and answer them now.");
   const person = i.rooms ? personLine(brain) : null;
   if (person) head.push(person);
   // the rooms tell the newest last, and keep to a length of their own
