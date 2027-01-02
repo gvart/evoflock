@@ -5,6 +5,7 @@ import { bestFit, goodAt, type Candidate, type Fit, type Good, type Tested } fro
 import { plainSteps } from './job-how.ts'
 import { Jobs, type Came, type Finished, type JobView, type JobWaiting, type Proof, type Who } from './jobs.ts'
 import type { How } from './role-serve.ts'
+import type { Looked } from './search.ts'
 import type { Step } from './steps.ts'
 import { fromJobs, JOBS } from './trial-marks.ts'
 import type { Test, WorkFile } from './trial-tasks.ts'
@@ -184,7 +185,7 @@ export function jobRoutes(c: JobContext) {
     begunBy: (start: number, key: string): number | null => jobs().begunBy(start, key),
     get: (id: number): JobView => jobs().get(id),
     list: (): JobView[] => jobs().list(),
-    olderLike: (like: string[], most: number): JobView[] => jobs().olderLike(like, most),
+    olderLike: (l: Looked, most: number): JobView[] => jobs().olderLike(l, most),
     /** Everyone who lives here and is no copy, also who takes no jobs, with what tells how good they are at something. */
     everyone: (tests: Marks): Candidate[] => c.people.ids().flatMap((id) => { const life = c.people.life(id); return !life || life.copy ? [] : [candidate({ creature: id, life: life.id }, tests)] }),
     /** The best few for something that more than one works on, the best first. */

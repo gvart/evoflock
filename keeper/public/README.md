@@ -54,6 +54,7 @@ export default {
 | `lib/chat.js`, `edge.js` | the one chat; `talkTo` |
 | `lib/compose.js` | the box to write in: the form row, `tools` (what can be added), `tray` (what waits to be sent) |
 | `lib/suggest.js` | what is offered while you write: commands after "/", and after "@" who is in the room |
+| `lib/words.js` | which texts have the words somebody looks for, and what comes close: the rule of the search, which the home uses too |
 | `lib/who-answers.js`, `lib/whom.js` | who answers in a room with several agents: the rule, which the home uses too, and the line over the box that says it beforehand |
 | `lib/strand.js` | the two strands under the words, only while you speak; `twist` draws two wound strands |
 | `lib/strands.js` | the same two strands as pictures of time: `fading` winds down towards an end |

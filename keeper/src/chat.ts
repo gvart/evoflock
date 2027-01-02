@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { oneLine } from './board.ts'
 import { whoAnswers } from '../public/lib/who-answers.js'
+import { lookFor, ODD, sift, type Looked } from './search.ts'
 import { TEAM_ABOUT, TEAM_YES, type TeamYes } from './team-news.ts'
 
 /** The one chat of the house (KEEPER_DATA/board/chat.db): a room with each creature alone, and rooms with several, which
@@ -1091,12 +1092,11 @@ export class Chat {
   /** Whether a message is there and was not taken back. */
   still(id: number): boolean { return this.one("SELECT 1 AS y FROM words WHERE id = ? AND kind = 'said' AND gone_at IS NULL", id) !== undefined }
   /** By words, by what it is, or by both; the newest first. */
-  find(q: string, o: { kind?: Kind; room?: number; before?: number; limit?: number } = {}): WordView[] {
-    const words = q.match(/[\p{L}\p{N}]+/gu)?.slice(0, 10)
-    if (!words && (!o.kind || q.trim())) return []
+  find(q: string | Looked, o: { kind?: Kind; room?: number; before?: number; limit?: number } = {}): WordView[] {
+    const words = typeof q === 'string' ? lookFor(q) : q
+    if (!words && (!o.kind || (q as string).trim())) return []
     const where = ["w.gone_at IS NULL AND w.kind = 'said'"], args: (string | number)[] = []
-    // in quotes each is only a word, whatever it means to the search
-    if (words) { where.push('w.id IN (SELECT rowid FROM words_fts WHERE words_fts MATCH ?)'); args.push(words.map((w) => `"${w}"*`).join(' ')) }
+    if (words) { const f = this.having(words); where.push(f.sql); args.push(...f.args) }
     if (o.kind === 'kept') where.push('w.pinned_at IS NOT NULL')
     else if (o.kind === 'aside') where.push('w.aside = 1')
     else if (o.kind === 'only') where.push('w.only_to IS NOT NULL')
@@ -1106,9 +1106,18 @@ export class Chat {
     return this.all(`SELECT w.* FROM words w WHERE ${where.join(' AND ')} ORDER BY w.id DESC LIMIT ?`, ...args, o.limit ?? 50).map((w) => this.view(w))
   }
 
+  /** The index has most of it at once. What it does not know is how a letter can be written (Straße and strasse), and words
+   *  that stand without spaces; those messages are read themselves. In quotes each is only a word, whatever it means to the index. */
+  private having(l: Looked): { sql: string; args: string[] } {
+    const all = sift(this.db, l, 'text')
+    if (l.close) return { sql: `w.id IN (SELECT id FROM words WHERE ${all.sql})`, args: all.args }
+    return { sql: `w.id IN (SELECT rowid FROM words_fts WHERE words_fts MATCH ? UNION ALL SELECT id FROM words WHERE ${ODD('text')} AND has_words(text))`, args: [l.words.split(' ').map((w) => `"${w}"*`).join(' ')] }
+  }
+
   /** Files that were sent, by name, the newest first. */
-  findFiles(like: string[], most: number): { word: number; room: number; name: string; at: number; creature: number | null; by: string | null }[] {
-    return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id WHERE w.gone_at IS NULL ${like.map(() => 'AND f.name LIKE ?').join(' ')} ORDER BY w.id DESC LIMIT ?`, ...like, most)
+  findFiles(l: Looked, most: number): { word: number; room: number; name: string; at: number; creature: number | null; by: string | null }[] {
+    const has = sift(this.db, l, 'f.name')
+    return this.all(`SELECT f.name, w.id, w.room_id, w.at, w.creature, w.life, w.name AS by FROM word_files f JOIN words w ON w.id = f.word_id WHERE w.gone_at IS NULL AND ${has.sql} ORDER BY w.id DESC LIMIT ?`, ...has.args, most)
       .map((r) => ({ word: r.id as number, room: r.room_id as number, name: r.name as string, at: r.at as number, creature: r.creature === PERSON ? null : r.creature as number, by: this.toPerson(r.by, r.creature, r.life) }))
   }
 

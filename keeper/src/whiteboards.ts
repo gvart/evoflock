@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, type Life, type People } from './chat.ts'
-import type { Fits, Looked } from './search.ts'
+import { sift, type Fits, type Looked } from './search.ts'
 import { meanwhile, same, seenOf } from './whiteboard-meanwhile.ts'
 import { makeRoom, tableSize, type Placed, type Rect } from './whiteboard-room.ts'
 
@@ -235,7 +235,8 @@ export class Whiteboards {
     const on = new Map<number, string>()
     // of what a thing holds only what can be read on it, not the names it is kept under
     const read = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(read) : [])
-    for (const r of this.all(`SELECT board_id, kind, data FROM items WHERE gone_at IS NULL AND kind <> 'line' ${l.like.map(() => 'AND data LIKE ?').join(' ')} ORDER BY changed_at DESC LIMIT 2000`, ...l.like)) {
+    const has = sift(this.db, l, 'data')
+    for (const r of this.all(`SELECT board_id, kind, data FROM items WHERE gone_at IS NULL AND kind <> 'line' AND ${has.sql} ORDER BY changed_at DESC LIMIT 2000`, ...has.args)) {
       if (on.has(r.board_id as number)) continue
       const d = obj(JSON.parse(r.data as string)), t = [d.title, d.text, d.name, d.cols, d.rows].flatMap(read).join('\n')
       if (l.in(t)) on.set(r.board_id as number, l.part(t))
