@@ -18,3 +18,4 @@
 .poc.ed .pod { padding: var(--sp-3); border: 1px dashed var(--edge); border-radius: var(--r-3); gap: var(--sp-2) } .poc.ed .cs, .poc.ed .csb, .poe .cs, .poe .csb { width: 100% }
 .flp { display: grid; transform: scaleX(-1) } .trn { display: grid; transform: rotate(-90deg) } .trd { display: grid; transform: rotate(90deg) }
 .m .pov .k-out, .m .pov .k-rows > li > a, .m .poh a, .m .pot a, .m .por a { display: inline-flex; align-items: center; min-height: var(--ctl) } .m .pov .k-rows > li { align-items: center }
+.m .pon_:not(.ed) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3) }

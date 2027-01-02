@@ -64,7 +64,7 @@ const adds = (cx, p) => (cx.state.form?.id === 0 ? ideaForm(cx, p) : html`<div><
 function ideas(cx, p, l) {
   ideaMenu(cx, p)
   const over = OVER.includes(p.state)
-  return html`<ol class="nel">${l.map((s, i) => (cx.state.form?.id === s.id ? html`<li key=${s.id} class="ned">${ideaForm(cx, p)}</li>` : html`<li key=${s.id} data-cx=${over ? null : 'idea'} data-id=${s.id}><span class="nen">${i + 1}</span><span class="net"><b>${s.title}</b>${s.aside || s.hope || s.about ? html`<span class="sm">${s.aside ? `Put aside: ${short(s.aside, 200)}` : s.hope || short(s.about, 160)}</span>` : ''}</span>${s.yours ? chip('Your idea') : ''}${isLead(p, s) ? '' : html`<span class="sm">${nameIn(s.who)}</span>`}${over ? '' : html`<button type="button" class="nem" aria-haspopup="menu" aria-label=${`What to do with “${s.title}”`} onclick=${(_e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.right, r.bottom + 6) }}>${icon('more', 18)}</button>`}</li>`))}</ol>`
+  return html`<ol class="nel">${l.map((s, i) => (cx.state.form?.id === s.id ? html`<li key=${s.id} class="ned">${ideaForm(cx, p)}</li>` : html`<li key=${s.id} data-cx=${over ? null : 'idea'} data-id=${s.id}><span class="nen">${i + 1}</span><span class="net"><b>${s.title}${s.key ? html` <small class="k-mono cpy">${s.key}</small>` : ''}</b>${s.aside || s.hope || s.about ? html`<span class="sm">${s.aside ? `Put aside: ${short(s.aside, 200)}` : s.hope || short(s.about, 160)}</span>` : ''}</span>${s.yours ? chip('Your idea') : ''}${isLead(p, s) ? '' : html`<span class="sm">${nameIn(s.who)}</span>`}${over ? '' : html`<button type="button" class="nem" aria-haspopup="menu" aria-label=${`What to do with “${s.title}”`} onclick=${(_e, b) => { const r = b.getBoundingClientRect(); openCx(b, r.right, r.bottom + 6) }}>${icon('more', 18)}</button>`}</li>`))}</ol>`
 }
 
 // ---- before the start
@@ -103,10 +103,10 @@ const said = (s) => { const g = s.progress; return [s.hope, s.lab ? `Waits for t
 function nowBox(cx, p, l) {
   if (OVER.includes(p.state)) return ''
   if (!l.length) return html`<section class="nnw idle"><h2 class="lab">Now</h2><div class="nnb">${p.lead ? who(p.lead, 40) : ''}<span class="net"><b>${rests(p)}</b><span class="sm">${p.state === 'running' && p.lead ? 'It wakes by itself, takes the next one from the list, and rests again.' : ''}</span></span></div></section>`
-  return html`<section class="nnw"><h2 class="lab">Now</h2>${l.map((s) => html`<div class="nnb" key=${s.id}>${who(s.who, 40)}<span class="net"><b>${s.title}</b>${said(s).map((x) => html`<span class="sm">${x}</span>`)}</span>${something(s) ? html`<button type="button" class="btn" onclick=${() => look(cx, p, s)}>See it so far</button>` : ''}</div>`)}</section>`
+  return html`<section class="nnw"><h2 class="lab">Now</h2>${l.map((s) => html`<div class="nnb" key=${s.id}>${who(s.who, 40)}<span class="net"><b>${s.title}${s.key ? html` <small class="k-mono cpy">${s.key}</small>` : ''}</b>${said(s).map((x) => html`<span class="sm">${x}</span>`)}</span>${something(s) ? html`<button type="button" class="btn" onclick=${() => look(cx, p, s)}>See it so far</button>` : ''}</div>`)}</section>`
 }
 function one(cx, p, s) {
-  void dialog({ label: s.title, wide: true, view: (close) => html`<div class="jbp nex"><h2 class="dlh">${s.title}</h2>${s.hope ? html`<p class="sm">Hoped for: ${s.hope}</p>` : ''}<div class="tg">${came(s)}</div>${s.learned ? html`<p>${s.learned}</p>` : ''}${s.result ? html`<h3 class="lab">What was done</h3><div>${rich(s.result)}</div>` : ''}${files(s.files)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
+  void dialog({ label: s.title, wide: true, view: (close) => html`<div class="jbp nex"><h2 class="dlh">${s.title}${s.key ? html` <small class="k-mono cpy">${s.key}</small>` : ''}</h2>${s.hope ? html`<p class="sm">Hoped for: ${s.hope}</p>` : ''}<div class="tg">${came(s)}</div>${s.learned ? html`<p>${s.learned}</p>` : ''}${s.result ? html`<h3 class="lab">What was done</h3><div>${rich(s.result)}</div>` : ''}${files(s.files)}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Close</button></div></div>` })
 }
 const FEW = 8
 function tried(cx, p, l) {
