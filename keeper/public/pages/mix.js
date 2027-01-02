@@ -16,8 +16,11 @@ const isDraft = (s) => /^[0-9a-f]{16}$/.test(s ?? '')
 const NOBODY = 'nobody'
 
 // ---- the mix, and who is in it
-async function begin(cx, sides) {
-  const [a, b] = sides, { mix } = await post('/mix', { a: sideOf(a), ...(b ? { b: sideOf(b) } : {}) })
+/** `first`: what has to be done to it before it is the one on the page. When that fails, the page keeps the one it had. */
+async function begin(cx, sides, first = (m) => m) {
+  const [a, b] = sides, made = (await post('/mix', { a: sideOf(a), ...(b ? { b: sideOf(b) } : {}) })).mix
+  let mix
+  try { mix = await first(made) } catch (err) { void quiet(del(`/mix/${made.id}`)).catch(() => {}); throw err }
   cx.state.id = mix.id; cx.state.sides = sides
   // the address leads to this mix, also after the page was loaded again; whoever left meanwhile stays where they are
   if (!cx.signal.aborted && /^#\/mix(\/|$)/.test(location.hash)) history.replaceState(null, '', cx.href('mix', { sub: [mix.id, ...sides] }))
@@ -91,10 +94,9 @@ async function take(cx, sides) {
   const s = cx.state, m = cx.data.mix, old = s.id
   clearTimeout(s.t)
   // what was answered goes along, where the new two can be asked the same
-  const kept = Object.fromEntries(m.questions.filter((q) => !q.usual && typeof q.answer === 'string' && (sides[1] || q.answer === 'none' || q.answer === 'a')).map((q) => [q.gene, q.answer]))
+  const kept = (n) => Object.fromEntries(m.questions.filter((q) => !q.usual && typeof q.answer === 'string').filter((q) => { const now = n.questions.find((x) => x.gene === q.gene); return q.answer === 'none' || (q.answer === 'both' ? now.a.length && now.b.length : now[q.answer].length) }).map((q) => [q.gene, q.answer]))
   try {
-    let mix = await begin(cx, sides)
-    if (Object.keys(kept).length) mix = (await put(`/mix/${mix.id}`, { genes: kept })).mix
+    const mix = await begin(cx, sides, async (n) => { const genes = kept(n); return Object.keys(genes).length ? (await put(`/mix/${n.id}`, { genes })).mix : n })
     Object.assign(s, { at: 0, one: null, into: 'new' })
     cx.data = { ...cx.data, mix }
     void quiet(del(`/mix/${old}`))

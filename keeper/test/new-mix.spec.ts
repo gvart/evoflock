@@ -105,6 +105,31 @@ test('somebody else is chosen, or nobody; one whose life is over can give too', 
   expect(wrong).toEqual([])
 })
 
+test('when the connection breaks while another one is chosen, the page stays with the two it shows', async ({ page }) => {
+  await calm(page)
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await page.getByRole('button', { name: 'Nature: both' }).click()
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await expect(page.getByRole('button', { name: 'Nature: Moss' })).toBeVisible()
+  const was = page.url()
+  await page.route('**/api/mix/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.fallback()))
+  const second = page.getByRole('combobox', { name: /^Second one/ })
+  await second.click(); await page.getByRole('option', { name: 'Pip' }).click()
+  await expect(page.getByText('Evoflock can’t be reached.')).toBeVisible()
+  await expect(second).toContainText('Moss')
+  await expect(page.getByRole('button', { name: /^Like Moss/, pressed: true })).toBeVisible()
+  expect(page.url()).toBe(was)
+  await expect(page.getByRole('link', { name: 'Join them' })).toHaveAttribute('href', new RegExp(/#\/mix\/([0-9a-f]{16})/.exec(was)![1]!))
+  await page.unroute('**/api/mix/*')
+  await second.click(); await page.getByRole('option', { name: 'Pip' }).click()
+  await expect(second).toContainText('Pip')
+  // Pip has no look to give, so that answer does not go along
+  await expect(page.getByRole('button', { name: 'Look: both' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Nature: Pip' })).toBeVisible()
+  expect(page.url()).not.toBe(was)
+})
+
 test('a mix that is not kept any more is begun again with the same two', async ({ page }) => {
   await enter(page, house.base, '#/mix/00000000deadbeef/1/2')
   await expect(page.getByText('That mix was not kept any more.')).toBeVisible()
