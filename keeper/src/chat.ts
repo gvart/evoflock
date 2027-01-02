@@ -299,7 +299,7 @@ export class Chat {
   }
   /** Names in these texts of creatures that one of the readers does not know. By a creature, only those it knows itself count:
    *  for any other it is just a word, and to say more would tell it that somebody has that name. */
-  private unknownNames(texts: string[], readers: Life[], by: Life | null): string[] {
+  private unknownNames(texts: string[] | null, readers: Life[], by: Life | null): string[] {
     const here = new Set([...readers, ...(by ? [by] : [])].map((r) => r.creature))
     const own = new Set([...here].map((id) => this.people.name(id)))
     return this.people.ids().flatMap((id) => {
@@ -309,7 +309,7 @@ export class Chat {
       // one that comes for a task is known to everyone who may call it
       const knows = (r: Life) => this.met(r, it) || (this.people.comes?.(id)?.agents === true && !this.people.comes(r.creature))
       if ((by && !knows(by)) || readers.every(knows)) return []
-      return texts.some((t) => nameRe(name).test(t)) ? [name] : []
+      return texts === null || texts.some((t) => nameRe(name).test(t)) ? [name] : []
     })
   }
 
@@ -318,6 +318,11 @@ export class Chat {
   /** A text of another creature, without the names of those this one does not know. */
   readableFor(me: Life, text: string): string {
     return this.unknownNames([text], [me], null).reduce((t, n) => t.replace(nameRe(n), SOMEONE), text)
+  }
+  /** The same for many texts read at one moment, such as every ticket of a board: whom it does not know is looked up once. */
+  readerFor(me: Life): (text: string) => string {
+    let names: RegExp[] | null = null
+    return (text) => (names ??= this.unknownNames(null, [me], null).map((n) => nameRe(n))).reduce((t, n) => t.replace(n, SOMEONE), text)
   }
 
   // ---- for a project (projects.ts), which has a room of its own

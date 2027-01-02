@@ -106,7 +106,7 @@ test('one ticket: what it is about, what was written on it, how soon, where it s
 test('the Overview: numbers held against something, panels, arranged by hand, and a change of an agent that can be undone', async ({ page }) => {
   const wrong = await enter(house, page, at(), { width: 1440, height: 900 })
   await expect(page.locator('.k-fig > span')).toHaveText(['Done in 7 days', 'Time for a ticket', 'Sent back in 7 days', 'Of your plan’s week'])
-  await expect(page.locator('.k-fig').first()).toContainText('as in the 7 days before')
+  await expect(page.locator('.k-fig').first()).toContainText('it began today')
   await expect(page.getByRole('region', { name: 'The board' })).toContainText('In progress')
   await expect(page.getByRole('region', { name: 'The team' }).getByRole('listitem')).toHaveText([/^Alba In charge/, /^Moss/, /^Pip/])
   // what waits is answered right here: the ticket of one's own from the test before
