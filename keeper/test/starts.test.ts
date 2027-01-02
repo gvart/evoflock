@@ -99,6 +99,9 @@ test('a call is held to its limits: the same one once, the most for a day, how l
   const many = await Promise.all([1, 2, 3].map((n) => call(start.id, key, `more ${n}`)))
   assert.deepEqual(many.map((m) => m.status).sort(), [202, 429, 429])
   assert.equal((await jobsOf(start.id)).length, 2)
+  // the program may say it to nobody, so the person is told too, until there is room again
+  assert.match((await one(start.id)).trouble, /^it began 2 jobs/)
+  await api('PATCH', `/starts/${start.id}`, { most: 50 }); assert.equal((await one(start.id)).trouble, null)
   await api('PATCH', `/starts/${start.id}`, { most: 50, on: false })
   assert.equal((await call(start.id, key, 'off')).error, 'this is switched off')
   assert.equal((await api('PATCH', `/starts/${start.id}`, { most: 0 })).status, 400)
@@ -212,6 +215,14 @@ test('an e-mail in a mailbox that was empty is new', async (t) => {
   m.box.mails = had
   await until(async () => (await jobsOf(start.id)).length === 1, 'the first one is lost')
   await api('PATCH', `/starts/${start.id}`, { on: false })
+})
+
+test('a home that falls over between a job and its note of it does not begin the job twice', async () => {
+  const { start, key } = await api('POST', '/starts', { kind: 'call', name: 'Once', text: 'Do it.', who: 1 }), once = { 'idempotency-key': 'k1' }
+  const a = await call(start.id, key, 'one', once), db = new DatabaseSync(join(house.keeperData, 'starts.db'))
+  db.prepare('DELETE FROM events WHERE start = ?').run(start.id); db.close()
+  assert.equal((await call(start.id, key, 'one', once)).job, a.job)
+  assert.equal((await jobsOf(start.id)).length, 1)
 })
 
 test('new and changed files start one job, with a copy of them; nothing outside the folder is ever read', async () => {

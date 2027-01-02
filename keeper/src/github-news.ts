@@ -7,7 +7,7 @@ export type NewsAsk = { project: string; what: 'issues' | 'pulls' | 'labels' | '
 /** One thing that is new, such as an issue. `n` rises, but for builds: one that began earlier may fail later. `belongs`: whoever wrote it is one of the project's own people. */
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null
   /** of an issue or a pull request, also where `n` is that of the label's event */ number?: number; pull?: true; draft?: true; /** from which branch into which */ from?: string; into?: string
-  /** who put the label on */ put?: string; /** of a build: its branch and commit, and which try it was */ branch?: string; commit?: string; attempt?: number }
+  /** who put the label on */ put?: string; /** of a build: its branch and commit, and which try it was */ branch?: string; commit?: string; attempt?: number; /** the same build went through on that branch since */ mended?: true }
 /** `upTo`: how far it was looked, also where nothing of it counts */
 export type News = { news: NewsItem[]; upTo: number }
 type Obj = Record<string, any>
@@ -42,22 +42,26 @@ const upTo = (l: NewsItem[]) => Math.max(0, ...l.map((x) => x.n))
 
 /** The newest of it, the oldest first. */
 export async function githubNews(read: Read, a: NewsAsk, ours?: string): Promise<News> {
-  const at = `/repos/${a.project}`, newest = 'state=all&sort=created&direction=desc&per_page=50', numbered = (l: Obj[], key = 'number') => l.filter((i) => Number.isSafeInteger(i[key]))
+  /** Page after page until what was seen before: after a while away, or with more than may begin in a day, what waits goes over one page. */
+  const pages = async (path: string, per: number, key: string): Promise<Obj[]> => {
+    const all = new Map<number, Obj>()
+    for (let page = 1; page <= PAGES; page++) {
+      const l = numbered(listed(await read(`${path}${path.includes('?') ? '&' : '?'}per_page=${per}&page=${page}`)), key)
+      for (const x of l) all.set(x[key], x)
+      if (l.length < per || a.after === undefined || l.some((x) => x[key] <= a.after!)) break
+    }
+    return [...all.values()].sort((x, y) => y[key] - x[key])
+  }
+  const at = `/repos/${a.project}`, newest = 'state=all&sort=created&direction=desc', numbered = (l: Obj[], key = 'number') => l.filter((i) => Number.isSafeInteger(i[key]))
   // pull requests are counted among the issues there
-  if (a.what === 'issues') { const l = numbered(listed(await read(`${at}/issues?${newest}`))); return { news: l.filter((i) => i.pull_request === undefined).map((i) => ofIssue(i, ours)).reverse(), upTo: Math.max(0, ...l.map((i) => i.number)) } }
+  if (a.what === 'issues') { const l = await pages(`${at}/issues?${newest}`, 50, 'number'); return { news: l.filter((i) => i.pull_request === undefined).map((i) => ofIssue(i, ours)).reverse(), upTo: Math.max(0, ...l.map((i) => i.number)) } }
   if (a.what === 'pulls') {
-    const news = numbered(listed(await read(`${at}/pulls?${newest}`))).map((p): NewsItem => ({ ...ofIssue(p, ours), pull: true, from: str(p.head?.label ?? p.head?.ref, 250), into: str(p.base?.ref, 250) })).reverse()
+    const news = (await pages(`${at}/pulls?${newest}`, 50, 'number')).map((p): NewsItem => ({ ...ofIssue(p, ours), pull: true, from: str(p.head?.label ?? p.head?.ref, 250), into: str(p.base?.ref, 250) })).reverse()
     return { news, upTo: upTo(news) }
   }
   if (a.what === 'label') { await read(`${at}/labels/${encodeURIComponent(a.label!)}`); return { news: [], upTo: 0 } }
   if (a.what === 'labels') {
-    const all: Obj[] = [], want = a.label!.toLowerCase()
-    // other events are among them, so in a busy project what is new can go over one page
-    for (let page = 1; page <= PAGES; page++) {
-      const l = numbered(listed(await read(`${at}/issues/events?per_page=${EVENTS}&page=${page}`)), 'id')
-      all.push(...l)
-      if (l.length < EVENTS || a.after === undefined || l.some((e) => e.id <= a.after!)) break
-    }
+    const want = a.label!.toLowerCase(), all = await pages(`${at}/issues/events`, EVENTS, 'id')
     const news = all.filter((e) => e.event === 'labeled' && String(e.label?.name ?? '').toLowerCase() === want && isObj(e.issue) && Number.isSafeInteger(e.issue.number)).map((e): NewsItem => {
       const i = ofIssue(e.issue, ours), put = login(e.actor)
       // only the project's own people can put one on, but for a form that gives its label to whatever a stranger writes with it
@@ -73,8 +77,10 @@ export async function githubNews(read: Read, a: NewsAsk, ours?: string): Promise
   const branch = a.branch === '*' ? null : a.branch || str((await read(at))?.default_branch, 250)
   const own = (r: Obj) => String(r.head_repository?.full_name ?? '').toLowerCase() === String(r.repository?.full_name ?? '').toLowerCase()
   const runs = numbered(listed((await read(`${at}/actions/runs?status=completed&per_page=50${branch ? `&branch=${encodeURIComponent(branch)}` : ''}`))?.workflow_runs), 'id')
+  const key = (r: Obj) => JSON.stringify([r.workflow_id ?? r.name, r.head_branch, own(r)]), well = new Map<string, number>()
+  for (const r of runs) if (r.conclusion === 'success') well.set(key(r), Math.max(well.get(key(r)) ?? 0, r.id))
   const news = runs.filter((r) => FAILED.includes(r.conclusion)).map((r): NewsItem => ({ n: r.id, at: time(r.updated_at), title: str(r.name, 200), text: str(r.head_commit?.message, 2000), by: login(r.triggering_actor ?? r.actor),
     // a change from a copy of the project is a stranger's: they decide how often it fails, and what is said of it
-    belongs: own(r), open: true, link: link(r.html_url), branch: str(r.head_branch, 250), commit: str(r.head_sha, 64), attempt: Number(r.run_attempt) || 1 })).sort((x, y) => x.at - y.at || x.n - y.n)
+    belongs: own(r), open: true, link: link(r.html_url), branch: str(r.head_branch, 250), commit: str(r.head_sha, 64), attempt: Number(r.run_attempt) || 1, ...((well.get(key(r)) ?? 0) > r.id ? { mended: true as const } : {}) })).sort((x, y) => x.at - y.at || x.n - y.n)
   return { news, upTo: upTo(news) }
 }

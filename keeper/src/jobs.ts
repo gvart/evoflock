@@ -30,10 +30,10 @@ export type RunView = {
   made: { mark: string; changed: PartKey[] | null } | null
 }
 /** What started a job by itself (starts.ts). `title` and `text` came from outside: whoever does the job is told so, and that nobody it works for wrote them. */
-export type Came = { start: number; /** the owner's name for it */ name: string; title: string; text: string; link: string | null }
+export type Came = { start: number; /** the owner's name for it */ name: string; title: string; text: string; link: string | null; /** what it was there, so that after a fall in between it does not begin twice */ key?: string }
 export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; /** null: the owner gave it */ came: Came | null; /** the agent here that called this one for it */ by: Who | null; createdAt: number; state: JobState
-  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
+  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; /** of one that repeats: how many of its times were left out since the last one began, as that was not over */ left?: number; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
 }
 /** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. `week`: the part of a plan's week it took. */
 export type JobCost = { usd: number; counted: boolean; week?: number }
@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS works_run ON works(run);
 CREATE TABLE IF NOT EXISTS owed (id INTEGER PRIMARY KEY, creature INTEGER NOT NULL, life INTEGER NOT NULL, data TEXT NOT NULL);
 `
 type Row = Record<string, unknown>
-type Job = { id: number; text: string; files: string; who: number; life: number; name: string | null; fit: string | null; repeat: string | null; series: 'on' | 'paused' | 'stopped'; next_at: number | null; at: number | null; created_at: number; came: string | null; /** the agent that asked for it; null: the owner, or a start */ by_who: number | null; by_life: number | null; by_name: string | null }
+type Job = { id: number; text: string; files: string; who: number; life: number; name: string | null; fit: string | null; repeat: string | null; series: 'on' | 'paused' | 'stopped'; next_at: number | null; at: number | null; created_at: number; left_out: number; came: string | null; /** the agent that asked for it; null: the owner, or a start */ by_who: number | null; by_life: number | null; by_name: string | null }
 type Run = { id: number; job: number; state: RunState; who: number; life: number; name: string | null; n: number; at: number; since: number; taken_at: number | null; ended_at: number | null; progress: string | null; seen: number; was: string | null }
 type Said = { text?: string; options?: string[]; files?: FileRef[]; result?: Outcome }
 type Turn = { id: number; run: number; at: number; by: number; life: number; kind: TurnView['kind']; data: Said }
@@ -128,6 +128,7 @@ export class Jobs {
     this.tx(() => { for (const [c, type] of [['usd', 'REAL NOT NULL DEFAULT 0'], /* null: nobody was asked yet */ ['counted', 'INTEGER'], ['settled', 'INTEGER NOT NULL DEFAULT 0'], ['week', 'REAL NOT NULL DEFAULT 0'], /* since when its time stands still, and how long it did before */ ['held_at', 'INTEGER'], ['held', 'INTEGER NOT NULL DEFAULT 0'], ['awake', 'INTEGER NOT NULL DEFAULT 0']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE works ADD COLUMN ${c} ${type}`)
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'came'")) this.db.exec('ALTER TABLE jobs ADD COLUMN came TEXT')
       for (const [c, type] of [['by_who', 'INTEGER'], ['by_life', 'INTEGER'], ['by_name', 'TEXT']]) if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = ?", c!)) this.db.exec(`ALTER TABLE jobs ADD COLUMN ${c} ${type}`)
+      if (!this.one("SELECT 1 AS y FROM pragma_table_info('jobs') WHERE name = 'left_out'")) this.db.exec('ALTER TABLE jobs ADD COLUMN left_out INTEGER NOT NULL DEFAULT 0')
       if (!this.one("SELECT 1 AS y FROM pragma_table_info('works') WHERE name = 'made'")) this.db.exec('ALTER TABLE works ADD COLUMN made TEXT') })
     try { chmodSync(path, 0o640) } catch { /* the other service made it */ }
   }
@@ -146,14 +147,20 @@ export class Jobs {
   /** Hands over what is owed. What fails stays, and is tried again by settle(). */
   private flush(): void {
     if (!this.one('SELECT 1 AS y FROM owed')) return
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      for (const o of this.all('SELECT * FROM owed ORDER BY id')) {
-        this.chat().tellJob({ creature: o.creature as number, life: o.life as number }, JSON.parse(o.data as string) as Row)
-        this.run('DELETE FROM owed WHERE id = ?', o.id as number)
-      }
-      this.db.exec('COMMIT')
-    } catch (err) { this.db.exec('ROLLBACK'); console.error('jobs: somebody could not be told yet:', (err as Error).message) }
+    // each by itself: what one cannot be told must not be told to the others again and again, or keep them waiting
+    const stuck = new Set<number>()
+    for (const { id, creature } of this.all<{ id: number; creature: number }>('SELECT id, creature FROM owed ORDER BY id')) {
+      if (stuck.has(creature)) continue
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        const o = this.one('SELECT * FROM owed WHERE id = ?', id)
+        if (o) {
+          this.chat().tellJob({ creature: o.creature as number, life: o.life as number }, JSON.parse(o.data as string) as Row)
+          this.run('DELETE FROM owed WHERE id = ?', id)
+        }
+        this.db.exec('COMMIT')
+      } catch (err) { this.db.exec('ROLLBACK'); stuck.add(creature); console.error('jobs: somebody could not be told yet:', (err as Error).message) }
+    }
   }
 
   // ---- reading
@@ -205,7 +212,7 @@ export class Jobs {
     return {
       id: j.id, text: j.text, files: JSON.parse(j.files) as FileRef[], who: this.who({ creature: j.who, life: j.life }, j.name), fit: j.fit, came: cameOf(j), by: j.by_who === null ? null : this.who(callerOf(j)!, j.by_name), createdAt: j.created_at, state,
       group: needs ? 'needs' : repeat ? 'repeating' : state === 'later' || OPEN.includes(state as RunState) ? 'working' : 'done',
-      repeat, series: repeat ? j.series : null, ...(repeat && !(r && OPEN.includes(r.state)) ? { once: true as const } : {}), nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
+      repeat, series: repeat ? j.series : null, ...(repeat && !(r && OPEN.includes(r.state)) ? { once: true as const } : {}), nextAt: j.next_at, ...(j.left_out ? { left: j.left_out } : {}), runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
     }
   }
   /** All that are not over, all that repeat, and the newest of the others. */
@@ -233,6 +240,10 @@ export class Jobs {
     return this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE}${` AND ${text} LIKE ?`.repeat(like.length)} ORDER BY id DESC LIMIT ?`, id, ...like, most).map((j) => this.view(j))
   }
   get(id: unknown): JobView { return this.view(this.job(id)) }
+  /** The newest job that this of a start began, when it is still kept. */
+  begunBy(start: number, key: string): number | null {
+    return (this.one("SELECT id FROM jobs WHERE came IS NOT NULL AND json_extract(came, '$.start') = ? AND json_extract(came, '$.key') = ? ORDER BY id DESC LIMIT 1", start, key)?.id as number | undefined) ?? null
+  }
   /** Each time it was done, the newest first, with all that was said. */
   history(id: unknown): (RunView & { turns: TurnView[] })[] {
     return this.all<Run>('SELECT * FROM runs WHERE job = ? ORDER BY id DESC', this.job(id).id).map((r) => {
@@ -333,6 +344,7 @@ export class Jobs {
     const l: Life = { creature: j.who, life: j.life }, t = this.now()
     const id = Number(this.run("INSERT INTO runs (job, state, who, life, name, n, at, since) VALUES (?, 'given', ?, ?, ?, ?, ?, ?)", j.id, l.creature, l.life, j.name, this.number(l), t, t).lastInsertRowid)
     this.tell(this.one<Run>('SELECT * FROM runs WHERE id = ?', id)!, 'job', true)
+    this.run('UPDATE jobs SET left_out = 0 WHERE id = ? AND left_out != 0', j.id)
     for (const old of this.all<Run>('SELECT * FROM runs WHERE job = ? ORDER BY id DESC LIMIT -1 OFFSET ?', j.id, KEEP_RUNS)) this.forget(old)
   }
   private forget(r: Run): void {
@@ -781,17 +793,38 @@ export class Jobs {
     })
     // whoever called for it is not left waiting, and its person is not asked
     for (const r of this.all<Run>("SELECT r.* FROM runs r JOIN jobs j ON j.id = r.job WHERE j.by_who IS NOT NULL AND r.state IN ('given', 'working')")) if (this.still(r)) this.tx(() => { this.turn(r, doer(r), 'cannot', { text: 'Nothing came of it for a day.' }); this.set(r, 'back') })
-    if (this.one('SELECT 1 AS y FROM jobs WHERE next_at <= ?', this.now())) this.tx(() => {
-      for (const j of this.all<Job>('SELECT * FROM jobs WHERE next_at <= ? ORDER BY next_at, id', this.now())) {
+    this.clockBack()
+    // each by itself: one that cannot begin must not keep the others from it
+    for (const { id } of this.all<{ id: number }>('SELECT id FROM jobs WHERE next_at <= ? ORDER BY next_at, id', this.now())) try {
+      this.tx(() => {
+        const j = this.one<Job>('SELECT * FROM jobs WHERE id = ? AND next_at <= ?', id, this.now())
+        if (!j) return
         // a time that passed while the machine was off is made up for once
         this.run('UPDATE jobs SET next_at = ? WHERE id = ?', j.repeat === null ? null : nextTime(JSON.parse(j.repeat) as Repeat, this.now()), j.id)
         const r = this.last(j)
-        // it is not done twice at once: while the last time is open, this one is left out
-        if (r && OPEN.includes(r.state)) continue
+        // it is not done twice at once: while the last time is open, this one is left out. What could not be done then may go well now
+        if (r && OPEN.includes(r.state)) {
+          if (r.state !== 'cannot') { this.run('UPDATE jobs SET left_out = left_out + 1 WHERE id = ?', j.id); return }
+          this.set(r, 'back')
+          this.fresh(r, false)
+        }
         this.begin(j)
         if (gone({ creature: j.who, life: j.life })) { const x = this.last(j)!; this.set(x, 'gone'); this.fresh(x, true); this.run('DELETE FROM owed WHERE creature = ? AND life = ?', j.who, j.life) }
-      }
-    })
+      })
+    } catch (err) { console.error(`jobs: job ${id} could not begin yet:`, (err as Error).message) }
     this.flush()
+  }
+  private looked: number | null = null
+  /** A clock that was ahead for a moment, as on a small computer without one of its own, has put the next times as far ahead, and
+   *  nothing would come until then. So after a start, and when the clock went back, they are worked out anew. */
+  private clockBack(): void {
+    const t = this.now(), was = this.looked
+    this.looked = t
+    if (was !== null && t >= was) return
+    for (const j of this.all<Job>("SELECT * FROM jobs WHERE repeat IS NOT NULL AND series = 'on' AND next_at > ?", t)) {
+      // set back by a little, the time that just was does not come a second time
+      const at = this.last(j)?.at ?? 0, next = nextTime(JSON.parse(j.repeat!) as Repeat, at > t && at - t < DAY ? at : t)
+      if (next < j.next_at!) this.run('UPDATE jobs SET next_at = ? WHERE id = ? AND next_at = ?', next, j.id, j.next_at)
+    }
   }
 }
