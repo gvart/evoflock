@@ -58,7 +58,7 @@ function framed(m, run, name) {
   queueMicrotask(() => {
     const box = document.querySelector(`.lvf[data-run="${run.n}"]`)
     if (!box || box.firstChild) return
-    load(box, run.url, `Live view by ${name}`, () => box.isConnected)
+    load(box, run.url, `Live view by ${name}`, () => box.isConnected, { key: `view:${m.shows.view}` })
     // a page that opens late, or again, draws from the newest news alone
     box.firstChild.addEventListener('load', () => hand(run))
   })

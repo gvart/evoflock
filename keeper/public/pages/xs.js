@@ -5,7 +5,7 @@ import { get, post } from '../lib/api.js'
 import { partOf } from '../lib/extension-strip.js'
 import { colours } from '../lib/panel.js'
 import { byId, house, living, nameOf, stateOf } from '../lib/house.js'
-import { allowRights, failed, fails, FAILS, mended, onOwnLook, rightsOf, screens, setPlain, showOriginal } from '../lib/own-look.js'
+import { allowRights, failed, fails, FAILS, keepLook, mended, onOwnLook, rightsOf, screens, setPlain, showOriginal } from '../lib/own-look.js'
 import { chip, head, whose } from '../lib/parts.js'
 import { shared } from '../lib/places.js'
 import { did, isPhone } from '../lib/ui.js'
@@ -56,7 +56,7 @@ function ownPage(cx, s) {
   if (run.url) queueMicrotask(() => {
     const box = document.querySelector(`.xsf[data-run="${CSS.escape(key)}"]`)
     if (!box) return
-    if (!box.firstChild) load(box, run.url, `${s.name}, a page by ${s.by}`, () => box.isConnected)
+    if (!box.firstChild) load(box, run.url, `${s.name}, a page by ${s.by}`, () => box.isConnected, { key: `x:${key}`, off: { label: 'Switch the extension off', act: () => void did(() => keepLook(null), `${s.by} is switched off.`) } })
     const f = box.querySelector('iframe'), give = () => { if (box.told) f.contentWindow?.postMessage(box.told, '*') }
     box.told = told
     if (f && !f.gives) { f.gives = true; f.addEventListener('load', give) }
@@ -64,7 +64,7 @@ function ownPage(cx, s) {
   })
   const ask = !asks.rights.length ? '' : asks.allowed ? html`<p class="xsl">It sees ${what}, which the app hands it. <button type="button" class="chbb" onclick=${() => void did(() => allowRights(s.ext, false), 'It sees nothing of this home any more.')}>Stop that</button></p>`
     : html`<div class="xsq" role="group" aria-label=${`${s.by} asks`}><p><b>${s.by} asks to see ${what}.</b> The app would hand them to this page, which has no internet and can’t pass them on. It changes nothing in your home.</p><div class="k-acts"><button type="button" class="btn xs pri" onclick=${() => void did(() => allowRights(s.ext, true), `It sees ${what} now.`)}>Let it see them</button><span></span></div></div>`
-  return html`<section class="xsw" aria-label=${s.name}><div class="xsf" data-run=${key}></div>${ask}<p class="xsl">${s.by} wrote this page itself. It runs closed in, without the internet${asks.allowed ? '' : ', and it sees nothing of this home'}.</p></section>`
+  return html`<section class="xsw" key=${key} aria-label=${s.name}><div class="xsf" key=${key} data-run=${key}></div>${ask}<p class="xsl">${s.by} wrote this page itself. It runs closed in, without the internet${asks.allowed ? '' : ', and it sees nothing of this home'}.</p></section>`
 }
 const NONE = { agents: 'Nobody lives here yet.', projects: 'No project yet. They stand here once an agent makes a plan of a big request.', waits: 'Nothing waits for you.', work: 'No work yet. A job you give an agent stands here.' }
 const find = (id) => screens().find((x) => x.id === id && (x.place ?? 'menu') === 'menu') ?? null

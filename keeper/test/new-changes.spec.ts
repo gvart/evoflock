@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { chromium, expect, test, type Page } from '@playwright/test'
 import { demo, DEMO_PASSWORD, type Demo } from './fixtures/demo.ts'
 import { sideways, small, weak } from './fixtures/look-checks.ts'
 import { voices } from './fixtures/voices.ts'
@@ -518,7 +518,7 @@ test('on a small phone with the longest names: the card under Your app, the tile
   for (const p of parts) { const r = (await page.getByRole('region', { name: p.name }).boundingBox())!; expect(r.x, p.name).toBeGreaterThanOrEqual(0); expect(r.x + r.width, p.name).toBeLessThanOrEqual(360) }
 })
 
-test('a page an extension wrote, allowed to see the agents, tries every way out: nothing of it reaches the outside or the app, and a page that never ends does not hold the app', async ({ page, context }) => {
+test('a page an extension wrote, allowed to see the agents, tries every way out: nothing of it reaches the outside or the app', async ({ page, context }) => {
   await enter(page, '#/changes')
   const hits: string[] = []
   const out = createServer((req, res) => { hits.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/html', 'access-control-allow-origin': '*' }); res.end('<p id="out">outside</p>') }).listen(0, '127.0.0.1')
@@ -569,7 +569,6 @@ addEventListener('message', async (e) => {
     'nav.html': page1(`location.href = O + '/nav?' + secret`),
     'meta.html': page1(`const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + O + '/meta?' + secret; document.head.append(m)`),
     'home.html': page1(`location.href = H + '/'`),
-    'loop.html': page1(`for (;;) {}`),
   }
   const sum = (t: string) => createHash('sha256').update(t).digest('hex')
   await page.locator('#page input[type=file]').setInputFiles([file({ extension: 1, name: 'Inside', frame: { files: Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, sum(v)])), rights: ['agents'] }, screens: Object.keys(pages).map((k) => ({ id: k.split('.')[0], name: `Try ${k.split('.')[0]}`, place: 'menu', frame: k })) }), ...Object.entries(pages).map(([name, v]) => ({ name, mimeType: 'text/html', buffer: Buffer.from(v) }))])
@@ -596,7 +595,7 @@ addEventListener('message', async (e) => {
       for (const refused of ['fetch out', 'fetch home', 'home script', 'parent read', 'parent place', 'storage', 'cookie', 'clipboard', 'top place']) expect(said, refused).toMatch(new RegExp(`${refused}: refused`))
       for (const no of ['socket: no', 'image: no', 'home image: no', 'script: no', 'open: no window']) expect(said).toContain(no)
     }
-    // its last try: leaving by itself, to the outside or into the app, or never ending
+    // its last try: leaving by itself, to the outside or into the app (a page that never ends has the test after this one)
     await page.waitForTimeout(2500)
     const began = Date.now()
     await menu.getByRole('link', { name: 'Home', exact: true }).first().click()
@@ -608,6 +607,67 @@ addEventListener('message', async (e) => {
   await page.waitForTimeout(500)
   expect(hits.filter((h) => !h.includes('favicon')), 'nothing came to the outside').toEqual([]); expect(seen).toEqual([])
   out.close()
+})
+
+test('where the browser gives a frame no process of its own, a page that never ends stops the app once: after that it waits for a press, and the extension can be switched off from there', async ({}, info) => {
+  test.setTimeout(90_000)
+  // the state of phones and of some builds, asked for by name: the frame shares the app's process, so its loop is the app's
+  const browser = await chromium.launch({ ...info.project.use.launchOptions, args: [...(info.project.use.launchOptions?.args ?? []), '--disable-features=IsolateSandboxedIframes'] })
+  try {
+    const context = await browser.newContext(), page = await context.newPage()
+    await enter(page, '#/changes')
+    if (!(await page.evaluate(() => import('/pages/canvas-live.js' as string).then(async (m) => { await m.closes.ask(); return m.closes.in as boolean })))) return
+    const pages: Record<string, string> = {
+      'calm.html': '<!doctype html><meta charset="utf-8"><p id="a">calm</p>',
+      'loop.html': '<!doctype html><meta charset="utf-8"><p id="a">before</p><script>setTimeout(() => { for (;;) {} }, 400)</script>',
+    }
+    const sum = (t: string) => createHash('sha256').update(t).digest('hex')
+    await page.locator('#page input[type=file]').setInputFiles([file({ extension: 1, name: 'Spinner', frame: { files: Object.fromEntries(Object.entries(pages).map(([k, v]) => [k, sum(v)])) }, screens: Object.keys(pages).map((k) => ({ id: k.split('.')[0], name: `Try ${k.split('.')[0]}`, place: 'menu', frame: k })) }), ...Object.entries(pages).map(([name, v]) => ({ name, mimeType: 'text/html', buffer: Buffer.from(v) }))])
+    await page.locator('#olb').getByRole('button', { name: 'Keep it' }).click()
+    const link = (p: Page, name: string) => p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name} ?, a screen by Spinner`) })
+    const stopped = (p: Page) => p.getByRole('group', { name: 'This page stopped the app last time' })
+    // a page that ends: opened, left, opened again, and nothing is said of it
+    await link(page, 'Try calm').click()
+    await expect(page.getByRole('region', { name: 'Try calm' }).frameLocator('iframe').locator('#a')).toHaveText('calm')
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home', exact: true }).first().click()
+    await expect(page.locator('#page').getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    await page.waitForTimeout(1300)
+    await link(page, 'Try calm').click()
+    await expect(page.getByRole('region', { name: 'Try calm' }).frameLocator('iframe').locator('#a')).toHaveText('calm')
+    await expect(stopped(page)).toHaveCount(0)
+    // the page that never ends: here it takes the app with it
+    await link(page, 'Try loop').click()
+    await expect(page.getByRole('region', { name: 'Try loop' }).frameLocator('iframe').locator('#a')).toHaveText('before')
+    await page.waitForTimeout(1200)
+    const frozen = await Promise.race([page.evaluate(() => 1).then(() => false), new Promise<boolean>((r) => setTimeout(r, 3000, true))])
+    expect(frozen, 'in this browser the loop holds the app: that is what the way out is for').toBe(true)
+    // the person closes the window that answers no more and opens the app again, at the same screen
+    const at = page.url()
+    void page.close({ runBeforeUnload: false }).catch(() => {})
+    const again = await context.newPage()
+    await again.setViewportSize({ width: 1440, height: 900 })
+    await again.goto(at)
+    const note = stopped(again)
+    await expect(note).toBeVisible()
+    await expect(note).toContainText('The app did not come back from it, so it is not opened by itself.')
+    await expect(again.getByRole('region', { name: 'Try loop' }).locator('iframe')).toBeHidden()
+    expect(await again.getByRole('region', { name: 'Try loop' }).locator('iframe').getAttribute('src'), 'nothing of the page is loaded').toBeNull()
+    if (process.env.PICS) await again.screenshot({ path: `${process.env.PICS}/page-stopped-the-app-1440.png` })
+    await expect(note.getByRole('button')).toHaveText(['Switch the extension off', 'Open it anyway'])
+    // the app answers, and a second start says the same: the note is not used up by reading it
+    await again.reload()
+    await expect(stopped(again)).toBeVisible()
+    await again.setViewportSize({ width: 390, height: 844 })
+    { const r = (await stopped(again).boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(390) }
+    if (process.env.PICS) await again.screenshot({ path: `${process.env.PICS}/page-stopped-the-app-390.png` })
+    await again.setViewportSize({ width: 1440, height: 900 })
+    // by keyboard, the way out: the extension is off and its screens leave the menu
+    await stopped(again).getByRole('button', { name: 'Switch the extension off' }).focus()
+    await again.keyboard.press('Enter')
+    await expect(link(again, 'Try loop')).toHaveCount(0)
+    await expect.poll(() => again.evaluate(() => fetch('/api/looks').then((r) => r.json()).then((l) => l.on))).toBeNull()
+    await again.evaluate(() => fetch('/api/looks').then((r) => r.json()).then((l) => Promise.all(l.list.map((x: { id: string }) => fetch(`/api/looks/${x.id}`, { method: 'DELETE' })))))
+  } finally { await browser.close() }
 })
 
 test('a look that no longer fits this version is off on the next start, its card says why and offers only Remove, and the app is the app’s own again', async ({ page }) => {
