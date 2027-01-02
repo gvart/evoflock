@@ -69,3 +69,49 @@ test('a link of something connected becomes its card under the message; any othe
   await expect(card).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 })
+
+test('a card on a phone and by keyboard: its buttons can be pressed, the question keeps the focus, and an answer that never came is said as not known', async ({ page }) => {
+  await page.route('**/api/extension-card?*', (route) => { const link = new URL(route.request().url()).searchParams.get('link')!; return route.fulfill({ json: { card: link === PULL ? CARD : null } }) })
+  await page.route('**/api/extension-picture?*', (route) => route.fulfill({ contentType: 'image/png', body: PNG }))
+  let answer: { status: number; json: object } = { status: 504, json: { error: 'it took too long to answer. It may have been done, or not: look before you do it again' } }
+  const presses: unknown[] = []
+  await page.route('**/api/extension-press', (route) => { presses.push(route.request().postDataJSON()); return route.fulfill(answer) })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${house.base}/#/talk`)
+  if (await page.getByLabel('Password').isVisible().catch(() => false)) { await page.getByLabel('Password').fill(DEMO_PASSWORD); await page.keyboard.press('Enter') }
+  await page.locator('#page h1').waitFor()
+  const id = await page.evaluate(async () => (await (await fetch('/api/chat/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Cards on a phone', members: [1, 2] }) })).json()).room.id as number)
+  v.send(1, id, `The fix is up: ${PULL}`, [])
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.evaluate((n) => { location.hash = `#/talk/${n}` }, id)
+  const card = page.locator('.k-lcs .k-up'), under = page.locator('.k-lcs .k-yes')
+  await expect(card).toHaveCount(1)
+  const fits = async (what: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${what}: nothing sideways`).toBe(true)
+    for (const b of await page.locator('.k-lcs').locator('button, a.btn, .k-acts a').all()) { if (!await b.isVisible()) continue; const r = (await b.boundingBox())!; expect(r.height, `${what}: ${await b.textContent()} is high enough to press`).toBeGreaterThanOrEqual(43.5); expect(r.x + r.width, `${what}: ${await b.textContent()} stays on the screen`).toBeLessThanOrEqual(390) }
+  }
+  await fits('the card')
+  // by keyboard: Enter on the button asks, and the focus is in the question, not lost
+  await card.getByRole('button', { name: 'Merge' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(under).toContainText('Merge at GitHub, in your name?')
+  await fits('the question')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.k-yes') ? document.activeElement.textContent : null), { message: 'the focus is in the question, on the safe answer' }).toBe('No')
+  // Escape says no
+  await page.keyboard.press('Escape')
+  await expect(under).toHaveCount(0); expect(presses).toEqual([])
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent), { message: 'the focus is back on the button' }).toBe('Merge')
+  // yes, and no answer comes: not known, said to whoever listens, and the button is there again
+  await page.keyboard.press('Enter')
+  await under.getByRole('button', { name: 'Yes, merge' }).press('Enter')
+  await expect(under).toContainText('Not known whether it was done.')
+  await expect(under).toHaveAttribute('role', 'status')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('k-yes')), { message: 'the focus is on what came of it' }).toBe(true)
+  await fits('what came of it')
+  if (process.env.PICS) { await under.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.PICS}/card-phone-not-known.png` }) }
+  answer = { status: 200, json: { ok: true, says: 'Merged pull request 48 of gvart/tide-clock', link: null } }
+  await card.getByRole('button', { name: 'Merge' }).click()
+  await under.getByRole('button', { name: 'Yes, merge' }).click()
+  await expect(under).toHaveText('Merged pull request 48 of gvart/tide-clock')
+  expect(presses.length).toBe(2)
+})

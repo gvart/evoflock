@@ -49,15 +49,18 @@ export function linkCards(text, again, { sign = null, job = null, ask, send = (b
       // a second press on "Yes" before the page drew again sends nothing
       if (pressed.get(link)?.busy !== undefined) return
       set({ busy: n })
-      try { const r = await send({ link, button: n, seen: seenInput(b.input ?? {}, c.item) }); stale(link); set({ said: r?.says || `${b.name}: done`, made: r?.link ?? null }) }
+      try { const r = await send({ link, button: n, seen: seenInput(b.input ?? {}, c.item) }); stale(link); set({ said: r?.says || `${b.name}: done`, made: r?.link ?? null }); focus((box) => box?.querySelector('.k-yes')) }
       // the home says when nobody knows whether it was done: then the line does not claim "not done"
-      catch (err) { stale(link); const said = String(err?.message ?? 'It could not be done.'); const unsure = /may have been done/i.test(said); set({ said: unsure ? said.replace(/^./, (c) => c.toUpperCase()) : said, bad: true, unsure }) }
+      catch (err) { stale(link); const said = String(err?.message ?? 'It could not be done.'); const unsure = /may have been done/i.test(said); set({ said: unsure ? said.replace(/^./, (c) => c.toUpperCase()) : said, bad: true, unsure }); focus((box) => box?.querySelector('.k-yes')) }
     }
-    const press = (x) => { if (typeof x.job === 'string') { const words = put(x.job, c.item); if (words) job(words) } else set({ ask: c.buttons.indexOf(x) }) }
-    const under = b && st.ask !== undefined ? html`<p class="k-yes" role="group" aria-label=${b.name}><span>${c.stranger && b.tool ? html`${b.name} at ${c.name}, in your name? It uses the tool <code class="k-mono">${b.tool}</code>.` : `${b.name} at ${c.name}, in your name?`}</span>${pill('btn xs pri', `Yes, ${b.name.toLowerCase()}`, go)}${pill('btn xs', 'No', () => set({}))}</p>`
+    // by keyboard the place is never lost: into the question (on "No", since a yes changes something in the person's name), back to the button after a no, onto the line that says what came of it
+    const focus = (find) => { if (typeof document === 'undefined') return; requestAnimationFrame(() => { const box = [...document.querySelectorAll('[data-card]')].find((e) => e.dataset.card === link); find(box)?.focus() }) }
+    const no = () => { const name = b?.name; set({}); focus((box) => [...(box?.querySelectorAll('.k-acts button') ?? [])].find((e) => e.textContent.trim() === name)) }
+    const press = (x) => { if (typeof x.job === 'string') { const words = put(x.job, c.item); if (words) job(words) } else { set({ ask: c.buttons.indexOf(x) }); focus((box) => box?.querySelector('.k-yes .btn:last-of-type')) } }
+    const under = b && st.ask !== undefined ? html`<p class="k-yes" role="group" aria-label=${b.name} onkeydown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); no() } }}><span>${c.stranger && b.tool ? html`${b.name} at ${c.name}, in your name? It uses the tool <code class="k-mono">${b.tool}</code>.` : `${b.name} at ${c.name}, in your name?`}</span>${pill('btn xs pri', `Yes, ${b.name.toLowerCase()}`, go)}${pill('btn xs', 'No', no)}</p>`
       : b && st.busy !== undefined ? html`<p class="k-yes" role="status"><span class="k-live"><i aria-hidden="true"></i>${b.name}</span></p>`
-      : st.said ? html`<p class=${`k-yes ${st.bad ? 'bad' : 'ok'}`} role="status"><span>${st.unsure ? html`<b>Not known whether it was done.</b> ` : st.bad ? 'Not done: ' : ''}${st.said}</span>${st.made ? html`<a class="k-out" href=${st.made} target="_blank" rel="noopener noreferrer">Open it<span aria-hidden="true"> →</span></a>` : ''}</p>` : ''
-    return html`<div key=${`${c.extension}-${link}`}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, words: c.words, src: (at) => pictureOf(c.extension, at), press, can: (x) => (typeof x.job === 'string' ? !!job : typeof x.tool === 'string' && !c.old && st.busy === undefined) })}${under}</div>`
+      : st.said ? html`<p class=${`k-yes ${st.bad ? 'bad' : 'ok'}`} role="status" tabindex="-1"><span>${st.unsure ? html`<b>Not known whether it was done.</b> ` : st.bad ? 'Not done: ' : ''}${st.said}</span>${st.made ? html`<a class="k-out" href=${st.made} target="_blank" rel="noopener noreferrer">Open it<span aria-hidden="true"> →</span></a>` : ''}</p>` : ''
+    return html`<div key=${`${c.extension}-${link}`} data-card=${link}>${card({ show: c.show, buttons: c.buttons }, c.item, { sign: sign?.(c.connection.icon, 22) ?? '', name: c.name, from: c.connection.name === c.name ? '' : c.connection.name, old: c.old, words: c.words, src: (at) => pictureOf(c.extension, at), press, can: (x) => (typeof x.job === 'string' ? !!job : typeof x.tool === 'string' && !c.old && st.busy === undefined) })}${under}</div>`
   }
   return cards.length ? html`<div class="k-lcs">${cards.map(one)}</div>` : ''
 }
