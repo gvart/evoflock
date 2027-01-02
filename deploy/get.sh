@@ -50,6 +50,18 @@ ask_removal() { # goes on only after a typed yes. $1: what goes
   [[ $said == remove ]] || stop "Nothing was changed."
 }
 
+joins_anew() { # whether this computer, which once joined a house, now joins the one at $join: one that was taken out of its house does
+  local said was
+  [[ -f /etc/keeper-agent.env ]] && systemctl is-enabled --quiet keeper-agent 2>/dev/null || return 1
+  was=$(root sed -n 's/^ *"observatory": "\([^"]*\)".*/\1/p' /var/lib/keeper/agent/agent.json 2>/dev/null || true)
+  [[ -n $was ]] || return 0
+  # the house may have taken it out while it was off, or be gone: this computer was not told then
+  { exec 3</dev/tty; } 2>/dev/null || return 1
+  echo "This computer belongs to the house at $was."
+  read -rp "Type join to let it join the house at $join with a new code. Enter only brings it up to date: " said <&3
+  [[ $said == join ]]
+}
+
 fetch() { # puts deploy/, engine/ and keeper/ into a new folder, $work
   work=$(mktemp -d /tmp/evoflock-XXXXXXXX)
   trap 'rm -rf "$work"' EXIT
@@ -103,14 +115,16 @@ on_system() {
   if [[ $mode != update && ! -d /var/lib/evoflock-export && ! -d /var/lib/wren-export ]] && [[ -f /etc/keeper-web.env || -f /etc/keeper-agent.env ]]; then
     stop "Evoflock was put here with deploy/push.sh, from another computer. Update it from there, in the same way. Nothing was changed."
   fi
+  [[ $mode != update || -z $join ]] || ! joins_anew || { mode=host-agent; again=1; }
   # an update needs less when the agents' image stays as it is: from-app.sh looks at that before it changes anything
-  [[ $mode == update ]] || (( $(df -Pk /var | awk 'NR == 2 { print $4 }') >= 4000000 )) || stop "This computer has less than 4 GB free on its disk, which is too little."
+  [[ $mode == update || -n $again ]] || (( $(df -Pk /var | awk 'NR == 2 { print $4 }') >= 4000000 )) || stop "This computer has less than 4 GB free on its disk, which is too little."
   [[ $mode != screen || -d /etc/lightdm ]] || stop "--screen is for Raspberry Pi OS with its desktop, which this is not. Leave it out: the page opens in any browser."
 
   case $mode in
     update) echo "Evoflock is here. This brings it up to date, and whoever lives here stays."
       [[ -z $join ]] || echo "It does not join another house by this: a computer keeps the one it has." ;;
-    host-agent) terminal; echo "This computer joins the house at $join. That takes 5 to 20 minutes. Then you are asked for a code from App settings, Environments there." ;;
+    host-agent) terminal; [[ -z $again ]] || echo "Whoever lives here stays."
+      echo "This computer joins the house at $join. That takes 5 to 20 minutes. Then you are asked for a code from App settings, Environments there." ;;
     *) terminal; echo "This puts Evoflock on this computer. After one question it needs 5 to 20 minutes and nothing more from you."; ask_password ;;
   esac
   fetch
@@ -260,7 +274,7 @@ in_docker() {
 
 # all of it in a function: a download that breaks off half way then runs nothing
 main() {
-  join='' screen='' version='' from='' password='' work='' docker='' remove=''
+  join='' screen='' version='' from='' password='' work='' docker='' remove='' again=''
   while (( $# )); do
     case $1 in
       --join) join=${2:-}; [[ $join =~ ^https?://[^/[:space:]]+/?$ ]] || stop "After --join comes the address of the house, such as http://192.168.1.20:8080"; join=${join%/}; shift ;;
