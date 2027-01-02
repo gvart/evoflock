@@ -15,7 +15,15 @@ test('every word has to be there, at the beginning of a word, whatever its case 
   assert.ok(lookFor('uber')!.in('Über uns') && lookFor('ÜBER')!.in('uber'))
   assert.ok(lookFor('模型')!.in('选择模型'), 'no spaces between words there')
   assert.equal(lookFor('  ?! %_ '), null)
-  assert.deepEqual(lookFor('50% über')!.like, ['%50%', '%%ber%'])
+  assert.deepEqual(lookFor('50% über')!.may('t').args, ['%50%', '%uber%'])
+  for (const [q, text] of [['strasse', 'Die Straße'], ['Straße', 'STRASSE'], ['lodz', 'Łódź'], ['oeuvre', 'œuvre'], ['елка', 'Ёлка'], ['smorrebrod', 'Smørrebrød'], ['天気', 'いい天気ですね']]) assert.ok(lookFor(q!)!.in(text!), q)
+})
+test('what comes close: another ending, one letter wrong, or inside a longer word; of short words only the ending', () => {
+  const close = (q: string, text: string) => lookFor(q, true)!.in(text)
+  for (const [q, text] of [['recieve', 'I receive it'], ['reciev', 'receiving'], ['marzpan', 'Marzipan'], ['brids', 'two birds'], ['hosue', 'the house'], ['planning', 'the plan'], ['running', 'a run'], ['recipes', 'a recipe'], ['tideHeight', 'getTideHeight'],
+    ['отель', 'отели'], ['muenchen', 'München'], ['cats', 'my cat'], ['dont', 'don’t do that'], ['recieve cats', 'receive a cat']]) assert.ok(close(q!, text!), `${q}: ${text}`)
+  for (const [q, text] of [['table', 'a cable'], ['table', 'talent'], ['note', 'not now'], ['uhr', 'Gezeitenuhr'], ['cats', 'a category'], ['house', 'the mouse'], ['v2027', 'v2026'], ['recieve cats', 'receive a dog']]) assert.ok(!close(q!, text!), `${q}: ${text}`)
+  assert.match(lookFor('recieve', true)!.part(`${'before it '.repeat(30)}I receive it ${'after it '.repeat(30)}`), /^….{0,40}receive/)
 })
 test('what is called that comes before what only says it', () => {
   const l = lookFor('checkout')!
@@ -81,4 +89,23 @@ test('one part alone has more of it, up to fifty', async () => {
   assert.equal((await search('seagull')).memories!.length, 4)
   const p = (await api('/search?q=seagull&part=memories')).body.parts
   assert.deepEqual([p.length, p[0].part, p[0].items.length, p[0].found, p[0].more], [1, 'memories', 50, 50, true])
+})
+
+test('a message is found however its letters are written, and what comes close only when nothing has the words', async () => {
+  const room = (await api('/chat/rooms', { name: 'Trip', members: [1, 2] })).body.room.id
+  for (const text of ['Die Straße nach Łódź ist gesperrt', 'Поедем в отели у моря, ёлка уже стоит', 'Did you recieve the porcelain? I did receive it', 'いい天気ですね']) assert.equal((await api(`/chat/rooms/${room}/messages`, { text })).status, 200)
+  await api('/whiteboards', { title: 'Grüße aus der Großküche', about: '', team: [1] })
+  house.brain(2, (db) => { db.prepare("INSERT INTO nodes (id, kind, text, created_at, strength, valence, source_wake, archived) VALUES (911, 'belief', 'In München it rains', 5, 0.9, 0, 3, 0)").run() })
+  const ask = async (q: string) => { const b = (await api(`/search?q=${encodeURIComponent(q)}`)).body; return [b.close ?? false, b.parts.map((p: any) => [p.part, p.found])] }
+  for (const q of ['strasse', 'STRAßE', 'lodz', 'елка', '天気']) assert.deepEqual(await ask(q), [false, [['talk', 1]]], q)
+  assert.deepEqual(await ask('grosskuche'), [false, [['boards', 1]]])
+  assert.deepEqual(await ask('munchen'), [false, [['memories', 1]]])
+  assert.deepEqual(await ask('muenchen'), [true, [['memories', 1]]])
+  assert.deepEqual(await ask('отель'), [true, [['talk', 1]]])
+  assert.deepEqual(await ask('porcelian'), [true, [['talk', 1]]])
+  // one has it as written, so those that come close are not shown
+  assert.deepEqual(await ask('recieve'), [false, [['talk', 1]]])
+  assert.deepEqual(await ask('xylophonist'), [false, []])
+  // Talk's own search goes by the same letters
+  assert.equal((await api(`/chat/find?q=${encodeURIComponent('strasse lodz')}`)).body.messages.length, 1)
 })

@@ -4,7 +4,7 @@ import { Board, COMMONS, type PostView, type Sort } from './board.ts'
 import { cameOf, type Came } from './came.ts'
 import { REMOTE_BASE, remoteId, remoteIds } from './board-server.ts'
 import { Reads } from './reads.ts'
-import type { Looked } from './search.ts'
+import { sift, type Looked } from './search.ts'
 
 export type CreatureKey = number | string
 /** What the society routes need from the observatory. */
@@ -265,12 +265,13 @@ export function societyRoutes(c: SocietyContext) {
   function find(l: Looked, most: number): PostFound[] {
     return with_((b) => {
       const out = new Map<number, PostFound>()
+      const title = sift(b.db, l, 't.title'), text = sift(b.db, l, 'p.text')
       const rows = b.db.prepare(`SELECT p.id, p.thread_id AS thread, p.creature_id AS creature, p.name, p.text, p.at, t.title, t.board_id AS board FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE ${l.like.map(() => '(t.title LIKE ? OR p.text LIKE ?)').join(' AND ')} ORDER BY p.id DESC LIMIT 2000`).all(...l.like.flatMap((x) => [x, x])) as { id: number; thread: number; creature: number; name: string | null; text: string; at: number; title: string; board: number }[]
+        WHERE ${title.sql} OR ${text.sql} ORDER BY p.id DESC LIMIT 2000`).all(...title.args, ...text.args) as { id: number; thread: number; creature: number; name: string | null; text: string; at: number; title: string; board: number }[]
       const names = new Map(b.boards().map((x) => [x.id, x.name]))
       for (const r of rows) {
         if (out.size === most) break
-        if (out.has(r.thread) || !(l.in(r.text) || l.in(r.title))) continue
+        if (out.has(r.thread)) continue
         out.set(r.thread, { thread: r.thread, board: r.board, boardName: names.get(r.board) ?? null, title: r.title, text: l.part(r.text), at: r.at, who: { id: fromBoard(r.creature), name: r.name } })
       }
       return [...out.values()]

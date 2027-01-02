@@ -9,6 +9,7 @@ import { plainSteps } from '../src/job-how.ts'
 import { nextTime, tonight, type Repeat } from '../src/job-times.ts'
 import { Jobs } from '../src/jobs.ts'
 import type { Step } from '../src/steps.ts'
+import { lookFor } from '../src/search.ts'
 
 const T0 = Date.UTC(2026, 11, 24, 9), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR // a Thursday
 function world() {
@@ -583,8 +584,8 @@ test('finished jobs that are too old for the list are brought page by page, and 
   assert.deepEqual([over.length, jobs.olderThanList(), list.some((j) => j.id === waits)], [200, 7, true])
   const old = jobs.older(over.at(-1)!.id)
   assert.deepEqual([old.jobs.length, old.older, old.jobs.at(-1)!.id, old.jobs.some((j) => j.id === waits)], [7, 0, first, false])
-  const found = (...w: string[]) => jobs.olderLike(w.map((x) => `%${x}%`), 10).map((j) => j.id)
-  assert.deepEqual([found('kettle', 'balcony'), found('kettle', 'landlord'), found('letter', 'landlord'), found('plants'), found('shelf 204')], [[first], [], [second], [], []])
+  const found = (...w: string[]) => jobs.olderLike(lookFor(w.join(' '))!, 10).map((j) => j.id)
+  assert.deepEqual([found('kettle', 'balcony'), found('kettle', 'landlord'), found('letter', 'landlord'), found('uberlauf'), found('plants'), found('shelf 204')], [[first], [], [second], [second], [], []])
   jobs.remove(over[0]!.id)
   assert.equal(jobs.olderThanList(), 6, 'one moves up into the list')
 })

@@ -6,6 +6,7 @@ import { No, PERSON, type Chat, type FileRef, type Life, type People } from './c
 import { DAYS, isZone, nextTime, tonight, type Repeat } from './job-times.ts'
 import type { Pace } from './project-time.ts'
 import { isObj, line, MAX_CALL, only, SETTLE_MS, text, type CallCost, type Cost, type Stretch as Paid } from './projects.ts'
+import { sift, type Looked } from './search.ts'
 import { changed, readStamp, type PartKey, type Stamp } from './steady.ts'
 import type { Seen } from './temporary.ts'
 
@@ -238,12 +239,12 @@ export class Jobs {
     const rows = this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE} ORDER BY id DESC LIMIT ?`, before, LIST)
     return { jobs: rows.map((j) => this.view(j)), older: rows.length < LIST ? 0 : this.edge(rows.at(-1)!.id).older }
   }
-  /** Of those that are too old for the list: the ones that may have these words (patterns of LIKE) in what was asked or what came of it. */
-  olderLike(like: string[], most: number): JobView[] {
+  /** Of those that are too old for the list: the ones that have these words in what was asked or what came of it. */
+  olderLike(l: Looked, most: number): JobView[] {
     const { id, older } = this.edge()
     if (!older) return []
-    const text = "(j.text || ' ' || coalesce(j.came, '') || ' ' || coalesce((SELECT group_concat(t.data, ' ') FROM runs r JOIN turns t ON t.run = r.id WHERE r.job = j.id AND t.kind = 'result'), ''))"
-    return this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE}${` AND ${text} LIKE ?`.repeat(like.length)} ORDER BY id DESC LIMIT ?`, id, ...like, most).map((j) => this.view(j))
+    const text = "(j.text || ' ' || coalesce(j.came, '') || ' ' || coalesce((SELECT group_concat(t.data, ' ') FROM runs r JOIN turns t ON t.run = r.id WHERE r.job = j.id AND t.kind = 'result'), ''))", has = sift(this.db, l, text)
+    return this.all<Job>(`SELECT * FROM jobs j WHERE j.id < ? AND NOT ${LIVE} AND ${has.sql} ORDER BY id DESC LIMIT ?`, id, ...has.args, most).map((j) => this.view(j))
   }
   get(id: unknown): JobView { return this.view(this.job(id)) }
   /** The newest job that this of a start began, when it is still kept. */
