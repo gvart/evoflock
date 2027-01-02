@@ -19,7 +19,7 @@ const pagesOf = (dir: string, id: string) => join(dir, PAGES, id)
 
 export function readLooks(dir: string): State {
   try {
-    const v = JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as State, list = Array.isArray(v.list) ? v.list : []
+    const v = JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as State, list = Array.isArray(v.list) ? v.list.filter((x) => !!x && typeof x === 'object' && typeof x.id === 'string') : []
     return { list, on: list.some((x) => x.id === v.on) ? v.on : null }
   } catch { return { list: [], on: null } }
 }
@@ -137,7 +137,28 @@ export function pageFile(dir: string, id: string, rel: string): Buffer | null {
 export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
   let base: ReturnType<typeof baseOf> | null = null
   const own = () => (base ??= baseOf(tokens()))
-  const shown = (s: State): { list: (Kept & { facts: Facts; moves: string[]; reads: string[] })[]; on: string | null } => ({ list: s.list.map((x) => ({ ...x, facts: factsOf(x.look, own()), moves: says(x.arrange), reads: readsOf(x.screens) })), on: s.on })
+  /** Why a kept one does not fit this version of the app, in the app's words; empty: it does. The app's own colours change
+   *  with an update, so a look that read well when it was added may not now, and a file of another version may hold what this
+   *  one cannot read. Such a one is shown and never on: else a person could stand before an app they cannot read. */
+  const unfit = (x: Kept): string[] => {
+    try {
+      const isObj = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v)
+      if (!isObj(x.look)) return ['Its look is not kept as this version keeps one.']
+      const wrong = [...(Object.keys(x.look).length ? problems(x.look, own()) : []), ...(x.arrange === undefined ? [] : arrangeProblems(x.arrange))]
+      if (x.screens !== undefined && (!Array.isArray(x.screens) || x.screens.some((y) => !isObj(y) || typeof y.id !== 'string' || typeof y.name !== 'string' || !(Array.isArray(y.parts) || typeof y.frame === 'string')))) wrong.push('Its screens are not kept as this version keeps them.')
+      factsOf(x.look, own()); says(x.arrange); readsOf(x.screens)
+      return wrong
+    } catch { return ['It is not kept as this version keeps one.'] }
+  }
+  type Shown = Kept & { facts: Facts | null; moves: string[]; reads: string[]; /** why it does not fit this version of the app: it can be removed, and not tried or switched on */ unfit?: string[] }
+  const shown = (s: State): { list: Shown[]; on: string | null } => {
+    const list = s.list.filter((x) => !!x && typeof x === 'object' && /^[0-9a-f]{16}$/.test(String(x.id))).map((x): Shown => {
+      const why = unfit(x)
+      // of one that does not fit, only what tells it apart and lets it be removed goes to the page
+      return why.length ? { id: x.id, name: typeof x.name === 'string' ? x.name.slice(0, NAME) : 'An extension', by: x.by && typeof x.by === 'object' ? x.by : { kind: 'file' }, look: {}, added: x.added, facts: null, moves: [], reads: [], unfit: why.slice(0, 3) } as Shown : { ...x, facts: factsOf(x.look, own()), moves: says(x.arrange), reads: readsOf(x.screens) }
+    })
+    return { list, on: list.some((x) => x.id === s.on && !x.unfit) ? s.on : null }
+  }
   const note = (payload: Record<string, unknown>) => { try { log(payload) } catch { /* it is done */ } }
   return async function route(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
     if (path !== AT && !path.startsWith(`${AT}/`)) return false
@@ -169,6 +190,7 @@ export function lookPages({ dir, tokens, now, json, readBody, log }: Needs) {
       let to: unknown
       try { to = ((await readBody(req)) as { id?: unknown } | null)?.id } catch { to = undefined }
       if (to !== null && !s.list.some((x) => x.id === to)) { json(res, 404, { ok: false, error: 'There is no such look any more.' }); return true }
+      if (to !== null && shown(s).list.find((x) => x.id === to)?.unfit) { json(res, 409, { ok: false, error: 'It no longer fits this version of Evoflock, so it can’t be switched on.' }); return true }
       write(dir, { ...s, on: to as string | null })
       note({ do: 'look-on', id: to })
       json(res, 200, shown(readLooks(dir)))

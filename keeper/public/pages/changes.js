@@ -45,6 +45,12 @@ const off = () => did(() => keepLook(null), 'The app has its own look again.')
 /** One look, as a card: whose it is, its name, what it looks like and how well it reads, and what can be done. */
 function card(it) {
   const on = looks().on === it.id, now = tried()?.id === it.id, f = it.facts
+  // one that no longer fits this version of the app stays, quietly: it is off, says why, and can be removed
+  if (it.unfit) return html`<li class="k-card xcc xcq" key=${it.id}>
+<div class="xcw"><span class="xcm" aria-hidden="true">${icon('M6 3h8l4 4v14H6zM14 3v4h4', 14)}</span><b>${FROM[it.by?.kind] ?? FROM.file}</b><span class="sm el">${it.by?.name ? `${it.by.name}, ` : ''}${it.added ? `added ${ago(it.added)}` : ''}</span>${chip('Off')}</div>
+<h2 class="h2 cpy">${it.name}</h2>
+<p class="xcm2">It no longer fits this version of Evoflock, so the app switched it off. ${it.unfit[0]}</p>
+<div class="xca"><button type="button" class="btn" onclick=${() => void remove(it)}>Remove</button></div></li>`
   return html`<li class="k-card xcc" key=${it.id}>
 <div class="xcw"><span class="xcm" aria-hidden="true">${icon('M6 3h8l4 4v14H6zM14 3v4h4', 14)}</span><b>${FROM[it.by?.kind] ?? FROM.file}</b><span class="sm el">${it.by?.name ? `${it.by.name}, ` : ''}added ${ago(it.added)}</span>${now ? chip('You are trying it', 'on', 'dot') : on ? chip('On', 'ok', 'dot') : ''}</div>
 <h2 class="h2 cpy">${it.name}</h2>
