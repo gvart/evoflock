@@ -162,6 +162,9 @@ test('the Overview: the home’s layout, changed by its person or the team, and 
   let p = all.create(GUIDE)
   assert.deepEqual([p.overview.own, p.overview.by, p.overview.undo, p.overview.numbers, p.overview.panels], [false, null, false, OVERVIEW.numbers, OVERVIEW.panels])
   p = all.change(p.id, { overview: { numbers: ['waiting', 'done'] } })
+  // a second device that began from the layout before is refused, and one that saw this one is not
+  assert.throws(() => all.change(p.id, { overview: { numbers: ['open'] }, overviewWas: { numbers: OVERVIEW.numbers, panels: OVERVIEW.panels } }), /arranged somewhere else meanwhile/)
+  assert.deepEqual(all.change(p.id, { overview: { numbers: ['waiting', 'done'] }, overviewWas: { numbers: ['waiting', 'done'], panels: OVERVIEW.panels } }).overview.numbers, ['waiting', 'done'])
   assert.deepEqual([p.overview.own, p.overview.by, p.overview.undo, p.overview.numbers, p.overview.panels], [true, null, true, ['waiting', 'done'], OVERVIEW.panels])
   all.start(p.id)
   // one of the team arranges it, with names as it knows them

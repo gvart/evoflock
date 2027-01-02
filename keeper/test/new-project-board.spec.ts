@@ -612,6 +612,15 @@ test('what a ticket costs its person is one quiet line until it costs something;
   await page.reload()
   await expect(page.getByRole('region', { name: 'Your money' })).toContainText('$500 left of $2,000')
   await expect(page.locator('.pom')).toHaveCount(1)
+  // the panel is part of its card, not a box of another colour (its class once was one of the app's top bar)
+  expect(await page.locator('.pom').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  // more promised than it may cost: the bar's end is what is over, and the words say how much
+  await expect(page.locator('.pomb .ov')).toHaveCount(0)
+  P.change(id, { budget: 1000 })
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Your money' })).toContainText('$500 over $1,000')
+  await expect(page.locator('.pomb .ov')).toBeVisible()
+  P.change(id, { budget: 2000 })
   // the board's card says what is still to pay, and nothing on the one that is paid
   await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
   await expect(page.locator('.pbc').filter({ hasText: 'Book the hall' })).toContainText('$1,200 to pay')
@@ -658,4 +667,36 @@ test('tickets done long ago are put away: the Done column says how many, they op
   await page.getByRole('link', { name: 'Board', exact: true }).click()
   await expect(page.locator('.pbc').filter({ hasText: 'Count the old stock' })).toHaveCount(1)
   await expect(page.getByRole('link', { name: '1 older one is put away' })).toBeVisible()
+})
+
+test('two devices arrange the Overview at once: the second is told and chooses, nothing is undone silently', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Two at once', about: 'A party', team: [1, 2], lead: 1, most: 10, show: 'end', steps: [{ title: 'Book the hall', who: 2, after: [] }] }).id
+  P.start(id)
+  await enter(house, page, `#/projects/${id}`, { width: 1440, height: 900 })
+  await expect(async () => { await page.getByRole('button', { name: 'Arrange' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  const bar = page.getByRole('group', { name: 'Arrange the Overview' })
+  // by keyboard: arranging begins on its bar, and an arrow stays with the panel it moved, not with whatever stands there now
+  await expect(bar).toBeFocused()
+  const down = page.getByRole('button', { name: 'The board: down', exact: true })
+  await down.focus(); await page.keyboard.press('Enter')
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).toMatch(/^The board: /)
+  // meanwhile, on another device
+  P.change(id, { overview: { numbers: ['waiting', 'open'] } })
+  await page.getByRole('button', { name: 'Done in 7 days: take away' }).click()
+  await bar.getByRole('button', { name: 'Keep it' }).click()
+  await expect(bar).toContainText('This page was arranged somewhere else while you were at it')
+  expect(P.get(id).overview.numbers).toEqual(['waiting', 'open'])
+  // what this one arranged is still here, to keep anyway
+  await expect(page.locator('.poe .k-fig > span')).toHaveText(['Time for a ticket', 'Sent back in 7 days', 'Of your subscription’s week'])
+  await bar.getByRole('button', { name: 'Keep mine anyway' }).click()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Time for a ticket', 'Sent back in 7 days', 'Of your subscription’s week'])
+  expect(P.get(id).overview.numbers).toEqual(['pace', 'sentBack', 'plan'])
+  // or the other one's is looked at
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  P.change(id, { overview: { numbers: ['open'] } })
+  await page.getByRole('button', { name: 'Time for a ticket: take away' }).click()
+  await bar.getByRole('button', { name: 'Keep it' }).click()
+  await bar.getByRole('button', { name: 'Look at that one' }).click()
+  await expect(page.locator('.k-fig > span')).toHaveText(['Open tickets'])
 })
