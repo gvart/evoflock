@@ -176,7 +176,7 @@ setInterval(() => {
   if (looking) return
   looking = true
   Promise.all([
-    lookAfter(projects, helper, use).catch((err) => console.error('projects:', (err as Error).message)),
+    lookAfter(projects, helper, use, whoWaits).catch((err) => console.error('projects:', (err as Error).message)),
     jobs.count(costsFrom(helper, use)).catch((err) => console.error('jobs:', (err as Error).message)),
     jobs.stamp(stampFor).catch((err) => console.error('jobs:', (err as Error).message)),
     projects.stamp(stampFor).catch((err) => console.error('projects:', (err as Error).message)),

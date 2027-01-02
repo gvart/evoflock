@@ -67,13 +67,18 @@ test('a team looks after a channel, and learns from its numbers', { timeout: 120
   r = await play({ Pia: async () => { assert.match((await came()).said, /Cut to one minute/, 'the name of one it called is no secret'); await builds(1, 'The film, one minute. Cut did the edit.')() }, Cleo: pass(1), Otto: posts(1, 'Low tide', 2) })
   assert.match(r.told.Otto!, /Yours to send out now: step 1.*It was to be: "A film for YouTube and Instagram\.".*"tide\.mp4" \(id /)
   assert.match(r.told.Otto!, /may take a yes of your person each time, also in a project that was handed over/)
+  // while both wait for the yes the others make the next one, and then nobody has anything to do
+  r = await play({ Pia: async () => { await pia.use('project_step', { do: 'take', step: 2 }); await pia.use('call_agent', { do: 'call', who: 'Cut', text: 'Cut it.' }) }, Cut: edit('late.mp4', 'Done.') })
+  assert.deepEqual(r.idle, [])
+  r = await play({ Pia: builds(2, 'The film.'), Cleo: pass(2), Otto: posts(2, 'Late', 1) })
   await quiet(40)
-  assert.equal(await answer(true), 2)
-  r = await play({ Otto: () => otto.use('project_check', { do: 'pass', step: 1, text: 'https://youtu.be/vid1234 and Tide on Instagram, both for everyone in 2 days.', look_in: 5 }), Pia: async () => { await pia.use('project_step', { do: 'take', step: 2 }); await pia.use('call_agent', { do: 'call', who: 'Cut', text: 'Cut it.' }) }, Cut: edit('late.mp4', 'Done.') })
+  const first = (await w.needs()).filter((n: any) => !/Late/.test(JSON.stringify(n)))
+  assert.equal(first.length, 2)
+  for (const n of first) { await w.call('POST', `/needs/${n.id}`, { yes: true }); await w.x.until(n.id) }
+  r = await play({ Otto: () => otto.use('project_check', { do: 'pass', step: 1, text: 'https://youtu.be/vid1234 and Tide on Instagram, both for everyone in 2 days.', look_in: 5 }) })
   assert.match(r.told.Otto!, /it is done: https:\/\/youtu\.be\/vid1234/); assert.match(r.told.Otto!, /it is done: planned for .* on Tide on Instagram/)
 
   // the person says no to the second one: it goes back, and comes again
-  r = await play({ Pia: builds(2, 'The film.'), Cleo: pass(2), Otto: posts(2, 'Late', 1) })
   await answer(false)
   r = await play({ Otto: () => otto.use('project_check', { do: 'send_back', step: 2, text: 'Our person said no to both posts. Make another beginning.' }), Pia: async () => { await pia.use('call_agent', { do: 'call', who: 'Cut', text: 'Another beginning.' }) }, Cut: edit('late2.mp4', 'Done.') })
   assert.match(r.told.Otto!, /Your person said no/)

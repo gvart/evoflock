@@ -2325,6 +2325,8 @@ Some work is never done: an app that has to stay healthy, a channel that should 
 
 **Then it goes on by itself.** At its time it wakes, looks whether what it tried before has helped, takes the next thing from the list, adds what it learned, and rests. Its page shows what it does now, what comes next, and what was tried: "Helped", "Didn't help", "Not clear", or the day it looks again. That can take days, as numbers often come late. An idea of yours is tried before the rest, and the menu beside each one has "Try this first".
 
+**While something waits for your yes to go out**, such as a post, a team that you handed the project to goes on and makes the next thing on the list. Up to three can wait like that; then it stops until you have answered.
+
 **In a team where one sends things out**, such as posting the videos, that one is woken for the numbers when the day has come, as it is the one who reaches them. The days count from when it was out. It keeps whether it helped and what it learned, and whoever is in charge is told and plans from that. When nothing came of it for most of a day, whoever is in charge looks itself at its next turn. Where it is out, in the words of whoever sent it there, stands with the step for both.
 
 **The weekly report** comes into your talk with the agent (or the team's room): a few sentences from the agent, and how much was tried, helped and used, counted by the app and not by the agent. The first one comes at least three days after the start. All of them stay on the page. A report that is a day late waits for you as "Stands still".

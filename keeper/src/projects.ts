@@ -94,12 +94,12 @@ const SAME_WEEK = 0.1, SAME_HOURS = 10
 const UNASKED = 'your person has not asked you for anything lately. Keep what you want for yourself as a goal; to suggest something to them, say it'
 const HOUR = 3_600_000
 /** So many without an end one agent can suggest, so long after its work it looks whether something helped, and so many of those that are over are shown. */
-const OWN_ENDLESS = 3, LOOK_DAYS = 7, SHOWN = 60, MAX_REPORT = 2000, REPORTS = 26
+const OWN_ENDLESS = 3, /* so many things can wait for the owner's yes to go out before a team stops making more */ MAX_AHEAD = 3, LOOK_DAYS = 7, SHOWN = 60, MAX_REPORT = 2000, REPORTS = 26
 /** The first report comes when there is something to tell. */
 const FIRST_REPORT_MS = 3 * 86_400_000
-/** So long after its person last wrote to it a thing can be what they asked for. */
 /** So long whoever sent something out has to look how it did, before whoever is in charge sees to it. */
 const ASKED_LOOK = 20 * 3_600_000
+/** So long after its person last wrote to it a thing can be what they asked for. */
 const ASKED_MS = 7 * 86_400_000
 /** A call that was open at the end of a stretch is counted at its most until then. */
 export const SETTLE_MS = 15 * 60_000
@@ -567,10 +567,11 @@ export class Projects {
       // or whoever is in charge is woken to say what comes next
       if (p.hands_off !== 1) return
       const all = this.steps(p), lead = leadOf(p)
-      if (all.some((s) => !over(s) && (s.station !== null || ['ready', 'working', 'asks', 'shown', 'stuck'].includes(s.state)))) return
+      const ahead = all.filter((s) => this.onlyYes(s)).length
+      if (ahead >= MAX_AHEAD || all.some((s) => !over(s) && !this.onlyYes(s) && (s.station !== null || ['ready', 'working', 'asks', 'shown', 'stuck'].includes(s.state)))) return
       const next = all.filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n)[0]
       if (next && lead && !same(doer(next), lead)) { this.hand(p, next, by, 'step', null, quiet); this.note(p, null, 'gave', next, this.nameIn(p, doer(next))) }
-      else if (by === null && !quiet && lead && all.some((s) => s.state === 'done') && this.workingOn(lead)?.project !== p.id) this.tell(p, lead, 'turn', { wakes: true })
+      else if (!ahead && by === null && !quiet && lead && all.some((s) => s.state === 'done') && this.workingOn(lead)?.project !== p.id) this.tell(p, lead, 'turn', { wakes: true })
       return
     }
     for (const s of this.steps(p)) if (s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
@@ -581,6 +582,15 @@ export class Projects {
       this.note(p, null, 'done')
       if (!quiet) for (const l of this.team(p)) this.tell(p, l, 'done', { /* who handed it over was asked nothing on the way, so somebody says that it is there */ wakes: p.hands_off === 1 && same(l, leadOf(p)) })
     }
+  }
+  /** Who waits for a yes of the owner now, such as for a post. */
+  private asking: ReadonlySet<number> = new Set()
+  /** It is made and checked, and whoever sends it out waits for that yes: nobody in the team has anything to do for it. */
+  private onlyYes(s: Step): boolean { return s.station === 'out' && (s.state === 'ready' || s.state === 'working') && this.asking.has(s.who) }
+  /** Said every minute. A team that runs something without an end goes on with the next thing meanwhile, so that it does not stand still until the owner is back. */
+  waitFor(asking: ReadonlySet<number>): void {
+    this.asking = asking
+    if (asking.size) for (const { id } of this.all<{ id: number }>("SELECT DISTINCT p.id FROM projects p JOIN steps s ON s.project = p.id WHERE p.state = 'running' AND p.endless = 1 AND p.hands_off = 1 AND s.station = 'out'")) this.tx(() => this.advance(id, null))
   }
   /** What was handed in is done: at once, or by a yes. */
   private finished(p: Project, s: Step, by: Life, quiet = false): void {
