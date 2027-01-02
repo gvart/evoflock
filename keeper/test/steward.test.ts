@@ -120,6 +120,17 @@ test("a container creature's birth cut off by a restart of the helper is marked 
   writeFileSync(join(p.keeper, 'birth.json'), JSON.stringify({ state: 'preparing', lifeId: 2 }))
   w.s.abandonBirths()
   assert.equal(JSON.parse(readFileSync(join(p.keeper, 'birth.json'), 'utf8')).state, 'failed')
+  // somebody lives there: only the failed birth is put aside
+  assert.deepEqual(await w.s.handle({ do: 'birth-drop', creature: 2 }), { ok: true })
+  assert.equal(existsSync(join(p.keeper, 'birth.json')), false); assert.deepEqual(readRegistry(w.roots.keeperData).map((c) => c.id), [2])
+  assert.equal((await w.s.handle({ do: 'birth-drop', creature: 2 })).status, 409)
+  // nobody ever did: its place goes too, and the next one may have it
+  writeFileSync(join(p.keeper, 'lives.json'), '[]'); rmSync(join(p.data, 'life.json'), { force: true }); rmSync(join(p.data, 'brain.db'), { force: true })
+  writeFileSync(join(p.keeper, 'birth.json'), JSON.stringify({ state: 'failed', lifeId: 1, error: 'x' }))
+  assert.deepEqual(await w.s.handle({ do: 'birth-drop', creature: 2 }), { ok: true })
+  assert.equal(existsSync(join(p.keeper, 'birth.json')), false); assert.equal(existsSync(p.engine), false)
+  assert.equal((await w.s.handle({ do: 'creature-new', runtime: 'container', lifespanDays: null, mode: 'with' })).creatureId, 3)
+  await helper.lastBirth
 })
 
 const GENERAL = 'something failed on its machine; the log there has the details'

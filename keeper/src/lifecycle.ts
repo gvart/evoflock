@@ -99,7 +99,7 @@ export function abandonBirth(e: LifeEnv): void {
   const b = readBirth(e.keeperData)
   // what a copy got before its life was written down is nobody's mind
   if (b?.state === 'preparing' && someoneLives(e.keeperData) === false) rmSync(join(e.dataDir, 'brain.db'), { force: true })
-  if (b?.state === 'preparing') writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId: b.lifeId, error: 'the helper restarted during the birth; wake it again' } satisfies Birth))
+  if (b?.state === 'preparing') writeFileSync(birthFile(e), JSON.stringify({ state: 'failed', lifeId: b.lifeId, error: 'Evoflock was started anew while it was being made.' } satisfies Birth))
 }
 
 /** The life record of whoever lives here now, or null. */
