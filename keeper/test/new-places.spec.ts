@@ -146,6 +146,15 @@ test('the Lab opens out of its flask, the cross stands where that was, and leads
   expect(wrong).toEqual([])
 })
 
+test('on a phone the name of a place is read, also beside the buttons of its talk', async ({ page }) => {
+  const wrong = await enter(house, page, `#/talk/${room}`, { width: 390, height: 844 })
+  const name = page.locator('.plc .pl2')
+  await expect(name).toHaveText('Birds on the balcony')
+  await expect(name).toBeInViewport({ ratio: 1 })
+  expect(await name.evaluate((e) => [e.scrollHeight - e.clientHeight > 6, e.scrollWidth > e.clientWidth])).toEqual([false, false])
+  expect(wrong).toEqual([])
+})
+
 test('on a phone there are lists of projects and agents, and each opens with its views', async ({ page }) => {
   const wrong = await enter(house, page, '#/work', { width: 390, height: 844 })
   await expect(menu(page).getByRole('link').locator('.el')).toHaveText(['Home', 'Everything', 'Projects', 'Agents', 'More'])
