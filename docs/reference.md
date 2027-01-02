@@ -1204,6 +1204,7 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `GET /api/chat/rooms/<id>/messages?before=&after=&limit=&pinned=1` | its messages |
 | `POST /api/chat/rooms/<id>/messages {text, files: [id], about, answers, aside, only, ask: [2 or more], namesOk}` | writes. 409 with `needs: "names"`: the words name somebody a reader doesn't know; ask the person, then send again with `namesOk: true` |
 | `POST /api/chat/rooms/<id>/read {message}` | read up to here |
+| `POST /api/chat/rooms/<id>/again {message}` | new again from this message of an agent on ("New from here" in the menu of a message), until the room is read the next time; `again` of a room is how many that are, and its `unread` counts them too |
 | `GET /api/chat/rooms/<id>/catch-up`, `POST` the same, `GET` and `DELETE /api/chat/catch-up/<id>` | "Catch me up": `GET` is free, `POST` costs a little and is only made when asked |
 | `PATCH /api/chat/messages/<id> {text}`, `DELETE`, `POST …/undo` | say it better, take it back, undo |
 | `PUT` and `DELETE …/pin`; `PUT …/face {face}`, `DELETE …/face?face=`; `PUT …/answer {answer: 0}`, `DELETE …/answer`; `POST …/pass {room}` | keep, feel, vote, pass on |

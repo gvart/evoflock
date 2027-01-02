@@ -1,6 +1,6 @@
 // What Talk and Boards share, and the boxes that open over Talk: a room, finding something, passing it on.
 import { get, patch, post, del } from '../lib/api.js'
-import { chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
+import { asText, chat, loadChat, openRooms, roomName, words } from '../lib/chat.js'
 import { foundIn, lastSaid, oneLine } from '../lib/chat-parts.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
@@ -104,11 +104,16 @@ export function findDialog(here = null) {
       } catch (err) { if (turn !== n) return; S.wrong = err.message; if (!older) S.hits = [] }
       S.busy = false; draw()
     }
+    const save = async () => {
+      S.busy = true; S.wrong = ''; draw()
+      try { const t = await asText(here), { keep } = await import('./jobs-parts.js'); keep(roomName(here), t) } catch (err) { S.wrong = err.message }
+      S.busy = false; draw()
+    }
     const all_ = (on) => { S.here = on; draw(); void look() }
     const where = (m) => { const r = chat.rooms.find((x) => x.id === m.room); return `${m.creature === null ? 'You' : m.name ?? 'Someone'}${!r ? '' : r.kind === 'room' ? ` in ${roomName(r)}` : m.creature === null ? `, to ${roomName(r)}` : ', to you'}, ${when(m.at)}` }
     return html`<div class="tfi"><div class="tfq">${icon('find', 22)}<label class="vh" for="fq">Find something somebody said</label><input id="fq" type="search" placeholder="Who said what?" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; clearTimeout(timer); timer = setTimeout(() => void look(), 180); draw() }}><button type="button" class="rnd" aria-label="Close" onclick=${() => close()}>${icon('close')}</button></div>
 <div class="tg" role="group" aria-label="Only">${here ? html`<button type="button" class="ch" aria-pressed=${String(S.here)} onclick=${() => all_(!S.here)}>${here.kind === 'one' ? `With ${roomName(here)}` : 'In this chat'}</button>` : ''}${KINDS.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(S.kind === k)} onclick=${() => { S.kind = S.kind === k ? '' : k; draw(); void look() }}>${t}</button>`)}</div>
-<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
+<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? here && S.here && here.last ? html`<p>Or keep a copy of all that was said here.</p><button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void save()}>${S.busy ? 'Reading it …' : 'Save this chat as text'}</button>` : '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
   } })
 }
 export const closedRoom = (m) => { const r = chat.rooms.find((x) => x.id === m.room); if (r?.closed) { say('That room is closed.'); return true } return false }
