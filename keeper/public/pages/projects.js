@@ -255,7 +255,7 @@ async function end(cx, p) {
   if (await ask({ title: 'End this project?', text: 'Nobody goes on with it, and it can’t be started again. What is there already stays.', yes: 'End it', no: 'Keep it', red: true })) await change(cx, (b) => post(at(p, '/end'), b), { words: 'It is over.' })
 }
 /** What the connections of the person show for this project: asked beside the page, once a minute. */
-function strip(cx, p) {
+export function strip(cx, p) {
   const again = () => cx.draw(), h = stripsNow(p.id, p.page?.repo ?? null, again)
   return stripCard(h.strips, { sign, tab: cx.state.tab, pick: (tab) => cx.set({ tab }), choices: h.choices, choose: (s, name, value) => void did(() => chooseHere(p.id, s, name, value, again), 'Chosen for this project.') })
 }

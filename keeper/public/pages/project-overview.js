@@ -11,7 +11,7 @@ import { html } from '../lib/view.js'
 import { change, face, nameIn, short } from './jobs-parts.js'
 import { pauses, useOf } from './project-card.js'
 import { boardTo, inColumn, soonMark } from './project-board.js'
-import { at, happened, here, look, purse, something, wants, who } from './projects.js'
+import { at, happened, here, look, purse, something, strip, wants, who } from './projects.js'
 
 const OVER = ['done', 'ended'], YOU = 'you', MAX_NUMBERS = 6, MAX_PANELS = 8
 const ROLE = { builder: 'Builder', checker: 'Checker', operator: 'Operator', product: 'Product' }
@@ -122,5 +122,5 @@ export function overview(cx, p, w) {
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
   return html`${head}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(p, id))}</div>` : ''}
-${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}`
+${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}${open ? strip(cx, p) : ''}`
 }
