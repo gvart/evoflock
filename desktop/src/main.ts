@@ -22,6 +22,7 @@ import { Publish } from './publish.ts'
 import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
+import { OnTheWay } from './on-the-way.ts'
 import { allPaused, askPlace, creaturesOf, heading, heads, stillSo, together, waiting, type Notice } from './words.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -764,6 +765,11 @@ async function start(): Promise<void> {
   doorway.start()
   setKey()
   screen.on('display-metrics-changed', placeEdge)
+  // what the page sends to the house and has no answer to yet (see before-quit)
+  const toHouse = (url: string) => sameOrigin(url, settings.now.origin)
+  net.webRequest.onBeforeRequest((d, go) => { if (toHouse(d.url)) onTheWay.began(d.id, d.method); go({}) })
+  net.webRequest.onCompleted((d) => onTheWay.ended(d.id))
+  net.webRequest.onErrorOccurred((d) => onTheWay.ended(d.id))
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
   // the computer woke up, or was unlocked: what the bar and the panel say is from before, so the house is looked at now
@@ -779,6 +785,8 @@ async function start(): Promise<void> {
   void homes.placeUp()
 }
 
+const onTheWay = new OnTheWay()
+let waitedForSent = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal')
@@ -794,6 +802,8 @@ else {
   app.on('window-all-closed', () => { /* the app lives on in the bar */ })
   app.on('before-quit', (e) => {
     quitting = true
+    // something the person just sent is still on its way to the house: it gets a moment to arrive, once
+    if (!waitedForSent && onTheWay.count) { waitedForSent = true; e.preventDefault(); void onTheWay.idle(4000).then(() => app.quit()); return }
     if (noPause || !house || settings.now.onClose !== 'sleep' || house.look.status !== 'ok') return
     // "all sleep" also counts for quitting; not for longer than a few seconds
     noPause = true

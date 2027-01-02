@@ -21,13 +21,15 @@ let w: World, app: ElectronApplication, line: Server, base = ''
 const open = new Set<Socket>()
 /** while this is open, what the app sends waits on the line: a slow line, or a house that is busy */
 let slow: Promise<void> = Promise.resolve()
+/** what went through to the house */
+const passed: string[] = []
 /** what was asked of the house over the line, in order */
 const asked: string[] = []
 let port = 0
 /** The line between the app and its house: up, or cut with everything on it. */
 async function up() {
   const to = Number(new URL(w.base).port)
-  line = createServer((s) => { const t = connect(to, '127.0.0.1'); s.on('data', (d: Buffer) => { const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) asked.push(m[1]!) }); open.add(s); open.add(t); s.on('data', (d: Buffer) => { void slow.then(() => { if (!t.destroyed) t.write(d) }) }); s.on('end', () => { void slow.then(() => t.end()) }); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
+  line = createServer((s) => { const t = connect(to, '127.0.0.1'); s.on('data', (d: Buffer) => { const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) asked.push(m[1]!) }); open.add(s); open.add(t); s.on('data', (d: Buffer) => { void slow.then(() => { if (!t.destroyed) { t.write(d); const m = /^(?:GET|POST) (\S+)/.exec(d.subarray(0, 200).toString('latin1')); if (m) passed.push(m[1]!) } }) }); s.on('end', () => { void slow.then(() => t.end()) }); t.pipe(s); const end = () => { s.destroy(); t.destroy(); open.delete(s); open.delete(t) }; s.on('error', end); t.on('error', end); s.on('close', end); t.on('close', end) })
   line.listen(port, '127.0.0.1'); await once(line, 'listening'); port = (line.address() as { port: number }).port
 }
 async function cut() { for (const s of open) s.destroy(); await new Promise((r) => line.close(r)) }
@@ -135,4 +137,22 @@ test('a house that was brought to a newer version than the app while the app was
     await new Promise((r) => setTimeout(r, 1500))
     assert.deepEqual(app.windows().map((x) => x.url().split('#')[0]), [`${base}/`])
   } finally { newer.closeAllConnections(); await new Promise((r) => newer.close(r)); await up() }
+})
+
+// the last one: the app is gone after it
+test('quit right after something was sent: the app waits a moment until it has arrived, and then ends', async () => {
+  const p = await page(base)
+  let go = () => {}
+  slow = new Promise((r) => { go = r })
+  await p.evaluate(() => { void fetch('/api/creatures?sent-before-quit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}) })
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(passed.some((a) => a.includes('sent-before-quit')), false, 'it is held on the line')
+  const closed = new Promise<void>((r) => app.once('close', () => r()))
+  void app.evaluate(({ app: a }) => { a.quit() }).catch(() => {})
+  await new Promise((r) => setTimeout(r, 1200))
+  // still there, waiting for it
+  assert.equal(app.windows().length > 0, true, 'the app has not ended while it is on its way')
+  go(); slow = Promise.resolve()
+  await Promise.race([closed, new Promise((_, no) => setTimeout(no, 15_000, new Error('the app did not end')))])
+  assert.equal(passed.filter((a) => a.includes('sent-before-quit')).length, 1, 'it arrived at the house, once')
 })
