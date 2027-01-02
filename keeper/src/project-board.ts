@@ -8,7 +8,7 @@ export const KINDS: readonly Kind[] = ['todo', 'doing', 'review', 'out', 'done']
 export type Column = { id: string; name: string; kind: Kind }
 export type Priority = 'high' | 'low'
 /** What a ticket is, in the words of the home. */
-export type Standing = { state: string; station: string | null }
+export type Standing = { state: string; station: string | null; /** somebody worked on it before, or it came back from a check or from its person */ begun?: boolean }
 
 const MAX_COLUMNS = 8, MAX_NAME = 30
 export const MAX_COMMENT = 2000, MAX_COMMENTS = 200
@@ -17,12 +17,14 @@ export const PLAIN_COLUMNS: Column[] = TEAM_COLUMNS.filter((c) => c.kind !== 'ou
 /** The columns it has: its own, or those every project begins with. `sends`: somebody in its team sends things out. */
 export const columnsOf = (own: string | null, sends: boolean): Column[] => (own === null ? (sends ? TEAM_COLUMNS : PLAIN_COLUMNS) : JSON.parse(own) as Column[])
 
-/** What a ticket is now. One that was handed in and waits for its person's yes is looked at, as one at the check is. */
+/** What a ticket is now. One that was handed in and waits for its person's yes is looked at, as one at the check is.
+ *  One that was begun stays with what is worked on while it can go on: sent back by a check or by its person, left for
+ *  a moment, or at rest while the project is on pause. It is no new ticket, and does not jump back to what is to do. */
 export function kindOf(s: Standing): Kind {
   if (s.state === 'done') return 'done'
   if (s.station === 'out') return 'out'
   if (s.station === 'check' || s.state === 'shown') return 'review'
-  return s.state === 'working' || s.state === 'asks' || s.state === 'stuck' ? 'doing' : 'todo'
+  return s.state === 'working' || s.state === 'asks' || s.state === 'stuck' || (s.state === 'ready' && s.begun === true) ? 'doing' : 'todo'
 }
 /** Where a kind stands when no column is of it: with what comes before it. */
 const BEFORE: Record<Kind, Kind[]> = { todo: ['todo'], doing: ['doing', 'todo'], review: ['review', 'doing', 'todo'], out: ['out', 'review', 'doing', 'todo'], done: ['done'] }

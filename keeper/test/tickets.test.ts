@@ -36,4 +36,9 @@ test('how a ticket stands is said in a word, and what needs its person says so',
   assert.deepEqual(standsAs({ ...TIDE, state: 'paused' }, TIDE.steps[1]).live, false)
   assert.deepEqual(standsAs(BIRD, BIRD.steps[1]), { words: 'Your turn', need: true, column: 'To do' })
   assert.deepEqual(['asks', 'shown', 'stuck'].map((state) => standsAs(TIDE, { ...TIDE.steps[3], state }).words), ['Asks you', 'Shows you', 'Is stuck'])
+  // a stuck one goes to whoever is in charge, and waits for the person only where nobody is
+  assert.deepEqual(standsAs({ ...TIDE, lead: { id: 1, name: 'Alba' } }, { ...TIDE.steps[3], state: 'stuck' }), { words: 'Is stuck, Alba sees to it', need: false, column: 'To do' })
+  assert.equal(standsAs(TIDE, { ...TIDE.steps[3], state: 'stuck' }).need, true)
+  // why one rests or came back is said in place of its column
+  assert.deepEqual([{ state: 'waits', aside: 'Later.' }, { state: 'waits', lab: ['a'] }, { rounds: 1 }, { rounds: 3, state: 'working' }, { rounds: 1, station: 'check' }, { state: 'done', rounds: 2, aside: 'x' }].map((x) => standsAs(TIDE, { ...TIDE.steps[3], ...x }).words), ['Put aside', 'Waits for the Lab', 'Sent back', 'Sent back 3 times', 'To do', 'To do'])
 })
