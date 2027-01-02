@@ -65,20 +65,20 @@ test('a home keeps the copies of another one, for whoever has its code and for n
   assert.equal(await store.get('pieces/ab/abcd'), null)
   assert.equal(statSync(join(k.dir, 'keys.json')).mode & 0o777, 0o600)
 
-  await assert.rejects(s3({ ...k.place, secret: 'x' }).list(''), trouble(/secret key is not the one/))
-  await assert.rejects(s3({ ...k.place, key: 'home-other' }).list(''), trouble(/does not know this access key/))
-  await assert.rejects(s3(k.place, { now: () => Date.now() - 3_600_000 }).list(''), trouble(/clocks/))
+  await assert.rejects(s3({ ...k.place, secret: 'x' }).list(''), trouble(/no longer keeps copies for this one/))
+  await assert.rejects(s3({ ...k.place, key: 'home-other' }).list(''), trouble(/no longer keeps copies for this one/))
+  await assert.rejects(s3(k.place, { now: () => Date.now() - 3_600_000 }).list(''), trouble(/clocks of the two homes/))
   assert.equal((await fetch(`${k.base}/keep/copies/keys.json`)).status, 403)
   // no name leads out of its folder
   for (const n of ['../keys.json', 'days/../../keys.json', '.hidden', 'a//b', 'A']) await assert.rejects(store.get(n), StoreTrouble, n)
   k.keep.end()
   assert.equal(existsSync(k.dir), false)
-  await assert.rejects(store.put('days/2-ab', data), trouble(/does not know this access key/))
+  await assert.rejects(store.put('days/2-ab', data), trouble(/no longer keeps copies for this one/))
   assert.equal(existsSync(k.dir), false, 'what comes after the end is not kept')
 })
 test('what was changed on its way is refused, and a full disk is said', async () => {
   const k = await keeper({ spare: 2 ** 60 })
-  await assert.rejects(s3(k.place, { waitMs: 1 }).put('days/1', Buffer.from('x')), trouble(/full/))
+  await assert.rejects(s3(k.place, { waitMs: 1 }).put('days/1', Buffer.from('x')), trouble(/disk of the other home is full/))
   const seen: { headers: Record<string, string>; url: string }[] = [], base = await serve((req, res) => { seen.push({ headers: req.headers as Record<string, string>, url: req.url! }); req.resume(); res.writeHead(200).end() })
   const other = await keeper(), via = s3({ ...other.place, address: `${base}/keep` })
   await via.put('days/1', Buffer.from('what was meant'))
@@ -201,6 +201,25 @@ test('when another home saves there, nothing is added and nothing is taken away'
   await assert.rejects(tidy(store, k, { mine: 'me' }), Taken)
   assert.deepEqual([...store.all.keys()].filter((n) => !n.startsWith('pieces/')).sort(), before)
   assert.match(newOwner(), /^[0-9a-f]{32}$/)
+  // a place that was emptied is no other home, and is tried again
+  store.all.clear()
+  await assert.rejects(save(store, k, 200 * DAY, [Buffer.from('x')]), (err) => err instanceof StoreTrouble && !(err instanceof Taken) && /gone from this place/.test(err.message))
+})
+
+test('a break is waited out once the storage has answered, and a stop is heard while waiting', async () => {
+  let broken = 0, asked = 0
+  const srv = createServer((_q, r) => { asked++; if (broken > 0) { broken--; r.socket!.destroy() } else r.end('there') })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  try {
+    const b = { address: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, bucket: 'b', folder: '', key: 'k', secret: 's' }, stop = new AbortController(), store = s3(b, { waitMs: 1, patient: true, signal: stop.signal })
+    broken = 99; await assert.rejects(store.get('x'), /does not answer/); assert.equal(asked, 4, 'one that never answered is given up soon')
+    broken = 0; await store.get('x')
+    broken = 9; assert.equal((await store.get('x'))!.toString(), 'there')
+    // without the patience it is as before
+    const short = s3(b, { waitMs: 1 }); await short.get('x'); broken = 9; await assert.rejects(short.get('x'), /does not answer/)
+    const slow = s3(b, { waitMs: 60_000, patient: true, signal: stop.signal }); broken = 99
+    const waits = assert.rejects(slow.get('x')); setTimeout(() => stop.abort(), 30); await waits
+  } finally { srv.close() }
 })
 
 // ---- night after night

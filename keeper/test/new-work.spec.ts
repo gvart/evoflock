@@ -374,3 +374,18 @@ test('a pasted text that does not fit is not cut without a word', async ({ page,
   await expect(page.getByText('Only 4,000 letters fit here. The end of what you pasted is missing.')).toBeVisible()
   await expect(box).toHaveValue('w'.repeat(4000))
 })
+
+test('a project with many waiting steps is one thing in the tab, its card says what they are, and no two numbers disagree', async ({ page }) => {
+  const { id } = work.projects.create({ name: 'Paper boats', about: 'Boats', team: [1, 2, 3], lead: 1, most: 10, show: 'each' })
+  work.step(1, 'plan', { project: id, gives: 'Boats', steps: ['Fold one', 'Paint one', 'Sail one', 'Sink one'].map((title, i) => ({ title, who: i % 2 ? 'Pip' : 'Moss', after: [] })) }); work.projects.start(id)
+  work.step(2, 'hand_in', { project: id, step: 1, text: 'Folded.' }); work.step(3, 'hand_in', { project: id, step: 2, text: 'Painted.' })
+  work.step(2, 'take', { project: id, step: 3 }); work.step(2, 'ask', { project: id, step: 3, text: 'Which pond?' })
+  const wrong = await enter(page, '#/work')
+  await expect(page.locator('.pjc').filter({ hasText: 'Paper boats' })).toContainText('1 question, 2 to look at')
+  await expect(page.getByRole('navigation', { name: /^What you see of/ }).getByRole('link', { name: /^Work/ })).toHaveText('Work 1')
+  // both results are one thing to look at, and the home of this test has one more thing that waits
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Paper boats/ })).toContainText('2')
+  await expect(page.getByRole('region', { name: 'Waits for you' }).getByRole('heading')).toHaveText('Waits for you 3')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Everything/ })).toHaveText('Everything, 3 waiting')
+  expect(wrong).toEqual([])
+})

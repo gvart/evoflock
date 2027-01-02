@@ -98,3 +98,12 @@ export function workCard(id, name) {
 
 /** Said with an answer: which time of the job the page shows, and since when. Another one is then not answered by mistake. */
 export const asSeen = (j) => (j.run ? `?seen=${j.run.id}-${j.run.since}` : '')
+
+/** One step as a piece of a drawing: done, for you, at work, or not yet. */
+export const pieceOf = (s) => (s.state === 'done' ? 'ok' : ['asks', 'shown', 'stuck'].includes(s.state) || (s.state === 'ready' && !s.who) ? 'nd' : s.state === 'working' ? 'go' : '')
+/** Several, by what they are. No sum: the mark in the menu counts results of one project as one thing to look at. */
+const SEVERAL = [['money', () => 'what it may use is used up'], ['question', (n) => (n === 1 ? '1 question' : `${n} questions`)], ['stuck', (n) => (n === 1 ? '1 is stuck' : `${n} are stuck`)], ['yours', (n) => `${n} for you to do`], ['result', (n) => `${n} to look at`], ['plan', () => 'the plan needs your yes'], ['still', (n) => `${n} stand${n === 1 ? 's' : ''} still`]]
+export function several(w) {
+  const s = SEVERAL.map(([k, say]) => { const n = w.filter((x) => x.kind === k).length; return n ? say(n) : '' }).filter(Boolean).join(', ')
+  return s ? s[0].toUpperCase() + s.slice(1) : `${w.length} things wait for you`
+}

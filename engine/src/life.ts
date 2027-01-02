@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { cutShort } from "./cut-short.ts";
 import { MINIMAL_NOTE, STUCK_NOTE, ownNote } from "./brain.ts";
 import type { Brain, Pays, Wake } from "./brain.ts";
 import type { Clock } from "./clock.ts";
@@ -660,7 +661,7 @@ export class Life {
       // a mind that is put back would hear the same again after every night, and a short wake is for its person's words
       const fresher = c.lock === "all" || brief || this.place ? null : whatsNew(brain, this.has(rooms, bounds.commands), this.mind?.contextWindow != null && this.mind.contextWindow < SMALL_WINDOW ? MAX_NEWS_SMALL : MAX_NEWS);
       news = fresher?.ids;
-      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, notice, mind: mindText, canvas, news: fresher?.text, boards: this.boards, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
+      prompt = buildPrompt({ brain, body, energy, reason, now, endsAt, zone, restMin: restMinutes(c.schedule, now, c.timeZone), asleepMs, interrupted, ...(interrupted && !fresh ? { didLast: cutShort(c.dataDir, last.id, last.startedAt, last.endedAt ?? now) } : {}), notice, mind: mindText, canvas, news: fresher?.text, boards: this.boards, rooms, ...(rooms && this.d.projects && !this.place && !brief ? { work: [BIG_WORK, hiddenWork(brain, BIG), WHO_IS_AN_AGENT, hasDrafts(c.homeDir) ? TRAIN_IN_LAB : ""].filter(Boolean).join(" ") } : {}), wakeId: w.id, life: this.lifeFacts(c, ctl, w.id), day: dayText, lock, bounds: without, fresh, lifespan: lifeText.trim() || undefined, window: this.mind?.contextWindow, keep: (whole) => this.keepText(c, w.id, whole) });
       this.outMs = null;
     }
     journal.write("prompt", w.id, { system, prompt });

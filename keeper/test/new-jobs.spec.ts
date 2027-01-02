@@ -194,3 +194,23 @@ for (const theme of ['dark', 'light']) test(`everything fits and can be read at 
     }
   }
 })
+
+test('back after days away: a job that comes again shows each result that nobody saw, until it was looked at', async ({ page }) => {
+  const id = work.jobs.give({ text: 'Look at the tides', who: 2, repeat: { days: ['mon'], time: '07:00', zone: 'UTC' } }).id
+  for (const title of ['Low tide at six', 'High tide at noon', 'A calm sea']) { work.jobs.once(id); const { job } = (work.jobs.seenBy({ creature: 2, life: 1 })!.jobs as { job: number; text: string }[]).find((j) => j.text === 'Look at the tides')!; work.job(2, 'take', { job }); work.job(2, 'hand_in', { job, title, text: `${title}.` }) }
+  const wrong = await enter(page, '#/work', { width: 390, height: 780 })
+  const card = page.locator('.wyc').filter({ hasText: 'Look at the tides' })
+  await expect(card).toContainText('Look at 3 results')
+  await card.click()
+  const more = page.getByRole('region', { name: '2 more came since you last looked' })
+  await expect(more.getByRole('button')).toHaveText(['High tide at noon', 'Low tide at six'])
+  // it was looked at, and the list stays while the page is open
+  await expect.poll(() => work.jobs.get(id).missed).toBe(undefined)
+  await more.getByRole('button', { name: /^Low tide/ }).click()
+  await expect(page.getByRole('heading', { name: 'Low tide at six' })).toBeVisible()
+  await expect(more.getByRole('button', { name: /^Low tide/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(await cramped(page, true)).toEqual([]); expect(await pale(page)).toEqual([])
+  await page.getByRole('link', { name: 'Work', exact: true }).first().click()
+  await expect(page.locator('.wyc').filter({ hasText: 'Look at the tides' })).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
