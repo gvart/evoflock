@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.33.0](https://github.com/gvart/evoflock/compare/v0.32.0...v0.33.0) (2027-01-02)
+
+
+### New
+
+* "Ask me first" before an agent arranges a project's Overview ([#483](https://github.com/gvart/evoflock/issues/483)) ([8b83db3](https://github.com/gvart/evoflock/commit/8b83db329800c28a6a9d4a5ed1928a6c618d02a6))
+* "Use for all my projects" makes one Overview the layout of every project ([#486](https://github.com/gvart/evoflock/issues/486)) ([172b72e](https://github.com/gvart/evoflock/commit/172b72e3f1fe5bfe7fa86287717a68dcb3fd3579))
+* a part of a connected extension's panel can stand on a project's Overview ([#489](https://github.com/gvart/evoflock/issues/489)) ([848189f](https://github.com/gvart/evoflock/commit/848189f31268070a9f7d27c66921e44d7db71d0a))
+* a project's tile on Home says first how much of it waits for you ([#484](https://github.com/gvart/evoflock/issues/484)) ([908669a](https://github.com/gvart/evoflock/commit/908669aa86d36aed9779909aea60daf0da086146))
+* an extension from a repository can bring a look, an arrangement and screens, off until you try them ([#475](https://github.com/gvart/evoflock/issues/475)) ([e78b92c](https://github.com/gvart/evoflock/commit/e78b92c206dcd00a70289d3aa4b1d70a1210cdb0))
+* chats offer tickets after "#", turn a message into a ticket, keep files over a reload, and stay quick when they are long or the home is slow ([#490](https://github.com/gvart/evoflock/issues/490)) ([94e40f2](https://github.com/gvart/evoflock/commit/94e40f262be63057c38b57b595190115c27f27c6))
+* numbers and panels of the Overview can be dragged while arranging ([#485](https://github.com/gvart/evoflock/issues/485)) ([430612a](https://github.com/gvart/evoflock/commit/430612a47708d3aa2336eed4558641272765df0d))
+* search finds tickets, new projects and every page, and the app opens sooner with a home far away ([#493](https://github.com/gvart/evoflock/issues/493)) ([afc8a29](https://github.com/gvart/evoflock/commit/afc8a2912fb59a96e8aa988ff295301e33096d67))
+* several things on a whiteboard at once, copies, and words or pictures pasted onto it ([#492](https://github.com/gvart/evoflock/issues/492)) ([2ab369e](https://github.com/gvart/evoflock/commit/2ab369eba4fe3de16d5bfded60cb401adf2f66d5))
+* tickets of a connected Linear or Jira stand on a project's board, to read ([#487](https://github.com/gvart/evoflock/issues/487)) ([1fcf3c1](https://github.com/gvart/evoflock/commit/1fcf3c18914278cadfdeb934bc41b48b4fd839d7))
+
+
+### Fixed
+
+* a project without an end shows its tickets' keys ([#482](https://github.com/gvart/evoflock/issues/482)) ([1202eeb](https://github.com/gvart/evoflock/commit/1202eeb05a19cb6ee046157d9956786864c95236))
+* a team given a project keeps it running, and nothing waits for nobody ([#495](https://github.com/gvart/evoflock/issues/495)) ([f994755](https://github.com/gvart/evoflock/commit/f994755b297ef4276df129f17c37977643739ee7))
+* agents that stopped together count as one thing that waits, and search puts what is called so first ([#496](https://github.com/gvart/evoflock/issues/496)) ([352e1b4](https://github.com/gvart/evoflock/commit/352e1b44997bce75da4f64b8a4acba0386777e47))
+* App settings in the menu has no slab behind it on the Mac's glass ([#494](https://github.com/gvart/evoflock/issues/494)) ([53f866a](https://github.com/gvart/evoflock/commit/53f866a4ca25575803f515e34d45183991e7c92d))
+* App settings stays in reach, and the app goes on by itself when its house answers late ([#480](https://github.com/gvart/evoflock/issues/480)) ([bc54882](https://github.com/gvart/evoflock/commit/bc54882489fb1b4eb33609b5a881f42a04000660))
+* Home, Work and the menu tell stopped agents apart, and names can be read on a phone ([#491](https://github.com/gvart/evoflock/issues/491)) ([996de7d](https://github.com/gvart/evoflock/commit/996de7dc3b04566ccc44294926cce136c43de0b7))
+* lose nothing on the way from a sentence to a posted video ([#478](https://github.com/gvart/evoflock/issues/478)) ([98580b6](https://github.com/gvart/evoflock/commit/98580b645ba3f65a0297275753df0137bf4eb0e7))
+* numbers take half the room on a phone, and large ones are read at a glance ([#481](https://github.com/gvart/evoflock/issues/481)) ([5b4bdf1](https://github.com/gvart/evoflock/commit/5b4bdf1aa23402a9c8d47717e89af9387247aab8))
+* the agents' board tool passes a panel's extension and part on to the home ([#497](https://github.com/gvart/evoflock/issues/497)) ([b4b2b86](https://github.com/gvart/evoflock/commit/b4b2b86dc4d6112076e89fd367a2aa1a6066491e))
+* the Lab's first page shows tests too, and its results say what they mean ([#479](https://github.com/gvart/evoflock/issues/479)) ([4b38457](https://github.com/gvart/evoflock/commit/4b3845797ab40488efcd6c70d33f0601ffca092c))
+* the open entry of the side menu can be read again ([#498](https://github.com/gvart/evoflock/issues/498)) ([5868cf2](https://github.com/gvart/evoflock/commit/5868cf2cfc2ef744e715fed63f8baee69688927b))
+* the small chat's box is empty after sending, also when the words came in one go ([#499](https://github.com/gvart/evoflock/issues/499)) ([60469df](https://github.com/gvart/evoflock/commit/60469df15ae0e855d5ae2035d484a9430fdcf70a))
+
 ## [0.32.0](https://github.com/gvart/evoflock/compare/v0.31.0...v0.32.0) (2027-01-02)
 
 
