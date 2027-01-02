@@ -8,13 +8,14 @@ export const GOES_ON = 10 * 60_000
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const NOT_IN = '(?<![\\p{L}\\p{N}_])', NOT_ON = '(?![\\p{L}\\p{N}_])'
 const HI = '(?:(?:hi|hey|hello|ok|okay|so|and|please|dear)[\\s,]+)*'
+const EACH = '(?:everyone|everybody|all|both|team|folks|guys|you two|you all)'
 const ALL = [
   new RegExp(`${NOT_IN}@(?:all|everyone|everybody)${NOT_ON}`, 'iu'),
   new RegExp(`${NOT_IN}(?:all|each|both) of you${NOT_ON}`, 'iu'),
   // called at the beginning or at the end, and not only spoken of: "everyone: ...", "hi all", "what do you think, everyone?"
-  /^\s*(?:everyone|everybody|all)\s*(?:[,:!?]|$)/iu,
-  /^\s*(?:hi|hey|hello)[\s,]+(?:everyone|everybody|all)(?![\p{L}\p{N}_])/iu,
-  /,\s*(?:everyone|everybody|all)\s*[?!.]*\s*$/iu,
+  new RegExp(`^\\s*${EACH}\\s*(?:[,:!?]|$)`, 'iu'),
+  new RegExp(`^\\s*(?:hi|hey|hello|good (?:morning|afternoon|evening))[\\s,]+${EACH}${NOT_ON}`, 'iu'),
+  new RegExp(`,\\s*${EACH}\\s*[?!.]*\\s*$`, 'iu'),
 ]
 
 /** Whom the words name: with @, or called at the beginning, or the only one that is named at all. Two that are only spoken of are

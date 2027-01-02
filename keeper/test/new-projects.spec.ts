@@ -565,3 +565,25 @@ test('a project shows what its connections say about it: a tab each, parts with 
   expect(await cramped(page, false)).toEqual([])
   expect(wrong).toEqual([])
 })
+
+test('one who looked at a new project and left is not asked for a team at the next job', async ({ page }) => {
+  await enter(page, '#/work/new/team')
+  const who = page.getByRole('combobox', { name: /^Who does it/ })
+  await expect(who).toContainText('A team, together')
+  await page.evaluate(() => { location.hash = '#/front' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/work' })
+  await page.getByLabel('What should be done?').click()
+  await expect(who).not.toContainText('A team, together')
+})
+
+test('the Work page of an agent shows the projects it is part of, and what it does there', async ({ page }) => {
+  const { id } = work.projects.create({ name: 'Birds of the balcony, again', about: 'Birds', team: [1, 2, 3], lead: 1, most: 10 })
+  await enter(page, '#/front')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Moss/ }).click()
+  await page.getByRole('link', { name: /^Work/ }).first().click()
+  const row = page.getByRole('region', { name: 'In projects' }).getByRole('link', { name: /Birds of the balcony, again/ })
+  await expect(row).toContainText('steps')
+  await row.click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${id}$`))
+})

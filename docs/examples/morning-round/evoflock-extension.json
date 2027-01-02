@@ -1,0 +1,26 @@
+{
+  "extension": 1,
+  "id": "morning-round",
+  "name": "Morning round",
+  "version": "0.1.0",
+  "maker": "Evoflock",
+  "about": "What waits and what runs on one screen, and a page that shows who is awake.",
+  "connect": { "sign": "home" },
+  "reaches": [],
+  "reads": {
+    "waits": { "own": "waits" },
+    "work": { "own": "work" }
+  },
+  "arrange": { "home": { "order": ["waits", "projects"] } },
+  "screens": [
+    {
+      "id": "round", "name": "Morning", "place": "menu",
+      "parts": [
+        { "name": "Waits for you", "read": "waits", "show": "list", "empty": "Nothing waits for you." },
+        { "name": "Running", "read": "work", "show": "board" }
+      ]
+    },
+    { "id": "awake", "name": "Who is awake", "place": "menu", "frame": "round.html" }
+  ],
+  "frame": { "files": { "round.html": "4289b0c49c403a124a20b4d1d754f675268284d906e83503bbe5b48022ced784" }, "rights": ["agents"] }
+}

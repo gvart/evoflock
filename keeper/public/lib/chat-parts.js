@@ -1,10 +1,11 @@
 // What the small chat at the edge and the page Talk both draw: words with their links, the commands while you type one, and
 // what came of a command.
 import { of } from './api.js'
-import { commandsLike, draftOf, takeBack, undoCommand } from './chat.js'
-import { nameOf, refresh } from './house.js'
+import { chat, loadWords, roomOf, takeBack, undoCommand, words } from './chat.js'
+import { creature } from './creature.js'
+import { byId, nameOf, refresh } from './house.js'
 import { media } from './media.js'
-import { bare, inline } from './rich.js'
+import { bare, flat, inline } from './rich.js'
 import { clock, dayKey, MIN, when } from './time.js'
 import { makerOf, whose } from './trainings.js'
 import { did, icon } from './ui.js'
@@ -20,6 +21,22 @@ export function freshFrom(l, missed, last, orElse = null) {
   if (last && !(l.at(-1)?.id >= last.id)) return null
   const n = l.filter((m) => m.kind === 'said' && m.creature !== null).slice(-missed)
   return n.length === missed ? n[0].id : orElse ?? n[0]?.id ?? Infinity
+}
+/** The same, but the very first of them: older words are fetched until it is there. */
+export async function firstNew(room, missed) {
+  const l = () => chat.words.get(room) ?? [], some = () => l().filter((m) => m.kind === 'said' && m.creature !== null).length
+  for (let n = 0; some() < missed && chat.more.get(room) && n < 60; n++) { try { await loadWords(room, { older: true }) } catch { break } }
+  const id = freshFrom(l(), missed)
+  return id === Infinity ? null : id
+}
+/** A chat opens at its end. When more is new than fits there, this leads to where it begins; `S.been` once that was seen. */
+export const fromFirst = (S, room, go) => (S.missed > 1 && !S.been && S.fresh !== Infinity ? html`<p class="frf" key=${`frf${room}`} hidden><button type="button" onclick=${async () => { const id = await firstNew(room, S.missed); S.been = true; if (id !== null) go(id) }}>${icon('up', 16)}${S.missed} new, read from the first</button></p>` : '')
+/** After a draw and while it is scrolled: shown only as long as the line "New" is over what can be seen. */
+export function firstSeen(S, root, view, head = 0) {
+  const b = root.querySelector('.frf'); if (!b || !view) return
+  const line = root.querySelector('.nwl8')
+  if (line && line.getBoundingClientRect().bottom > view.getBoundingClientRect().top + head) S.been = true
+  b.hidden = S.been === true
 }
 /** The one line over the first that is new, in place of a mark on each. */
 const WAVE = `M0 3${' q3 -4 6 0 t6 0'.repeat(170)}`, wave = () => html`<svg aria-hidden="true"><path d=${WAVE} fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`
@@ -46,19 +63,21 @@ export function choices(m) {
   if (m.asks.which) return html`<div class="ab2 abd">${m.ask.slice(0, 2).map((o) => { const f = fileOf(o); return html`<div key=${o.text} class=${won(o) ? 'on' : ''}>${f ? media([f]) : ''}<b>${won(o) ? tick : ''}${o.text.slice(0, 1)}${makerOf(m.asks.which, o.text.slice(0, 1)) ? html`<span class="by">by ${makerOf(m.asks.which, o.text.slice(0, 1))}</span>` : ''}</b></div>` })}</div>${whose(m.asks.which) ? html`<p class="chw">${tick}<span>${whose(m.asks.which)}</span></p>` : ''}`
   return html`<ul class="chs">${m.ask.map((o) => { const f = fileOf(o); return html`<li key=${o.text} class=${won(o) ? 'on' : ''}>${won(o) ? tick : ''}<span>${o.text}${won(o) ? html`<span class="vh">, your answer</span>` : ''}</span>${f ? media([f]) : ''}</li>` })}</ul>`
 }
+/** A question to everyone in a room: each answer with who picked it, under the question itself. Pressing one picks it, or takes that back. */
+export function votes(m) {
+  if (!m.ask || m.asks || m.gone) return ''
+  const r = roomOf(m.room), of = (r?.members?.length ?? 0) + 1, said = new Set(m.ask.flatMap((o) => o.who)).size
+  return html`<div class="vot" role="group" aria-label="The answers">${m.ask.map((o, i) => {
+    const me = o.who.includes(0), n = o.who.length, whose = o.who.map((w) => (w === 0 ? 'You' : nameOf(byId(w)) || 'Someone')).join(', ')
+    return html`<button type="button" key=${i} aria-pressed=${String(me)} ?disabled=${!!r?.closed} onclick=${() => did(() => words.answer(m.room, m.id, me ? null : i))}><i aria-hidden="true" style=${`width:${said ? Math.round((n / said) * 100) : 0}%`}></i>${me ? icon('check', 16) : ''}<b>${o.text}</b><span class="vow">${whose}</span>${n ? html`<span class="vof" aria-hidden="true">${o.who.filter((w) => w !== 0).slice(0, 4).map((w) => creature(byId(w) ?? { id: w }, 22))}</span>` : ''}<span class="von">${n}<span class="vh"> ${n === 1 ? 'answer' : 'answers'}</span></span></button>`
+  })}<p class="sm">${said ? `${said} of ${of} answered` : 'Nobody has answered yet'}</p></div>`
+}
 /** The files of a message that belong to no answer. */
 export const others = (m) => (m.asks ? m.files.filter((f) => !m.ask.some((o) => o.file === f.id)) : m.files)
 
 /** One that sleeps can be woken from where it is written to. */
 export const canWake = (c) => !!c?.alive && !c.awake && !c.paused && !c.onCall && !c.birth
 export const wakeNow = (c) => did(() => of(c.id).post('/command', { do: 'wake-now' }), `${nameOf(c)} wakes up in a moment.`).then((ok) => ok && refresh())
-
-/** The commands that begin like what is typed, to choose from; '' when none is typed. `again`: draws and gives the focus back. */
-export function commandList(room, again) {
-  const d = draftOf(room), l = d.edit ? [] : commandsLike(d.text)
-  if (!l.length || (l.length === 1 && `/${l[0].word}` === d.text)) return ''
-  return html`<div class="lds" key="lds" role="group" aria-label="What you can ask for">${l.map((c) => html`<button type="button" onclick=${() => { d.text = `/${c.word} `; again() }}><b>/${c.word}</b><span>${c.say}</span></button>`)}</div>`
-}
 
 const DONE = { pause: 'on pause', go: 'goes on', wake: 'wakes up', rest: 'goes to rest', energy: 'has its energy', restart: 'starts again', save: 'saved' }
 const HOW = { paused: 'is on pause', awake: 'is awake', asleep: 'rests', 'long sleep': 'is in its long sleep', stopped: 'doesn’t run', unknown: 'gives no answer' }
@@ -76,4 +95,22 @@ export function didCard(m) {
     return html`<p class="ncl">${icon('check', 16)}<span>${t.whole ? '' : `${m.text} `}<b>${t.say}</b>, ${clock(m.at)}${t.undoneAt ? `. Taken back, ${when(t.undoneAt)}` : ''}</span>${holds ? html` <button type="button" class="tx" aria-label=${`Take back: ${t.say}`} onclick=${() => void did(() => takeBack(m.room, t.grant), 'Taken back. It was told.')}>Take back</button>` : ''}</p>`
   }
   return html`<div class="tdb" role="group" aria-label=${`What came of ${m.text}`}><div class="tdh"><b class="mn">${m.text}</b><span class="sm">${clock(m.at)}</span></div>${t.say ? html`<p>${t.say}</p>` : ''}${t.results?.length ? html`<ul>${t.results.map((x) => html`<li><span><b>${x.creature.name ?? 'Someone'}</b> ${x.ok ? (x.how ? how(x.how) : x.undoneAt ? 'taken back' : DONE[t.do] ?? 'done') : x.error}</span>${x.ok && x.canUndo && !x.undoneAt ? html`<button type="button" class="tx" aria-label=${`Undo it for ${x.creature.name ?? 'this one'}`} onclick=${() => void did(() => undoCommand(m.room, x.log))}>Undo</button>` : ''}</li>`)}</ul>` : ''}</div>`
+}
+/** What was said, as one line: its words without their form, or the names of its files. */
+export const oneLine = (m) => flat(m.text) || m.files.map((f) => f.name).join(', ')
+const plain = (s) => [...s].map((c) => c.normalize('NFD')[0].toLowerCase()).join('')
+/** A found message in one line: from a few words before the first that was looked for, with each of them marked. */
+export function foundIn(text, q) {
+  const want = (q.match(/[\p{L}\p{N}]+/gu) ?? []).map(plain), hit = (w) => want.find((x) => plain(w).startsWith(x))
+  const first = want.length ? [...text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].find((m) => hit(m[0]))?.index ?? 0 : 0
+  const from = first < 40 ? 0 : text.lastIndexOf(' ', first - 12) + 1 || first
+  const bits = text.slice(from, from + 300).split(/([\p{L}\p{N}\p{M}]+)/u)
+  return html`${from ? '… ' : ''}${bits.map((w, i) => { const n = i % 2 ? hit(w)?.length : 0; return n ? html`<mark>${[...w].slice(0, n).join('')}</mark>${[...w].slice(n).join('')}` : w })}`
+}
+/** What was said last in a chat, in one line and with its speaker; '' when nobody has said anything. */
+export function lastSaid(r) {
+  const m = r.last
+  if (!m || m.kind !== 'said') return ''
+  const by = m.creature === null ? 'You' : r.kind === 'room' ? nameOf(byId(m.creature)) || m.name || 'Someone' : '', words = m.gone ? 'taken back' : oneLine(m)
+  return by ? `${by}: ${words}` : words
 }

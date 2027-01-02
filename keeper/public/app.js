@@ -79,7 +79,7 @@ function menu() {
   const tab = (to, m, pic, name, n = 0, says = 'new') => html`<a href=${to} aria-current=${on(m)}>${pic}<span class="el">${name}</span>${n ? html`<span class="vh">, ${n} ${says}</span>${says === 'new' ? html`<span class="dt" aria-hidden="true"></span>` : html`<span class=${`wtn${hot ? '' : ' g'}`} aria-hidden="true">${n}</span>`}` : ''}</a>`
   const more = ['more', 'lab', 'guide', 'settings'].includes(at), of = (l) => l.reduce((n, x) => n + (roomOf(x.room)?.unread ?? 0), 0), wrote = of(shared()), said = of(talks()), own = chat.rooms.reduce((n, r) => n + (r.kind === 'one' && !r.closed && byId(r.creature)?.alive ? r.unread ?? 0 : 0), 0)
   // what waits stands in the chats; a house without Talk has a page for it
-  return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('work'), 'all', icon(ALL, 22), 'Everything', waits || (at === 'all' ? 0 : house.freshJobs + said), waits ? 'waiting' : 'new')}${talk ? '' : tab(href('needs'), 'needs', icon('inbox', 22), 'Needs you', waitsIn(house.needs), 'waiting')}${sharing() ? tab(href('projects'), 'projects', icon(PROJ, 22), 'Projects', at === 'projects' ? 0 : wrote) : ''}${one ? tab(toAgent(me.id), 'agents', creature(me, 24), nameOf(me), at === 'agents' ? 0 : own) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', at === 'agents' ? 0 : own)}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${headHere()}`
+  return html`<nav aria-label="Main" class="lqnav tabs">${LAYER}${tab(href('front'), 'front', icon('house', 22), 'Home')}${tab(href('work'), 'all', icon(ALL, 22), 'Everything', waits || (at === 'all' ? 0 : house.freshJobs + said), waits ? 'waiting' : 'new')}${talk ? '' : tab(href('needs'), 'needs', icon('inbox', 22), 'Needs you', waitsIn(house.needs), 'waiting')}${sharing() ? tab(href('projects'), 'projects', icon(PROJ, 22), 'Projects', at === 'projects' ? 0 : wrote) : ''}${one ? tab(toAgent(me.id), 'agents', creature(me, 24), nameOf(me), at === 'agents' ? 0 : own) : tab(href('agents'), 'agents', icon('people', 22), 'Agents', at === 'agents' ? 0 : own)}<a href=${href('house')} aria-current=${more ? 'page' : null}>${icon('more', 22)}<span class="el">More</span>${warn ? html`<span class="vh">, something to check</span><span class="dt w" aria-hidden="true"></span>` : ''}</a></nav>${headHere()}`
 }
 const ALL = 'M3.500 4h6v5h-6zM11.500 4h5v9h-5zM3.500 11h6v5h-6zM11.500 15h5v1h-5z', PROJ = 'M3 6.500V15h14V6.500H9.500L8 4.500H3z'
 /** Whether there is something for several here, or could be. */
@@ -157,7 +157,7 @@ const inLab = () => here?.route?.menu === 'lab'
 const FLASK = raw('<svg class="flk" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="flw" d="M7.200 15.200Q9.600 13.800 12 15.200T16.800 15.200L19 19.400Q19.400 21 18 21H6Q4.600 21 5 19.400Z"></path><circle class="fb1" cx="10" cy="17.600" r="1"></circle><circle class="fb2" cx="13.600" cy="18.800" r=".8"></circle><path d="M9 3h6M10 3v6L4.800 19.200Q4.400 21 6 21h12q1.600 0 1.200-1.800L14 9V3" stroke="currentColor" stroke-width="1.750"></path></svg>')
 function drawFlask() {
   const el = $('flask'), lab = inLab(), hide = bare() || !here || (!lab && !!hiddenBy('lab')), busy = house.training?.lines.some(atWork), n = house.labWaits
-  el.hidden = hide
+  el.hidden = hide; roll()
   if (hide) return
   // on a phone a page inside another has its whole first line for itself
   el.classList.toggle('deep', isPhone() && !lab && !headHere() && (here.sub.length > 0 || here.route.menu === 'settings'))
@@ -212,6 +212,10 @@ const dress = (name, alone) => { for (const [n, l] of styles) { const on = n ===
 /** The name of its styles: its own, or those of the page that it looks like. */
 const dressOf = (mod, route) => (typeof mod.css === 'string' ? mod.css : route.name)
 const scrolled = new Map()
+// on a phone the flask lies over the page: it goes while one is further down, where it would cover what is read. A page with
+// the chat's own first line keeps its place for it there
+const roll = () => $('pg').classList.toggle('rolled', isPhone() && !!here && here.el.scrollTop > 40 && !inLab() && !headHere())
+document.addEventListener('scroll', (e) => { if (e.target === here?.el) roll() }, { capture: true, passive: true })
 let turn = 0
 const SOON = 100 // ms: whoever pressed something sees that it moves
 
@@ -228,7 +232,8 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  // the line that says so has a key, so that the page under it stays the same elements: how far it is scrolled, and what plays there
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" key="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   // the page's own buttons in the head of its place
   const place = placeHere()
@@ -303,7 +308,7 @@ async function open() {
   if (!to.page) {
     const c = chosen()
     // a place where one may live is in the list before anybody does
-    return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href(firstPage()) : href('birth'))
+    return location.replace(c && (c.state !== 'empty' || c.birth) ? href(firstPage()) : href('birth'))
   }
   // what waits is on the first page of all, and stands in the chats; a link may be about something that came only now
   if (to.page.name === 'talk' && to.sub[0] === 'waiting') return location.replace(href('work'))

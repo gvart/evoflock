@@ -405,3 +405,12 @@ test('a file may be as large as a film; what an agent sent in all has a limit, a
   assert.match(chat.roomFor(me(1)).why, /nothing is left of 5 GB/)
   assert.deepEqual(chat.roomFor(me(2)), all, 'only its own')
 })
+
+test('a room that is named after something long ends after a whole word, and says that there was more', () => {
+  const { chat } = world(), name = (n: string) => { const id = chat.openRoomLike(n, [1, 2]); return chat.rooms().find((r) => r.id === id)!.name }
+  assert.equal(name('A rather long name for a book about birds of the balcony'), 'A rather long name for a book about birds of the…')
+  assert.equal(name('A rather long name for a book about birds of the balcony'), 'A rather long name for a book about birds of the… 2')
+  assert.equal(name('Tide clock'), 'Tide clock')
+  assert.equal(name('x'.repeat(60)), `${'x'.repeat(54)}…`)
+  assert.equal(name(`${'x'.repeat(53)}🌊🌊🌊`), `${'x'.repeat(53)}…`)
+})

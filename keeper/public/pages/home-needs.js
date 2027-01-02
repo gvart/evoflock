@@ -26,7 +26,12 @@ const word = Object.fromEntries(KINDS.map(([k, , short, tone]) => [k, { short, t
 
 const item = (kind, who, more) => ({ kind, short: word[kind].short, tone: word[kind].tone, id: who.id ?? null, name: who.name ?? (who.id != null ? nameOf(byId(who.id) ?? { id: who.id }) : 'Someone who is gone'), wait: null, reason: null, why: null, ...more })
 /** Whose it is; a project whose team is gone, or a step of yours in it, goes by the name of the project. */
-export const waitItem = (w, who) => item('asks', who.id == null && (w.project || w.whiteboard) ? { ...who, name: w.project?.name ?? w.whiteboard.title } : who, { key: keyOfWait(w), wait: w, text: w.text, why: w.why ?? null, at: w.at })
+/** The question of a step alone: what it is about, and for which project, stands beside it (`aboutOf`). */
+export function askedFor(w) {
+  const head = w.project?.step ? `It asks about “${w.project.step.title}” for “${w.project.name}”: ` : null
+  return head && w.text.startsWith(head) ? w.text.slice(head.length) : w.text
+}
+export const waitItem = (w, who) => item('asks', who.id == null && (w.project || w.whiteboard) ? { ...who, name: w.project?.name ?? w.whiteboard.title } : who, { key: keyOfWait(w), wait: w, text: askedFor(w), why: w.why ?? null, at: w.at })
 /** A row of `creatures` has reasons; one of `others` is itself something that waits, of somebody who has no row. */
 export function itemsOf(row) {
   if (!row.reasons) return [waitItem(row, row.creature ?? {})]

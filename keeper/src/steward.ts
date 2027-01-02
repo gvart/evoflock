@@ -1445,8 +1445,10 @@ export function makeSteward(o: StewardOptions) {
   async function handlePacks(c: Record<string, unknown>): Promise<Result> {
     const by = typeof c.by === 'number' ? c.by : null, b = by === null || !o.binder || !envFor(by) ? null : o.binder.view(by, envFor(by)!)
     if (b && !b.commands) throw new Refused(403, 'you can’t start programs now, so packages are of no use to you')
+    // its libraries are made for the container, and whoever lives on the computer has that one's programs
+    if (c.browser && b?.bare) throw new Refused(409, 'the browser is for those who live in a container; you live on this computer, so use the one that is installed here')
     const a = await packs.handle(c as unknown as PackCommand)
-    return { ok: true, packs: { ...a, ...(by === null ? {} : { may: b?.strange ? 'each' : b && !b.internet ? 'ask' : 'free', root: b?.bare ? join(o.roots.creaturesDir, 'packages') : PACKS }) } }
+    return { ok: true, packs: { ...a, ...(by === null ? {} : { may: c.browser || b?.strange ? 'each' : b && !b.internet ? 'ask' : 'free', root: b?.bare ? join(o.roots.creaturesDir, 'packages') : PACKS }) } }
   }
   const moving = o.move ? makeMoving(o.move, {
     nightly: () => nightly?.running() ?? false,

@@ -161,6 +161,7 @@ export function whiteboardRoutes(c: WhiteboardContext) {
         }
         case 'PATCH items/n': return done({ item: w.alter(id, null, n, await body()) })
         case 'DELETE items/n': w.remove(id, null, n); return done()
+        case 'POST items/n/back': return done({ item: w.putBack(id, null, n) })
         case 'GET items/n/drafts': return done({ drafts: w.drafts(id, null, n) })
         case 'POST items/n/live': {
           // an address to run it at, for this login and a short time: a stranger's program, closed in like a canvas

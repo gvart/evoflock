@@ -646,6 +646,30 @@ export class Whiteboards {
       this.isHere(bid, who, `takes ${NAMES[kind]} away`)
     })
   }
+  /** Puts back a thing that was taken away, with the arrows that went with it: what "Undo" does. */
+  putBack(id: unknown, who: Who, item: unknown): Item {
+    return this.tx(() => {
+      const b = this.mine(id, who), bid = b.id as number
+      this.hands(b, who)
+      const r = typeof item === 'number' ? this.one('SELECT * FROM items WHERE id = ? AND board_id = ?', item, bid) : undefined
+      if (!r) throw new No('there is no such thing on this whiteboard', 404)
+      if (r.gone_at === null) return this.item(r)
+      if ((this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', bid)!.c as number) >= MAX_ITEMS) throw new No(`a whiteboard holds up to ${MAX_ITEMS} things; take some away first`, 409)
+      const kind = r.kind as ItemKind, iid = r.id as number, data = JSON.parse(r.data as string) as Record<string, unknown>
+      const lies = (n: unknown): boolean => this.one('SELECT 1 AS y FROM items WHERE id = ? AND board_id = ? AND gone_at IS NULL', n as number, bid) !== undefined
+      if (kind === 'line' && !(lies(data.from) && lies(data.to))) throw new No('what this arrow went to is no longer here', 409)
+      this.keepState(bid)
+      this.run('UPDATE items SET gone_at = NULL WHERE id = ?', iid)
+      if (kind !== 'line') {
+        for (const l of this.all("SELECT id, data FROM items WHERE board_id = ? AND gone_at = ? AND kind = 'line' AND (json_extract(data, '$.from') = ? OR json_extract(data, '$.to') = ?)", bid, r.gone_at as number, iid, iid)) {
+          const d = JSON.parse(l.data as string) as Record<string, unknown>
+          if (lies(d.from) && lies(d.to)) this.run('UPDATE items SET gone_at = NULL WHERE id = ?', l.id as number)
+        }
+      }
+      this.note(bid, who, 'returned', iid, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
+      return this.item(this.one('SELECT * FROM items WHERE id = ?', iid)!)
+    })
+  }
   /** The drafts of a document, the newest first. */
   drafts(id: unknown, who: Who, item: unknown): { n: number; title: string; text: string; by: By; at: number }[] {
     const b = who === null ? this.board(id) : this.mine(id, who), r = this.thing(b.id as number, item)

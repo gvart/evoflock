@@ -11,7 +11,7 @@ const TEAM = [{ id: 1, name: 'Alba' }, { id: 2, name: 'Moss' }, { id: 3, name: '
 const ids = (text: string, x: { last?: Before | null; answers?: Before | null; poll?: boolean } = {}) => whoAnswers({ text, members: TEAM, lead: 1, now: T0, ...x }).ids
 
 test('one answers: the one who leads, unless the words name or call another', () => {
-  for (const t of ['why is the build red?', 'make a page that everyone can read', 'compare what Moss and Agent 4 did', 'mossy green please', 'all tests are red', 'tell them all about it']) assert.deepEqual(ids(t), [1], t)
+  for (const t of ['why is the build red?', 'make a page that everyone can read', 'compare what Moss and Agent 4 did', 'mossy green please', 'all tests are red', 'both tests are red', 'the team page is broken', 'thanks all', 'tell them all about it']) assert.deepEqual(ids(t), [1], t)
   for (const t of ['moss, look at this', 'let Moss do it', '@moss what did Agent 4 say?', 'hey Moss: and Agent 4?', 'Moss what does Alba think']) assert.deepEqual(ids(t), t === 'Moss what does Alba think' ? [1] : [2], t)
   assert.deepEqual(ids('ask Moss Two'), [3], 'a longer name is not the shorter one')
   assert.deepEqual(ids('Moss Two, and?'), [3])
@@ -20,7 +20,7 @@ test('one answers: the one who leads, unless the words name or call another', ()
   assert.deepEqual(ids('@moss @alba hi'), [1, 2])
 })
 test('everyone answers only when everyone is called', () => {
-  for (const t of ['@all hi', '@everyone: status?', 'everyone: status?', 'hi all', 'hey everybody how is it going', 'what do you think, everyone?', 'I want to hear all of you']) assert.deepEqual(ids(t), [1, 2, 3, 4], t)
+  for (const t of ['@all hi', '@everyone: status?', 'everyone: status?', 'hi all', 'hey everybody how is it going', 'Hello both, look at this', 'good morning team', 'folks, status?', 'what do you think, everyone?', 'I want to hear all of you']) assert.deepEqual(ids(t), [1, 2, 3, 4], t)
   assert.deepEqual(ids('tea?', { poll: true }), [1, 2, 3, 4])
 })
 test('words go on with the one who spoke last, and an answer is for whose words it answers', () => {

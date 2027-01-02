@@ -22,6 +22,8 @@ test('the list: nothing yet, a new whiteboard with agents on it, and each agentâ
   await expect(page.getByRole('heading', { name: 'No whiteboard yet' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'What you see of everything' }).getByRole('link', { name: 'Whiteboards' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('button', { name: 'New whiteboard' }).first().click()
+  // the faces beside the names have their own shape
+  expect(await page.locator('.wbwho .cr').evaluateAll((l) => l.every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.width < 1.5 * r.height }))).toBe(true)
   const box = page.getByRole('dialog', { name: 'A new whiteboard' })
   await expect(box.getByRole('button', { name: 'Make it' })).toBeDisabled()
   await box.getByLabel('What it is called').fill('The Lighthouse Keeper')
@@ -87,6 +89,50 @@ test('one whiteboard: what agents put there shows by itself; things are moved, w
   w.close()
 })
 
+test('what is typed right after a press lands in the new thing; what was done can be taken back and done again', async ({ page }) => {
+  const { w, me } = agents(), id = w.create({ title: 'Garden', team: [1] }, null).id
+  const theirs = w.put(id, me(1), { kind: 'note', text: 'Dig', x: 0, y: 0 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  const surface = page.locator('.wbs'), texts = async () => (await api(page, `/whiteboards/${id}`)).whiteboard.items.filter((i: { kind: string }) => i.kind === 'note').map((i: { data: { text: string } }) => i.data.text)
+  await expect(surface.getByRole('group', { name: 'Note: Dig, by Alba' })).toBeVisible()
+  // a slow home: the words come before its answer, with letters that are keys of tools
+  await page.route('**/items', async (r) => { await new Promise((f) => setTimeout(f, 500)); await r.continue() })
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Note', exact: true }).click()
+  await page.mouse.click(1000, 620)
+  await page.keyboard.type('Buy seeds')
+  const box = page.getByLabel('The words of this note')
+  await expect(box).toHaveValue('Buy seeds')
+  await page.keyboard.type(' and pots')
+  await page.keyboard.press('Escape') // Escape ends the writing and keeps it
+  const mine = surface.getByRole('group', { name: 'Note: Buy seeds and pots, by You' })
+  await expect(mine).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Move and choose' })).toHaveAttribute('aria-pressed', 'true')
+  // taken away, and brought back from the message
+  await mine.focus(); await page.keyboard.press('Delete')
+  await expect(mine).toHaveCount(0)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(mine).toBeVisible()
+  // by keyboard: its words, then itself; and again
+  await surface.focus()
+  await page.keyboard.press('Control+z'); await expect(surface.getByRole('group', { name: 'Note: New note, by You' })).toBeVisible()
+  await page.keyboard.press('Control+z'); await expect(surface.getByRole('group', { name: /by You/ })).toHaveCount(0)
+  await expect.poll(texts).toEqual(['Dig'])
+  await page.keyboard.press('Control+y'); await expect(surface.getByRole('group', { name: 'Note: New note, by You' })).toBeVisible()
+  await page.getByRole('button', { name: 'Do it again' }).click(); await expect(mine).toBeVisible()
+  // what an agent wrote since is not written over
+  const el = surface.getByRole('group', { name: 'Note: Dig, by Alba' })
+  await el.click(); await page.getByRole('toolbar', { name: 'For this note' }).getByRole('button', { name: 'green' }).click()
+  await expect(el).toHaveClass(/c-green/)
+  await expect.poll(async () => w.get(id, null)!.items.find((i) => i.id === theirs.id)!.data.color).toBe('green')
+  w.alter(id, me(1), theirs.id, { color: 'pink' })
+  await page.getByRole('button', { name: 'Undo', exact: true }).first().click()
+  await expect(page.getByText('Somebody changed it since, so it stays as it is.')).toBeVisible()
+  await expect(el).toHaveClass(/c-pink/)
+  await sound(page)
+  expect(wrong).toEqual([])
+  w.close()
+})
+
 test('comments, asking, what is ready, a document with drafts, as it was, and a card in Talk', async ({ page }) => {
   const { w, me } = agents(), id = w.create({ title: 'Film', team: [1, 2] }, null).id
   const sec = w.put(id, me(2), { kind: 'section', title: 'Scenes', x: 0, y: 0, w: 700, h: 700 })
@@ -100,7 +146,10 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   await page.getByRole('button', { name: /1 comment, the first by Moss, waits for you/ }).click()
   const thread = page.getByRole('group', { name: 'Comments' })
   await expect(thread).toContainText('Is this dark enough?')
-  await thread.getByLabel('Your comment').fill('Darker.')
+  const comment = thread.getByLabel('Your comment')
+  await comment.pressSequentially('@a'); await thread.getByRole('group', { name: 'Who is here' }).getByRole('button', { name: 'Alba' }).click()
+  await expect(comment).toHaveValue('@Alba ')
+  await comment.fill('Darker.')
   await page.keyboard.press('Enter')
   await expect(thread).toContainText('Darker.')
   expect((await api(page, `/whiteboards/${id}`)).whiteboard.threads.find((x: { id: number }) => x.id === t.id)).toMatchObject({ asks: false })
@@ -110,7 +159,11 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   await expect(page.getByText('You said it looks good')).toBeVisible()
   await expect(page.getByRole('button', { name: /wait for you|waits for you/ })).toHaveCount(0)
   // asking from the whiteboard says who was asked
-  await page.getByLabel('Ask the agents on this whiteboard').fill('@Moss add the storm')
+  const askBox = page.getByLabel('Ask the agents on this whiteboard')
+  await askBox.pressSequentially('@m')
+  await expect(page.getByRole('group', { name: 'Who is here' }).getByRole('button')).toHaveText([/Moss/])
+  await askBox.press('Enter'); await askBox.pressSequentially('add the storm')
+  await expect(askBox).toHaveValue('@Moss add the storm')
   await page.keyboard.press('Enter')
   await expect(page.getByText('Moss was asked, and wakes for it.')).toBeVisible()
   // the document: its drafts, and what is new
@@ -133,7 +186,7 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   await share.getByLabel('Your words with it').fill('Have a look')
   await share.getByRole('button', { name: 'Share' }).click()
   await expect(page.getByText(/^Shared in /)).toBeVisible()
-  const room = (await api(page, '/chat')).rooms[0].id
+  const room = (await api(page, '/chat')).rooms.find((r: { last?: { text: string } }) => r.last?.text.startsWith('Have a look')).id
   await open(page, `#/talk/${room}`)
   const shown = page.locator('.wbshown').first()
   await expect(shown).toContainText('Film')
@@ -394,7 +447,7 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   await open(page, `#/whiteboards/${id}`)
   await page.getByRole('button', { name: 'Share' }).click()
   const share = page.getByRole('dialog', { name: 'Share in Talk' })
-  await share.getByLabel('Where').selectOption(String(room))
+  await share.getByRole('combobox', { name: /^Where/ }).click(); await page.getByRole('option', { name: 'Trip' }).click()
   await expect(share).toContainText('The room stands as one row')
   await share.getByRole('button', { name: 'Share' }).click()
   await expect(page.getByText('Shared in Trip.')).toBeVisible()
@@ -497,7 +550,7 @@ test('a table shows all its words; an agent without a name is told by its number
     await r.fulfill({ response: res, json: b })
   })
   await open(page, `#/whiteboards/${id}`)
-  await expect(page.locator('#wbask')).toHaveAttribute('placeholder', 'Ask Agent 77 to add or change something')
+  await expect(page.locator('#wbask')).toHaveAttribute('placeholder', 'Ask Agent 77 for something')
   await expect(page.locator('body')).not.toContainText('null')
   const table = page.locator('.wbtab')
   const real = await table.evaluate((e: HTMLElement) => ({ h: e.offsetHeight, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }))
@@ -528,4 +581,21 @@ test('a card says what lies on a whiteboard and who is on it, and invites; of ma
   for (const i of [id, ...more]) w.drop(i)
   w.close()
   expect(wrong).toEqual([])
+})
+
+test('long words on a note get smaller until all of them are seen; on a phone everything to do with a thing is inside the window', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Notes', team: [1] }, null).id
+  w.put(id, null, { kind: 'note', text: 'Short', x: 0, y: 0 }); w.put(id, null, { kind: 'note', text: 'Ask the harbour about the boards, and about the long ladder they have lent us twice already', x: 260, y: 0 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`), p = page.locator('.wbnote p')
+  await expect(p).toHaveCount(2)
+  await expect.poll(() => p.evaluateAll((l) => l.map((e) => e.scrollHeight <= e.clientHeight + 1))).toEqual([true, true])
+  expect(await p.evaluateAll((l) => l.map((e) => Number.parseFloat(getComputedStyle(e).fontSize)).map((n, _i, all) => n === Math.max(...all)))).toEqual([true, false])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('group', { name: 'Note: Short, by You' }).click()
+  const bar = page.getByRole('toolbar', { name: 'For this note' })
+  for (const name of ['yellow', 'Edit', 'Ask an agent', 'Take it away']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  await bar.getByRole('button', { name: 'Take it away' }).click()
+  await expect(p).toHaveCount(1)
+  expect(wrong).toEqual([])
+  w.close()
 })

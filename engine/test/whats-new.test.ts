@@ -36,8 +36,8 @@ function mind() {
 
 /** What a release says is new and agents are not told of: their person sees or does it, or it tells itself. By pull request. */
 const NOT_TOLD: Record<string, number[]> = {
-  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448],
-  "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444],
+  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472],
+  "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444, 462],
   "told in every wake or by the tool when it matters": [305],
   "what happens when their person takes a connection away": [325],
   "this telling itself": [437],
@@ -216,7 +216,7 @@ test("one whose whole mind is put back is not told again and again", async () =>
   assert.doesNotMatch(await s.wake(), SAID);
 });
 
-test("the one that looks after a home with others hears of all it can use, over two wakes, and then no more", async () => {
+test("the one that looks after a home with others hears of all it can use, over a few wakes, and then no more", async () => {
   const role: Role = { role: { name: "Home", job: "" }, may: { how: "alone" }, most: { percent: 0, dollars: 0 }, stopped: false, over: [{ id: 2, name: "Moss" }], answers: [] };
   const s = life({ born: true, deps: {
     chat: { next: async (after: number) => ({ events: [], seen: after, more: false, rooms: [{ room: 1, name: "Trailer", with: ["Moss"] }], tries: [] }) } as unknown as ChatClient,
@@ -226,8 +226,8 @@ test("the one that looks after a home with others hears of all it can use, over 
   } });
   s.brain.setState("chat", "1");
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
-  const told = [await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
+  const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
   assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side"].includes(i)));
-  assert.deepEqual(told[2], []);
+  assert.deepEqual(told[3], []);
 });

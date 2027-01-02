@@ -11,8 +11,11 @@ import { Refused } from './minds.ts'
  *  What is asked for together is one set: a folder with these packages and all that they need. Its lock names each of them by
  *  its exact version and checksum, and is kept with the data of the home, so that the same set can be fetched again later, also
  *  for another processor. Nothing that comes with a package is run while it is fetched. Files that are the same in two sets are
- *  one file on the disk. */
-export const KINDS = ['npm', 'python'] as const
+ *  one file on the disk.
+ *
+ *  The browser is a set too: Chromium with its libraries and fonts, from Debian, whose signatures apt checks. An old browser is
+ *  not safe, so this one is not held to its version: while it is used, the newest takes its place once a month. */
+export const KINDS = ['npm', 'python', 'browser'] as const
 export type PackKind = typeof KINDS[number]
 export type Want = Partial<Record<PackKind, string[]>>
 type Named = { name: string; version: string }
@@ -21,7 +24,7 @@ export type PackSet = { id: string; kind: PackKind; /** the processor and the pr
 export type PackReady = { kind: PackKind; id: string; top: Named[]; more: number; scripts: string[] }
 export type PackView = { sets: Omit<PackSet, 'wants' | 'on'>[]; bytes: number; busy: string[]; /** false: this computer has nothing to fetch them in */ can: boolean }
 export type PackCommand =
-  | { do: 'packages-look' | 'packages-fetch'; by: unknown; npm?: unknown; python?: unknown }
+  | { do: 'packages-look' | 'packages-fetch'; by: unknown; npm?: unknown; python?: unknown; browser?: unknown }
   | { do: 'packages-list' } | { do: 'packages-remove'; /** none: all that nobody uses */ id?: unknown }
 export type PackAnswer = { /** what is here already */ ready?: PackReady[]; /** all that was asked for is here */ whole?: boolean; busy?: boolean; list?: PackView; removed?: number }
 
@@ -43,10 +46,17 @@ export const REGISTRY = { npm: 'https://registry.npmjs.org/', python: 'https://f
 // a name, and a version or a range of them. No address, no folder, no other name for it
 const NPM = /^((?:@[a-z0-9~][a-z0-9._~-]{0,100}\/)?[a-z0-9][a-z0-9._~-]{0,120})(?:@([\^~]?[0-9][0-9A-Za-z.+-]{0,60}|latest))?$/i
 const PYTHON = /^([A-Za-z0-9](?:[A-Za-z0-9._-]{0,100}[A-Za-z0-9])?)(\[[A-Za-z0-9,_-]{1,100}\])?((?:==|>=|<=|~=|!=|<|>)[0-9][0-9A-Za-z.*+!-]{0,60}(?:,(?:==|>=|<=|~=|!=|<|>)[0-9][0-9A-Za-z.*+!-]{0,60}){0,3})?$/
+/** What the person is told before they say yes, as it was measured in December 2026 for linux-x64: what comes over the line, and what it takes on the disk. */
+export const BROWSER = { load: '160 MB', room: '440 MB' }
+const BROWSER_MS = 30 * DAY
 const plain = (n: string) => n.toLowerCase().replace(/[-_.]+/g, '-')
 
 /** What was asked for, looked at and in order. */
-export function readWant(v: { npm?: unknown; python?: unknown }): Want {
+export function readWant(v: { npm?: unknown; python?: unknown; browser?: unknown }): Want {
+  const one = Array.isArray(v.browser) ? v.browser.length === 1 && v.browser[0] === 'chromium' : v.browser === true
+  if (v.browser !== undefined && v.browser !== false && !one) throw new Refused(400, 'browser is true or left out')
+  if (one && [v.npm, v.python].some((l) => Array.isArray(l) && l.length)) throw new Refused(400, 'ask for the browser alone, and for packages in another call')
+  if (one) return { browser: ['chromium'] }
   const of = (kind: PackKind): string[] => {
     const l = v[kind]
     if (l === undefined || l === null) return []
@@ -88,6 +98,24 @@ export function checkReport(text: string): { lines: string; top: Named[]; more: 
   return { lines: `${lines.join('\n')}\n`, top, more: l.length - top.length }
 }
 
+/** The packages of Debian that came, as the browser needs them here. */
+export function checkDebs(text: string): { top: Named[]; more: number } {
+  const l = text.trim().split('\n').map((x) => /^([a-z0-9][a-z0-9+.-]*) ([0-9A-Za-z.+:~-]+) [0-9a-f]{64}$/.exec(x)), it = l.find((m) => m?.[1] === 'chromium')
+  if (!it || l.some((m) => !m)) throw new Refused(409, 'Debian answered with something that can’t be read, so the browser was not kept')
+  return { top: [{ name: 'chromium', version: it[2]! }], more: l.length - 1 }
+}
+/** apt with folders of its own, as nobody: it compares with what the image has, takes what is missing, and checks who signed it. Unpacked, never installed: no script of theirs runs. */
+const APT = 'apt-get -q -y -o Dir::State=/out/apt -o Dir::Cache=/out/apt -o Dir::State::status=/var/lib/dpkg/status -o Debug::NoLocking=1 -o APT::Install-Recommends=false'
+const DEBS = `set -e
+mkdir -p apt/lists/partial apt/archives/partial root browser/lib
+${APT} update
+${APT} --download-only install chromium fonts-noto-core fonts-noto-mono fonts-noto-color-emoji
+for f in apt/archives/*.deb; do echo "$(dpkg-deb -f "$f" Package) $(dpkg-deb -f "$f" Version) $(sha256sum "$f" | cut -d' ' -f1)" >>need.txt; dpkg-deb -x "$f" root; rm "$f"; done
+mv root/usr/lib/chromium browser/chromium
+mv root/usr/share/fonts browser/fonts
+for d in root/lib/*-linux-gnu* root/usr/lib/*-linux-gnu*; do if [ -d "$d" ]; then cp -a "$d/." browser/lib/; fi; done
+rm -rf browser/lib/systemd root apt`
+
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 const NPM_FLAGS = `--ignore-scripts --no-audit --no-fund --omit=dev --registry=${REGISTRY.npm} --userconfig=/dev/null --cache=/tmp/npm-cache`
 const PIP = 'pip3 --isolated --no-cache-dir --disable-pip-version-check install --index-url https://pypi.org/simple --only-binary=:all: --break-system-packages'
@@ -99,11 +127,12 @@ export function makePackages(h: PackHost) {
   const change = (f: (sets: PackSet[]) => PackSet[]) => write(f(read()))
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
   const here = (s: PackSet) => s.on === h.on && existsSync(folder(s))
-  const find = (kind: PackKind, want: string[]) => { const l = read().filter((s) => s.kind === kind && s.wants.some((w) => same(w, want))); return { ready: l.find(here), before: l[0] } }
+  const find = (kind: PackKind, want: string[]) => { const l = read().filter((s) => s.kind === kind && s.wants.some((w) => same(w, want))); return { ready: l.filter(here).sort((a, b) => b.at - a.at)[0], before: l[0] } }
+  const old = (s: PackSet) => s.kind === 'browser' && h.now() - s.at > BROWSER_MS
   const seen = (s: PackSet): PackReady => ({ kind: s.kind, id: s.id, top: s.top, more: s.more, scripts: s.scripts })
   function used(id: string, by: number): void {
     const life = h.life(by)
-    if (life !== null) change((l) => l.map((s) => { if (s.id !== id || s.on !== h.on) return s; const { free: _, ...rest } = s; return { ...rest, by: [...s.by.filter((b) => b.creature !== by || b.life !== life), { creature: by, life, at: h.now() }] } }))
+    if (life !== null) change((l) => l.map((s) => { const kind = l.find((x) => x.id === id)?.kind; if (s.kind === 'browser' && kind === 'browser' && s.id !== id) return { ...s, by: s.by.filter((b) => b.creature !== by) }; if (s.id !== id || s.on !== h.on) return s; const { free: _, ...rest } = s; return { ...rest, by: [...s.by.filter((b) => b.creature !== by || b.life !== life), { creature: by, life, at: h.now() }] } }))
   }
 
   /** What came: only folders, files and links that stay inside. It belongs to nobody who lives here, and nobody but root can change it. */
@@ -159,7 +188,7 @@ export function makePackages(h: PackHost) {
   async function get(kind: PackKind, want: string[]): Promise<string> {
     if (!h.fetch) throw new Refused(409, 'this home can’t fetch packages: it has nothing that keeps them apart from everything else')
     const { ready, before } = find(kind, want)
-    if (ready) return ready.id
+    if (ready && !old(ready)) return ready.id
     mkdirSync(h.at, { recursive: true, mode: 0o755 }); try { chmodSync(h.at, 0o755) } catch { /* not ours to change */ }
     const disk = statfsSync(h.at)
     if (disk.bavail * disk.bsize < SPARE) throw new Refused(409, 'there is too little room left on this computer for packages')
@@ -191,6 +220,10 @@ export function makePackages(h: PackHost) {
         top = names.map((name) => ({ name, version: l[`node_modules/${name}`]?.version ?? '' })); more = came.length - names.length
         scripts = [...new Set(came.filter(([, p]) => p.hasInstallScript).map(([p]) => nameAt(p)))]
         if (!existsSync(join(tmp, 'node_modules'))) throw new Refused(409, 'npm brought nothing')
+      } else if (kind === 'browser') {
+        await run(DEBS)
+        lock = got('need.txt'); ({ top, more } = checkDebs(lock))
+        if (!existsSync(join(tmp, 'browser', 'chromium', 'chromium'))) throw new Refused(409, 'Debian brought no browser')
       } else {
         const again = before?.on === h.on, had = before ? readFileSync(lockOf(before.id), 'utf8') : ''
         if (again) lock = had
@@ -205,18 +238,19 @@ export function makePackages(h: PackHost) {
         put('need.txt', lock)
         await run(`${PIP} --no-deps --require-hashes --target /out/site -r /out/need.txt`)
       }
-      const id = createHash('sha256').update(`${kind}\n${h.on}\n${lock}`).digest('hex').slice(0, 16), to = join(h.at, kind, id)
+      const id = createHash('sha256').update(`${kind}\n${h.on}\n${lock}`).digest('hex').slice(0, 16), part = { npm: 'node_modules', python: 'site', browser: 'browser' }[kind], to = join(h.at, kind, id)
       if (!existsSync(to)) {
         const made = join(tmp, 'set')
         mkdirSync(made)
-        renameSync(join(tmp, kind === 'npm' ? 'node_modules' : 'site'), join(made, kind === 'npm' ? 'node_modules' : 'site'))
+        renameSync(join(tmp, part), join(made, part))
         const bytes = settle(made)
         layer(made)
         mkdirSync(join(h.at, kind), { recursive: true, mode: 0o755 }); try { chmodSync(join(h.at, kind), 0o755) } catch { /* not ours to change */ }
         mkdirSync(h.dir, { recursive: true, mode: 0o700 }); writeFileSync(lockOf(id), lock, { mode: 0o600 })
         renameSync(made, to); chmodSync(to, 0o755)
-        change((l) => [...l.filter((s) => s.id !== id && !(before && s.id === before.id && !here(s))), { id, kind, on: h.on, wants: before ? before.wants : [want], top, more, bytes, scripts, at: h.now(), by: before?.by ?? [] }])
-      } else change((l) => l.map((s) => (s.id === id && !s.wants.some((w) => same(w, want)) ? { ...s, wants: [...s.wants, want] } : s)))
+        change((l) => [...l.filter((s) => s.id !== id && !(before && s.id === before.id && !here(s))), { id, kind, on: h.on, wants: before ? before.wants : [want], top, more, bytes, scripts, at: h.now(), by: kind === 'browser' ? [] : before?.by ?? [] }])
+      } else if (kind === 'browser') change((l) => l.map((s) => (s.id === id ? { ...s, at: h.now() } : s))) // there is no newer one yet
+      else change((l) => l.map((s) => (s.id === id && !s.wants.some((w) => same(w, want)) ? { ...s, wants: [...s.wants, want] } : s)))
       return id
     } finally { rmSync(tmp, { recursive: true, force: true }) }
   }
@@ -242,9 +276,11 @@ export function makePackages(h: PackHost) {
     look(by: number, w: Want): PackAnswer {
       const l = each(w).map(([k, want]) => ({ k, want, s: find(k, want).ready }))
       for (const x of l) if (x.s) used(x.s.id, by)
+      // it works on with the one that is here, and has the newer one the next time
+      for (const x of l) if (x.s && old(x.s) && h.fetch && !(h.now() - (failed.get(keyOf(x.k, x.want))?.at ?? -Infinity) < DAY)) void start(x.k, x.want).catch(() => {})
       const bad = l.map((x) => failed.get(keyOf(x.k, x.want))).find((f) => f && h.now() - f.at < 10 * 60_000), busy = l.some((x) => going.has(keyOf(x.k, x.want)))
-      if (bad && !busy) { for (const x of l) failed.delete(keyOf(x.k, x.want)); throw bad.said }
-      return { ready: l.flatMap((x) => (x.s ? [seen(x.s)] : [])), whole: l.every((x) => x.s), busy }
+      if (bad && !busy && l.some((x) => !x.s)) { for (const x of l) failed.delete(keyOf(x.k, x.want)); throw bad.said }
+      return { ready: l.flatMap((x) => (x.s ? [seen(x.s)] : [])), whole: l.every((x) => x.s), busy: busy && l.some((x) => !x.s) }
     },
     /** Fetches what is missing. */
     async fetch(by: number, w: Want): Promise<PackAnswer> {
@@ -297,6 +333,8 @@ function why(said: string, kind: PackKind): string {
   const none = /404 Not Found - GET \S+\/([^\s/]+)|No matching distribution found for (\S+)|No matching version found for (\S+?)\.?(?:\s|$)|notarget (No matching version[^\n]*)/.exec(said)
   if (none) return kind === 'npm' ? `npm has no such package or version: ${decodeURIComponent((none[1] ?? none[3] ?? none[4] ?? '').slice(0, 120))}. What is younger than three days is passed over` : `PyPI has no finished package for this computer: ${(none[2] ?? '').slice(0, 120)}. What would have to be built here is not fetched`
   if (/ERESOLVE|ResolutionImpossible|conflicting dependencies/.test(said)) return 'these versions do not fit together'
+  if (kind === 'browser' && /Could not resolve|Failed to fetch|Unable to (?:connect|locate)|Could not connect|Temporary failure/.test(said)) return 'Debian could not be reached. Try again later'
   if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|Temporary failure|Connection/.test(said)) return `${kind === 'npm' ? 'npm' : 'PyPI'} could not be reached. Try again later`
+  if (kind === 'browser') return 'Debian did not bring the browser. Try again later'
   return `${kind === 'npm' ? 'npm' : 'PyPI'} did not bring them. Try other versions, or fewer at once`
 }

@@ -313,7 +313,8 @@ export class Chat {
   /** A room of this name, or of one like it while that is taken. */
   openRoomLike(name: string, ids: number[]): number {
     const taken = (n: string) => this.one("SELECT 1 AS y FROM rooms WHERE kind = 'room' AND closed_at IS NULL AND name = ? COLLATE NOCASE", n) !== undefined
-    const base = name.slice(0, MAX_NAME - 5).trim()
+    // a long name ends after a whole word, with a sign that there was more; " 12" still fits behind it
+    const most = MAX_NAME - 5, cut = name.slice(0, most - 1).replace(/[\ud800-\udbff]$/, ''), base = name.trim().length <= most ? name.trim() : `${(/^(.{20,})\s\S*$/su.exec(cut)?.[1] ?? cut).trimEnd()}…`
     let free = base
     for (let i = 2; taken(free); i++) free = `${base} ${i}`
     return this.openRoom(free, ids)

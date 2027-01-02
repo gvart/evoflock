@@ -39,7 +39,7 @@ export function aboutOf(it) {
   const w = it.wait
   if (!w) return ''
   if (w.temp) return w.temp.work
-  return w.about ? w.about : w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? w.project.name : w.job ? w.job.name : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
+  return w.about ? w.about : w.whiteboard ? `Whiteboard: ${w.whiteboard.title}` : w.project ? (w.what === 'question' && w.project.step ? `${w.project.step.title}, ${w.project.name}` : w.project.name) : w.job ? w.job.name : w.call ? `Connection: ${w.call.connection.name}` : { training: 'Training', body: 'Its body', role: 'Something it may not do alone' }[w.from] ?? ''
 }
 /** Where all of it is, when it has a page. */
 function placeOf(cx, it) {

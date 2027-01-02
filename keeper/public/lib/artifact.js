@@ -119,7 +119,7 @@ function body(me) {
   return html`<div class="avc" key="lines" data-own></div>`
 }
 export function view(me, close) {
-  const two = me.text !== null && /\.(md|markdown|[ct]sv)$/i.test(me.name), n = me.text === null ? 0 : me.text.split('\n').length, turn = () => { me.plain = !me.plain; me.draw() }
+  const two = me.text !== null && /\.(md|markdown|[ct]sv)$/i.test(me.name), n = me.text === null ? 0 : me.text.replace(/\n$/, '').split('\n').length, turn = () => { me.plain = !me.plain; me.draw() }
   const page = shown(me), out = page && me.text ? (me.out ??= outside(me.text)) : []
   const big = (e, b) => { const w = b.closest('.avw'); if (document.fullscreenElement === w) void document.exitFullscreen(); else void w.requestFullscreen?.().catch(() => {}) }
   const btn = (name, label, act, off = false) => html`<button type="button" class="rnd" aria-label=${label} data-tip=${label} ?disabled=${off} onclick=${act}>${icon(name, 19)}</button>`

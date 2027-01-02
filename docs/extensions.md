@@ -7,6 +7,40 @@ Evoflock. The connections that come with the app are extensions too, in `keeper/
 This page is the contract. The format and its checker are in `keeper/src/extension.ts`; `keeper/extensions/linear/` is an example.
 What is built of it so far is told at the end of this page, under "From a repository" and the notes before it.
 
+## Your first extension
+
+The shortest way in is to copy one that works. `docs/examples/morning-round/` is a whole extension in two files: it
+arranges Home, adds a screen made of the app's own parts, and brings a page of its own.
+
+1. **Copy the folder** and change `id` (small letters, it names your extension for good), `name`, `maker` and `about`
+   (one line of up to 80 letters).
+2. **Check it.** In `keeper/`, after `npm ci`: `npm run check-extension -- <your folder>`. It says in sentences what a
+   home would refuse, and otherwise what your extension reaches, reads and changes: the same things a person sees before
+   the yes. Run it after every change.
+3. **A screen of the app's parts.** A read names what the screen shows. The home's own things need only their name:
+   `"reads": { "waits": { "own": "waits" } }`, with `agents`, `work`, `waits` or `projects`. A part then says
+   `{ "name": "Waits for you", "read": "waits", "show": "list" }`; `show` is `list` or `board`. The app draws it, so you
+   write no layout.
+4. **A page of your own.** Write `round.html` beside the file, name it under `frame.files` with its sha256, and give a
+   screen `"frame": "round.html"` in place of `parts`. The check prints the right sha256 whenever the page changed. The
+   page has no network. It gets the app's colours in its address (`?look=dark&bg=%23…&text=…&quiet=…&line=…&acc=…`), and
+   what `rights` name as a message once the person said yes on the screen:
+   `{ "evoflock": "home", "agents": [{ "name", "state" }], "work": [{ "text", "by", "state", "at" }] }`. It comes again
+   whenever something changes. `round.html` shows how to listen.
+5. **Try it in a home.** Settings, Extensions, Your app, "Add from a file": choose `evoflock-extension.json` and your
+   pages together. It is tried for 30 seconds, "Keep it" keeps it, "Remove" takes all of it away again.
+6. **A card for links** needs a service: `connect` with `"sign": "mcp"` and the address of its tool server, a read that
+   uses one of its reading tools and says which fields it uses (`"pick": { "title": "name" }` gives each item's `name` as
+   `{title}`), and a card with the `link` it stands for and the blocks it shows under `show`.
+   `keeper/extensions/linear/` is a short one to read.
+7. **Share it.** Push the folder to a public repository at GitHub. Another person types `owner/name` (or
+   `owner/name#folder`) under Extensions, Find more, sees one sheet of what it reaches, and adds it. A tag
+   (`owner/name@v0.1.0`) names one version for good.
+
+What each way takes today: from a repository a home takes the service's side (cards, tile, strip, program). What changes
+the app (`look`, `arrange`, `screens`, `frame`) is taken from a file added by hand, and the sheet of a repository says
+that it stays off.
+
 ## The parts
 
 | Part | What it says |
