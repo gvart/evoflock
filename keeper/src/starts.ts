@@ -36,7 +36,7 @@ export type StartsOptions = {
   db: string; now(): number; chat(): Chat; people: People
   jobs: { check(text: string, who: unknown, namesOk: unknown): Life | null; begin(v: { text: string; who: number | 'fit'; files: FileRef[] }, came: Came): Promise<JobView>; begunBy(start: number, key: string): number | null; get(id: number): JobView }
   /** the helper, which has the connections */ send(c: ConnectionCommand): Promise<Result>
-  /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean }
+  /** the projects of teams, which can take what comes in as a step: its number there */ tickets?: { /** one that is open and the same: then it is counted there */ again?(project: number, v: { title: string; from: string }): number | null; add(project: number, v: { title: string; text: string; link: string | null; from: string }): number; has(project: number): boolean }
   /** the folder whose files can start something; without it none can */ watch?: string
   log(payload: Record<string, unknown>): void
   /** for tests: how often folders are looked at, and how often a service is asked */ every?: number; askEvery?: number; /** for tests: this computer counts as one at home, and whether there is an internet */ self?: boolean; online?(): Promise<boolean>
@@ -266,8 +266,10 @@ export class Starts {
       return { job: begun, again: true }
     }
     if (this.gone(r)) throw new No('whoever did this is not there any more; choose somebody else', 409)
-    this.room(r)
     const { project } = JSON.parse(r.opts) as Opts
+    // a program that fails over the same thing for everyone who comes must not use up the day, nor fill the list
+    if (project !== undefined && r.kind === 'call' && mark === undefined && this.o.tickets?.again?.(project, { title, from: r.name })) return { job: 0, again: true }
+    this.room(r)
     if (project !== undefined) {
       // a team sees to it: whoever is in charge gets it as a step, and shares it out. It counts as job 0
       if (!this.o.tickets) throw new No('the projects of teams cannot be reached', 503)

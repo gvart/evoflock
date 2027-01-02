@@ -69,7 +69,7 @@ async function surface(): Promise<Set<string>> {
   for (const place of ["", "1", "work"]) {
     const { dir, brain, clock } = mind(), url = "http://127.0.0.1:1";
     fs.writeFileSync(path.join(dir, "control", "connect.json"), JSON.stringify({ url, token: "t" }));
-    for (const [k, v] of Object.entries({ connections: "1", role: "1", ownModel: "1", jobs: "1", calls: "1", projects: "lead", endless: "1", tries: '["panels"]', place })) brain.setState(k, v);
+    for (const [k, v] of Object.entries({ connections: "1", role: "1", ownModel: "1", jobs: "1", calls: "1", projects: "lead product", endless: "1", tries: '["panels"]', place })) brain.setState(k, v);
     for (const k of ["RIGHTS", "ROLE", "PROJECT", "JOB", "WHITEBOARD", "PLACE"]) Object.assign(process.env, { [`${k}_URL`]: url, [`${k}_TOKEN`]: "t" });
     Object.assign(process.env, { RIGHTS_PACKAGES: "1", RIGHTS_ALL: "1" });
     const server = selfTools(brain, loadConfig(dir, {}), clock, brain.startWake("t", "m").id, boardFrom({ BOARD_URL: url, BOARD_TOKEN: "t" }), chatFrom(url, "t"));
@@ -228,6 +228,6 @@ test("the one that looks after a home with others hears of all it can use, over 
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
   const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "started-once"].includes(i)));
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "started-once", "tickets-of-product", "service-errors"].includes(i)));
   assert.deepEqual(told[3], []);
 });

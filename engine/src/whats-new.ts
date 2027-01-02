@@ -119,6 +119,12 @@ export const NEWS: readonly New[] = [
     text: "speak has a text read aloud by a free voice on this computer, in English, German or Russian, when you live in a container: for a film or a message, without an account or a cost. Your person chooses the voice once, for the whole home. You get the sound and the time of each word, which timeline_file takes for subtitles." },
   { id: "film-says", from: [618], when: (h) => h.commands && h.person && h.films,
     text: "film_page can wait for what is said: give a step the sound of its sentence with say, and the film goes at the speed of the voice and has it in it. It can also drag something onto something else, double click, and work inside an editor that shows its page in a frame. With also, a zoom keeps in the picture what changes elsewhere." },
+  { id: "tickets-of-product", from: [620], when: (h) => h.inProject, tools: ["project_ticket"],
+    text: "Whoever looks after what is worth building in a team puts tickets on its list itself, with project_ticket: each small enough to be built and checked alone, with how anyone sees that it is done. What it writes down is checked, and is not sent out. The same error that a service reports again and again is one ticket now, which counts how often it came." },
+  { id: "service-errors", from: [620], when: (h) => h.inProject,
+    text: "A service that your team writes itself can tell its errors to the home, and each kind of error becomes a ticket, with nothing to set up for anyone. project_look says under readErrors what the service has to answer; once that is online, write its address with project_page, as errors of the place." },
+  { id: "ask-for-a-repo", from: [620], when: (h) => h.role, tools: ["hand_over_project.without_repo"],
+    text: "When you hand over something that is sent out again and again and has no place at GitHub for its code yet, hand_over_project gives you a link where your person makes one, filled in. Ask them once; it can also go without one." },
 ];
 
 /** state: the ids of what it was told, as a list */
