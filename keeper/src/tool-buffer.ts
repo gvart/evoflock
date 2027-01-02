@@ -1,6 +1,7 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
-import { answerOf, forgotten, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { shownTime } from './ical.ts'
+import { answerOf, clockOf, forgotten, laterTime, partOf, remembered, SIGN_AGAIN, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
 
 /** Instagram and TikTok through Buffer, a service for posting: both let only programs they have checked post for everyone to
  *  see, and Buffer is one of them. The person signs in to the accounts there; here is only the key of Buffer. */
@@ -167,16 +168,17 @@ export const BUFFERED: Tool[] = [
     } },
   { name: 'post', about: 'Posts a video, or 1 to 10 pictures, on one account, for everyone to see. Your person sees it whole, and it goes out only after their yes.', looks: false, does: 'sends', files: true, large: true, always: true, wants: 'post on Instagram or TikTok',
     input: { account: { type: 'string', description: 'the id of an account, from list_accounts', maxLength: 100 }, text: { type: 'string', description: 'what stands under it, with its hashtags', maxLength: 2200 }, as: { type: 'string', description: 'only on Instagram: reel, post or story. A video is a reel and pictures are a post when left out', maxLength: 10 },
+      publish_at: { type: 'string', description: 'when it goes out, such as 2026-12-24T18:00 by the clock of your home. Leave time for the yes of your person. At once when left out', maxLength: 40 },
       made_with_ai: { type: 'boolean', description: 'true when a voice, a face or a scene in it looks real but was made or changed by AI: both services want to be told, and show it' } }, needs: ['account', 'made_with_ai'],
     async shows(a, at, files) {
-      const x = await accountOf(a, at), { type } = check(a, x, files)
-      return { account: [...line('Account', `${x.name} on ${SERVICES[x.service]}`), ...line('Seen by', 'Everyone'), ...(x.service === 'instagram' ? line('As', type === 'carousel' ? 'post with several pictures' : type) : [])], as: null, made_with_ai: line('Made with AI', a.made_with_ai ? `Yes, and ${SERVICES[x.service]} is told` : 'No') }
+      const x = await accountOf(a, at), { type } = check(a, x, files), when = laterTime(a.publish_at, at)
+      return { account: [...line('Account', `${x.name} on ${SERVICES[x.service]}`), ...line('Seen by', when === null ? 'Everyone' : `Everyone from ${clockOf(when, at)}`), ...(x.service === 'instagram' ? line('As', type === 'carousel' ? 'post with several pictures' : type) : [])], as: null, publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? `Yes, and ${SERVICES[x.service]} is told` : 'No') }
     },
     async run(a, at, files) {
-      const x = await accountOf(a, at), { film, type } = check(a, x, files), sent: { id: string; ready: boolean }[] = []
+      const x = await accountOf(a, at), { film, type } = check(a, x, files), when = laterTime(a.publish_at, at), sent: { id: string; ready: boolean }[] = []
       forgotten(at, 'recent')
       for (const f of files) sent.push(await upload(at, x.organization, f))
-      const input = { channelId: x.id, text: a.text ?? '', schedulingType: 'automatic', mode: 'shareNow', needsApproval: false, aiAssisted: a.made_with_ai, assets: sent.map(({ id }) => (film ? { video: { id } } : { image: { id } })),
+      const input = { channelId: x.id, text: a.text ?? '', schedulingType: 'automatic', ...(when === null ? { mode: 'shareNow' } : { mode: 'customScheduled', dueAt: new Date(when).toISOString() }), needsApproval: false, aiAssisted: a.made_with_ai, assets: sent.map(({ id }) => (film ? { video: { id } } : { image: { id } })),
         metadata: x.service === 'instagram' ? { instagram: { type, shouldShareToFeed: type !== 'story', isAiGenerated: a.made_with_ai } } : { tiktok: { isAiGenerated: a.made_with_ai } } }
       let id = ''
       for (let i = 0; ; i++) {
@@ -188,6 +190,7 @@ export const BUFFERED: Tool[] = [
         await new Promise((go) => setTimeout(go, BUFFER.pause))
         at.signal.throwIfAborted()
       }
+      if (when !== null) return { ...answerOf({ id, state: 'scheduled', at: shownTime(when, at.zone), note: 'Buffer posts it then. find_posts shows when it is there. To stop it before, your person deletes it at Buffer.' }), say: `planned for ${clockOf(when, at)} on ${x.name} on ${SERVICES[x.service]}` }
       // it is on its way whatever comes now: only how it went is looked at for a while
       let p: Obj | undefined
       for (let i = 0; i < 5 && !(p && ['sent', 'error'].includes(String(p.status))); i++) { await new Promise((go) => setTimeout(go, BUFFER.pause)); try { p = (await posts(at, x.organization, x.id, 10)).find((y) => y.id === id) ?? p } catch { break } }

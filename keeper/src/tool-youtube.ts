@@ -1,7 +1,8 @@
 import { seenAs } from './file-types.ts'
 import { Refused } from './formats.ts'
 import { GOOGLE, tokenOf } from './google-sign.ts'
-import { answerOf, forgotten, partOf, remembered, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
+import { shownTime } from './ical.ts'
+import { answerOf, clockOf, forgotten, laterTime, partOf, remembered, sizeOf, sizeOfFile, Unsure, withSecret, type At, type File, type Line, type Tool } from './tool-kit.ts'
 
 /** A channel on YouTube, by YouTube's own API and the person's own key. Nothing here can delete or change what is there. */
 type Obj = Record<string, any>
@@ -57,6 +58,12 @@ const channel = (at: At): Promise<Obj> => remembered(at, 'channel', async () => 
 const num = (v: unknown) => (v === undefined ? null : Number(v))
 
 /** What is wrong with a video before anybody is asked. */
+/** When a video that goes up now is to be seen by everyone. */
+function planned(a: Obj, at: At): number | null {
+  const t = laterTime(a.publish_at, at)
+  if (t !== null && (a.visibility ?? 'public') !== 'public') throw new Refused(400, 'with publish_at everyone sees the video from then on: leave out visibility, or say public')
+  return t
+}
 function check(a: Obj, files: File[]): { video: File; picture: File | undefined } {
   const kind = (f: File) => seenAs(f.name)?.split('/')[0], films = files.filter((f) => kind(f) === 'video'), pictures = files.filter((f) => kind(f) === 'image')
   if (films.length !== 1 || pictures.length > 1 || films.length + pictures.length !== files.length) throw new Refused(400, 'give one video in files (mp4, mov or webm), and one picture (jpg or png) if it should have a cover')
@@ -198,7 +205,7 @@ export const YOUTUBE: Tool[] = [
         ids = (l.items as Obj[] ?? []).map((x) => String(x.contentDetails?.videoId)); next = l.nextPageToken as string | undefined
       }
       const v = ids.length ? await get(at, '/videos', { part: 'snippet,status,statistics,processingDetails', id: ids.join(',') }) : { items: [] }, words = String(a.words ?? '').toLowerCase().split(/\s+/).filter(Boolean)
-      return answerOf({ videos: (v.items as Obj[] ?? []).filter((x) => words.every((w) => String(x.snippet?.title ?? '').toLowerCase().includes(w))).map((x) => ({ id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), at: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, state: x.status?.uploadStatus, ...(x.status?.rejectionReason ? { rejected: x.status.rejectionReason } : {}), ...(x.status?.failureReason ? { failed: x.status.failureReason } : {}), processing: x.processingDetails?.processingStatus, views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) })), ...(next ? { next } : {}) })
+      return answerOf({ videos: (v.items as Obj[] ?? []).filter((x) => words.every((w) => String(x.snippet?.title ?? '').toLowerCase().includes(w))).map((x) => ({ id: x.id, title: x.snippet?.title, link: `${GOOGLE.video}${x.id}`, cover: coverOf(x), at: x.snippet?.publishedAt, visibility: x.status?.privacyStatus, ...(x.status?.publishAt ? { everyone_sees_it_from: x.status.publishAt } : {}), state: x.status?.uploadStatus, ...(x.status?.rejectionReason ? { rejected: x.status.rejectionReason } : {}), ...(x.status?.failureReason ? { failed: x.status.failureReason } : {}), processing: x.processingDetails?.processingStatus, views: num(x.statistics?.viewCount), likes: num(x.statistics?.likeCount), comments: num(x.statistics?.commentCount) })), ...(next ? { next } : {}) })
     } },
   { name: 'video_numbers', about: 'Shows how long people watched: for each video its views, minutes watched, how much of it was watched on average, likes, shares, and followers won or lost. The newest 25 videos, or those you name. Numbers come two to three days late.', looks: true, needs: [],
     input: { ids: { type: 'array', description: 'only these, by their ids', items: { type: 'string', maxLength: 20 }, maxItems: 50 }, days: { type: 'integer', description: 'only the last so many days; since each was published when left out', minimum: 1, maximum: 3650 }, days_old: { type: 'integer', description: 'only those that everyone can see, and that are at least so many days old', minimum: 1, maximum: 3650 } }, async run(a, at) {
@@ -258,18 +265,20 @@ export const YOUTUBE: Tool[] = [
     input: {
       title: { type: 'string', description: 'up to 100 characters', maxLength: 100 }, description: { type: 'string', description: 'what stands under the video', maxLength: 5000 }, tags: { type: 'array', description: 'words people may look for', items: { type: 'string', maxLength: 100 }, maxItems: 40 },
       visibility: { type: 'string', description: 'private: only your person; unlisted: whoever has the link; public: everyone. private when left out', maxLength: 10 },
+      publish_at: { type: 'string', description: 'when everyone is to see it, such as 2026-12-24T18:00 by the clock of your home; until then only your person does. Leave time for their yes. Without it, it is seen as visibility says at once', maxLength: 40 },
       made_with_ai: { type: 'boolean', description: 'true when a voice, a face or a scene in it looks real but was made or changed by AI: YouTube wants to be told, and shows it' }, made_for_kids: { type: 'boolean', description: 'true only when it is made for children: YouTube asks this of every video by law' },
     }, needs: ['title', 'made_with_ai', 'made_for_kids'],
     async shows(a, at, files) {
       check(a, files)
-      return { channel: line('Channel', String((await channel(at)).snippet?.title ?? '')), title: null, visibility: [...line('Title', String(a.title)), ...line('Seen by', WHO[String(a.visibility ?? 'private')]!)], made_with_ai: line('Made with AI', a.made_with_ai ? 'Yes, and YouTube is told' : 'No'), made_for_kids: line('Made for children', a.made_for_kids ? 'Yes' : 'No') }
+      const when = planned(a, at)
+      return { channel: line('Channel', String((await channel(at)).snippet?.title ?? '')), title: null, visibility: [...line('Title', String(a.title)), ...line('Seen by', when === null ? WHO[String(a.visibility ?? 'private')]! : `Everyone from ${clockOf(when, at)}, until then only you`)], publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? 'Yes, and YouTube is told' : 'No'), made_for_kids: line('Made for children', a.made_for_kids ? 'Yes' : 'No') }
     },
     async run(a, at, files) {
-      const { video, picture } = check(a, files), asked = String(a.visibility ?? 'private')
-      const v = await send(at, { snippet: { title: a.title, description: a.description ?? '', ...(a.tags ? { tags: a.tags } : {}) }, status: { privacyStatus: asked, selfDeclaredMadeForKids: a.made_for_kids, containsSyntheticMedia: a.made_with_ai } }, video)
+      const { video, picture } = check(a, files), when = planned(a, at), asked = when === null ? String(a.visibility ?? 'private') : 'private'
+      const v = await send(at, { snippet: { title: a.title, description: a.description ?? '', ...(a.tags ? { tags: a.tags } : {}) }, status: { privacyStatus: asked, ...(when === null ? {} : { publishAt: new Date(when).toISOString() }), selfDeclaredMadeForKids: a.made_for_kids, containsSyntheticMedia: a.made_with_ai } }, video)
       forgotten(at, 'channel')
-      const now = String(v.status?.privacyStatus ?? asked), no = picture ? await cover(at, v.id as string, picture) : null, link = `${GOOGLE.video}${v.id}`
-      return { ...answerOf({ id: v.id, link, visibility: now, ...(now === asked ? {} : { note: `You asked for ${asked}, but YouTube made it ${now}.` }), ...(picture ? { cover: no ? `not set: ${no}` : 'set' } : {}), next: 'YouTube needs some minutes to prepare it. find_videos with its id shows when it is done. Remember what you tried in it and what you expect. About three days after people can see it, look at video_numbers and where_viewers_leave.' }), say: `${link} (${WHO[now]?.toLowerCase() ?? now} can see it)` }
+      const now = String(v.status?.privacyStatus ?? asked), no = picture ? await cover(at, v.id as string, picture) : null, link = `${GOOGLE.video}${v.id}`, from = when !== null && now === 'private' && v.status?.publishAt ? shownTime(when, at.zone) : null
+      return { ...answerOf({ id: v.id, link, visibility: now, ...(from ? { everyone_sees_it_from: from } : {}), ...(now === asked && (when === null || from) ? {} : { note: when !== null ? `You asked for it to be seen by everyone from ${shownTime(when, at.zone)}, but YouTube ${now === 'public' ? 'published it already' : 'did not take that time'}. Tell your person.` : `You asked for ${asked}, but YouTube made it ${now}.` }), ...(picture ? { cover: no ? `not set: ${no}` : 'set' } : {}), next: 'YouTube needs some minutes to prepare it. find_videos with its id shows when it is done. Remember what you tried in it and what you expect. About three days after people can see it, look at video_numbers and where_viewers_leave.' }), say: `${link} (${WHO[now]?.toLowerCase() ?? now} can see it${from ? ` until ${clockOf(when!, at)}, then everyone` : ''})` }
     } },
 ]
 export const youtubePlace = () => 'youtube.com'
