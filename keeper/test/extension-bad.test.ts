@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useExtensions } from '../src/connections.ts'
 import type { Extension } from '../src/extension.ts'
+import { LIMITS } from '../src/extension-reads.ts'
 import { signIns } from './fixtures/sign-ins.ts'
 // @ts-expect-error a page's file, without types
 import { card as drawCard } from '../public/lib/blocks.js'
@@ -65,4 +66,34 @@ test('a service that never answers, answers with far too much, or with nonsense:
     assert.doesNotMatch(drawn, /onerror|javascript:|object Object|<img/); assert.match(drawn, /href="https:\/\/errands\.example\/e\/104"/) }
   // and when it is well again, the card is there
   assert.equal((await card('fine', 'https://errands.example/e/105')).card?.item.title, 'Renew the domain')
+})
+
+test('a flood of links: four askings of a service at once, links have their own share of the day, and the tile still gets its answer', async (t) => {
+  const s = await signIns()
+  t.after(() => { useExtensions(null); return s.close() })
+  let calls = 0, live = 0, most = 0, slow = 300
+  s.own = {
+    tools: ['list_errands', 'get_errand'].map((name) => ({ name, description: name, annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' } } } })),
+    async call(name, input: any) { calls++; live++; most = Math.max(most, live); if (slow) await new Promise((r) => setTimeout(r, slow)); live--; return { answer: name === 'get_errand' ? { id: input.id, title: `Errand ${input.id}`, state: 'open', open: true } : { errands: [{ id: '1', title: 'One', state: 'open' }] } } },
+  }
+  const x = await world(t, 'mcp', { address: `${s.at}/plain` })
+  const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'mcpapp', address: `${s.at}/mcp`, trust: true } as any); assert.ok(b.ok, b.error)
+  const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
+  useExtensions([{ ...ERRANDS, connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname] } as Extension])
+  const cards = (n: number, of: string) => Promise.all(Array.from({ length: n }, (_, i) => x.send({ do: 'connection-card', link: `https://errands.example/e/${of}-${i}` })))
+  // forty links at once to a service that takes its time: four are asked together, the others wait their turn
+  const all = cards(40, 'slow')
+  await new Promise((r) => setTimeout(r, 100))
+  const at = Date.now(), list = await x.send({ do: 'connection-list' }), took = Date.now() - at
+  assert.ok(list.ok); assert.ok(took < 1000, `the list came in ${took} ms`)
+  const got = await all
+  assert.ok(got.every((r) => r.ok)); assert.equal(most, 4); assert.equal(got.filter((r) => r.connect?.card).length, 40)
+  // far more links than a day's share: the service is asked no more than that share, the rest stay plain links
+  slow = 0
+  const many = await cards(LIMITS.links + 200, 'many')
+  assert.ok(many.every((r) => r.ok)); assert.ok(calls <= LIMITS.links, `${calls} askings`)
+  assert.equal(many.filter((r) => r.connect?.card).length, LIMITS.links - 40)
+  // and the tile on Home still gets its own answer
+  const tiles = await x.send({ do: 'connection-tiles' }), tile = tiles.connect!.tiles![0]!
+  assert.deepEqual([tile.old, tile.items.length], [false, 1])
 })
