@@ -214,7 +214,7 @@ export function makeTrials(file: string, o: TrialHost) {
   }
   const drop = (id: string) => { plans.delete(id); const j = live.get(id); if (j) { j.dead = true; j.stop.abort(); /* its calls still come to an end, but nobody can read it from now on */ live.delete(id) } db.prepare('DELETE FROM minds WHERE run = ?').run(id); db.prepare('DELETE FROM runs WHERE id = ?').run(id) }
   for (const r of all()) if (r.state === 'planned') write(r)
-  else if (r.state === 'running') write({ ...r, state: 'stopped', why: 'the helper started again; let it go on' })
+  else if (r.state === 'running') write({ ...r, state: 'stopped', why: 'Evoflock was started anew in the middle of it.' })
 
   function run(id: unknown): Run {
     const j = typeof id === 'string' ? live.get(id) : undefined, r = j ? undefined : typeof id === 'string' && ID.test(id) ? db.prepare('SELECT data FROM runs WHERE id = ?').get(id) as { data: string } | undefined : undefined

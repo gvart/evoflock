@@ -92,13 +92,26 @@ test('a birth that fails later says so, and can be tried again', async ({ page }
   await page.route('**/api/creatures', async (r) => {
     if (r.request().method() === 'POST') return r.fulfill({ json: { ok: true, creatureId: 9 } })
     const list = await (await r.fetch()).json()
-    return r.fulfill({ json: { ...list, creatures: [...list.creatures, { ...list.creatures[0], id: 9, name: null, alive: false, state: 'empty', birth: { state: 'failed', error: 'The disk is full.' } }] } })
+    return r.fulfill({ json: { ...list, creatures: [...list.creatures, { ...list.creatures[0], id: 9, name: null, alive: false, lifeId: null, state: 'empty', birth: { state: 'failed', error: 'The disk is full.' } }] } })
   })
   await page.getByRole('button', { name: 'Wake it' }).click()
   await title(page, 'It could not be born')
   await expect(page.getByText('The disk is full.')).toBeVisible()
+  const dropped: unknown[] = []
+  await page.route('**/api/c/9/command', (r) => { dropped.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
   await page.getByRole('button', { name: 'Try again' }).click()
   await title(page, 'Anything to tell it first?')
+  await expect.poll(() => dropped.length, { message: 'the one that failed does not stay in the list' }).toBe(1)
+  // every page of one that stayed says so, and it can be taken off the list
+  for (const at of ['#/c/9', '#/c/9/settings', '#/c/9/story']) {
+    await page.evaluate((h) => { location.hash = h }, at)
+    await expect(page.getByText('The disk is full. Nothing lived yet, so nothing is lost.')).toHaveCount(1)
+    // the page that is left stays for a moment as a copy
+    await expect(page.getByRole('heading', { level: 1, name: 'Agent 9 could not be born' }).last()).toBeFocused()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  }
+  await page.getByRole('button', { name: 'Take it off the list' }).click()
+  await title(page, 'Agents'); expect(dropped.at(-1)).toEqual({ do: 'birth-drop' })
 })
 
 test('a model that costs money and one that does not have their own limits', async ({ page }) => {

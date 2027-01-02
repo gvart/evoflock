@@ -53,6 +53,8 @@ export const byId = (id) => [...house.creatures, ...house.copies].find((c) => St
 export const chosen = () => byId(house.chosen) ?? house.creatures.find((c) => c.alive) ?? house.creatures[0] ?? null
 /** Somebody lives here, is being born, or did live here. A place where the birth failed is in the list too. */
 const settled = (c) => c.alive || c.host || (c.lifeId ?? null) !== null || c.birth?.state === 'preparing'
+/** Its birth failed, and nobody lived in its place before: it has no page but the one that says so. */
+export const unborn = (c) => !!c && !c.alive && !c.host && c.birth?.state === 'failed' && (c.lifeId ?? null) === null
 /** Nobody ever woke here, so the welcome is not over, also when its last press failed: no other page is of use until then.
  *  While the list could not be read, only a setup that was never finished says so. */
 export const unset = () => (house.setup?.setupDone === false || house.known) && !house.creatures.some(settled)
