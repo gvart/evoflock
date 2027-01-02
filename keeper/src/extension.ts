@@ -285,7 +285,7 @@ export function problems(v: unknown, from: 'app' | 'repository' = 'repository', 
     if (p.show === 'gallery' && r && !r.picks.includes('picture') && !r.picks.includes('film')) bad(`${k}.read`, 'a gallery needs a read that picks picture or film')
     if (p.show === 'spend' && r && typeof p.read === 'string' && !(Array.isArray((v.reads as Record<string, unknown>)[p.read]) ? [] : [(v.reads as Record<string, any>)[p.read]]).some((x) => x?.own === 'calls')) bad(`${k}.read`, 'spend needs a read of the home’s own record: "own": "calls"')
     const needsBy = (p.show === 'board' || p.show === 'count') && !r?.homes
-    if (needsBy !== (p.by !== undefined)) bad(`${k}.by`, needsBy ? 'a board has a column per value of one field: say which, as "by": "state"' : r?.homes ? 'the home’s own things are laid out by how they stand: leave "by" out' : 'only board and count take it')
+    if (needsBy !== (p.by !== undefined)) bad(`${k}.by`, needsBy ? (p.show === 'count' ? 'a count says how many there are of each value of one field ("3 open, 2 done"): say which field, as "by": "state"' : 'a board has a column per value of one field: say which, as "by": "state"') : r?.homes ? 'the home’s own things are laid out by how they stand: leave "by" out' : 'only board and count take it')
     else if (needsBy && r && !r.picks.includes(String(p.by))) bad(`${k}.by`, 'the read does not pick this field')
     if (p.names !== undefined) { if (!isObj(p.names)) bad(`${k}.names`, 'fields with what each is called'); else for (const [f, n] of Object.entries(p.names)) if ((r && !r.picks.includes(f)) || typeof n !== 'string' || !n.trim() || n.length > 30) bad(`${k}.names.${f}`, 'a field that the read picks, with a name of up to 30 letters') }
   }

@@ -32,7 +32,10 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
 6. **A card for links** needs a service: `connect` with `"sign": "mcp"` and the address of its tool server, a read that
    uses one of its reading tools and says which fields it uses (`"pick": { "title": "name" }` gives each item's `name` as
    `{title}`), and a card with the `link` it stands for and the blocks it shows under `show`.
-   `keeper/extensions/linear/` is a short one to read.
+   `docs/examples/errands/` is one to copy: a card with the three kinds of button (`tool`, `job`, `open`, and `if`
+   for a button that is not always there), a tile and the first things after the sign-in. Its `answers.json` says what
+   the service's tools would answer, so `npm run check-extension -- <your folder> --run` fills the card and says what
+   each button would do, without the service.
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
    file that the home runs in a closed box. It gives a card, a tile on Home and a panel for a project. Its `server.js`
    says in its first lines what a program must answer. `npm run check-extension -- <your folder> --run` starts your
@@ -79,6 +82,16 @@ What stands in braces is filled from the link of a card or from what a read pick
 
 A button opens a link, starts a job with a sentence, or uses a tool. A tool that changes something waits for a yes, as it does
 for an agent.
+
+| A button | What it says |
+| --- | --- |
+| `name` | its words, up to 30 letters |
+| `open` | an https address to open, such as `{link}` |
+| `job` | a sentence that is written into the chat box for an agent |
+| `tool`, `input` | a tool of the service that changes something, and what it is given; the home fills what is in braces |
+| `if` | a field the card's read picks: the button is there only while it says yes or holds something |
+
+A button has exactly one of `open`, `job` and `tool`. A card has up to three, and one more when one of them opens `{link}`.
 
 ## More parts, asked for by the first connections
 

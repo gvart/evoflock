@@ -1,0 +1,8 @@
+{
+  "list_errands": { "errands": [
+    { "id": "7", "title": "Renew the domain", "state": "open", "link": "https://errands.example/e/7" },
+    { "id": "9", "title": "Send the invoice", "state": "open", "link": "https://errands.example/e/9" }
+  ] },
+  "get_errand": { "title": "Renew the domain", "state": "open", "owner": "Robin", "due": "2027-01-09T12:00:00Z", "open": true },
+  "changes": ["finish_errand"]
+}
