@@ -179,7 +179,7 @@ test('comments, asking, what is ready, a document with drafts, as it was, and a 
   await share.getByLabel('Your words with it').fill('Have a look')
   await share.getByRole('button', { name: 'Share' }).click()
   await expect(page.getByText(/^Shared in /)).toBeVisible()
-  const room = (await api(page, '/chat')).rooms[0].id
+  const room = (await api(page, '/chat')).rooms.find((r: { last?: { text: string } }) => r.last?.text.startsWith('Have a look')).id
   await open(page, `#/talk/${room}`)
   const shown = page.locator('.wbshown').first()
   await expect(shown).toContainText('Film')
@@ -440,7 +440,7 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   await open(page, `#/whiteboards/${id}`)
   await page.getByRole('button', { name: 'Share' }).click()
   const share = page.getByRole('dialog', { name: 'Share in Talk' })
-  await share.getByLabel('Where').selectOption(String(room))
+  await share.getByRole('combobox', { name: /^Where/ }).click(); await page.getByRole('option', { name: 'Trip' }).click()
   await expect(share).toContainText('The room stands as one row')
   await share.getByRole('button', { name: 'Share' }).click()
   await expect(page.getByText('Shared in Trip.')).toBeVisible()
@@ -543,7 +543,7 @@ test('a table shows all its words; an agent without a name is told by its number
     await r.fulfill({ response: res, json: b })
   })
   await open(page, `#/whiteboards/${id}`)
-  await expect(page.locator('#wbask')).toHaveAttribute('placeholder', 'Ask Agent 77 to add or change something')
+  await expect(page.locator('#wbask')).toHaveAttribute('placeholder', 'Ask Agent 77 for something')
   await expect(page.locator('body')).not.toContainText('null')
   const table = page.locator('.wbtab')
   const real = await table.evaluate((e: HTMLElement) => ({ h: e.offsetHeight, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }))
@@ -574,4 +574,21 @@ test('a card says what lies on a whiteboard and who is on it, and invites; of ma
   for (const i of [id, ...more]) w.drop(i)
   w.close()
   expect(wrong).toEqual([])
+})
+
+test('long words on a note get smaller until all of them are seen; on a phone everything to do with a thing is inside the window', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Notes', team: [1] }, null).id
+  w.put(id, null, { kind: 'note', text: 'Short', x: 0, y: 0 }); w.put(id, null, { kind: 'note', text: 'Ask the harbour about the boards, and about the long ladder they have lent us twice already', x: 260, y: 0 })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`), p = page.locator('.wbnote p')
+  await expect(p).toHaveCount(2)
+  await expect.poll(() => p.evaluateAll((l) => l.map((e) => e.scrollHeight <= e.clientHeight + 1))).toEqual([true, true])
+  expect(await p.evaluateAll((l) => l.map((e) => Number.parseFloat(getComputedStyle(e).fontSize)).map((n, _i, all) => n === Math.max(...all)))).toEqual([true, false])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('group', { name: 'Note: Short, by You' }).click()
+  const bar = page.getByRole('toolbar', { name: 'For this note' })
+  for (const name of ['yellow', 'Edit', 'Ask an agent', 'Take it away']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  await bar.getByRole('button', { name: 'Take it away' }).click()
+  await expect(p).toHaveCount(1)
+  expect(wrong).toEqual([])
+  w.close()
 })

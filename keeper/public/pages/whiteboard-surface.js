@@ -431,13 +431,13 @@ function arrows(cx) {
 function ctxBar(cx, i) {
   const at = i.kind === 'line' ? (() => { const a = itemOf(cx, i.data.from), b = itemOf(cx, i.data.to); const p = a && b ? path(a, b) : { mx: 0, my: 0 }; return { x: p.mx, y: p.my - 20 } })() : { x: i.x + i.w / 2, y: i.y }
   const set = (body) => { const was = Object.fromEntries(Object.keys(body).map((k) => [k, i.data[k] ?? false])); Object.assign(i.data, body); cx.draw(); void save(cx, i.id, body, was) }
-  return html`<div data-ui class="wbbar wbctx" role="toolbar" aria-label=${`For this ${NAMES[i.kind].toLowerCase()}`} style=${`left:${Math.max(150, Math.min(S.w - 150, at.x * S.z + S.x))}px;top:${Math.max(70, at.y * S.z + S.y - 12)}px`}>
+  return html`<div data-ui class="wbbar wbctx" role="toolbar" aria-label=${`For this ${NAMES[i.kind].toLowerCase()}`} style=${`left:${Math.max(150, Math.min(S.w - 150, at.x * S.z + S.x))}px;top:${Math.max(isPhone() ? 222 : 70, at.y * S.z + S.y - 12)}px`}>
 ${i.kind === 'note' || i.kind === 'shape' ? html`${COLOURS.map((c) => html`<button type="button" class=${`wbsw c-${c}`} aria-label=${c} aria-pressed=${String(i.data.color === c)} onclick=${() => set({ color: c })}></button>`)}<span class="wbsep"></span>` : ''}
 ${i.kind === 'shape' ? html`${[['box', 'M4 6h16v12H4z'], ['pill', 'M8 6h8a6 6 0 0 1 0 12H8A6 6 0 0 1 8 6z'], ['diamond', 'M12 3l9 9-9 9-9-9z'], ['oval', 'M12 5c5 0 9 3 9 7s-4 7-9 7-9-3-9-7 4-7 9-7z']].map(([s, d]) => html`<button type="button" class="wbtool" aria-label=${s} aria-pressed=${String(i.data.shape === s)} onclick=${() => set({ shape: s })}>${pic(d, 20)}</button>`)}<span class="wbsep"></span>` : ''}
 ${i.kind === 'text' ? html`${[['small', 'S'], ['normal', 'M'], ['large', 'L'], ['title', 'XL']].map(([s, n]) => html`<button type="button" class="wbtool" aria-label=${`Size ${s}`} aria-pressed=${String(i.data.size === s)} onclick=${() => set({ size: s })}><b>${n}</b></button>`)}<span class="wbsep"></span>` : ''}
 ${i.kind === 'line' ? html`<button type="button" class="wbtb" aria-pressed=${String(!!i.data.dashed)} onclick=${() => set({ dashed: !i.data.dashed })}>Dashed</button>` : html`<button type="button" class="wbtb" onclick=${() => open(cx, i)}>${i.kind === 'page' || i.kind === 'doc' || i.kind === 'table' ? 'Open' : i.kind === 'picture' ? '' : 'Edit'}</button>`}
 ${i.kind === 'line' ? '' : html`<button type="button" class="wbtool" aria-label="Comment on it" data-tip="Comment on it" onclick=${() => talkOn(cx, i.id)}>${pic(TOOLS[9].d, 20)}</button>
-<span class="wbsep"></span><button type="button" class="wbtb acc" onclick=${() => { S.askAbout = i.id; cx.draw(); cx.el.querySelector('#wbask')?.focus() }}>${pic('M4 5h16v11h-9l-5 4v-4H4z', 18)}Ask an agent about this</button>`}
+<span class="wbsep"></span><button type="button" class="wbtb acc" onclick=${() => { S.askAbout = i.id; cx.draw(); cx.el.querySelector('#wbask')?.focus() }}>${pic('M4 5h16v11h-9l-5 4v-4H4z', 18)}Ask an agent<span class="dk"> about this</span></button>`}
 <button type="button" class="wbtool" aria-label="Take it away" data-tip="Take it away" onclick=${() => remove(cx, i.id)}>${pic('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', 20)}</button></div>`
 }
 const changeWords = { made: 'made this whiteboard', put: 'put', changed: 'changed', moved: 'moved', removed: 'took away', commented: 'commented', asked: 'asked', ready: 'says it is ready', good: 'said it looks good', returned: 'put back', back: 'asked for changes', 'put back': 'put it back', brought: 'brought', level: 'let', 'took off': 'took off', left: 'left this whiteboard', archived: 'archived this whiteboard', 'brought back': 'brought it back from the archive' }
@@ -488,7 +488,7 @@ ${S.tool === 'comment' && now ? html`<p data-ui class="wbhint" role="status">Pre
 ${now ? html`<div data-ui class="wbbl">${S.changes ? html`<ul class="wbpop wbch" aria-label="What changed since you looked">${here.map((h) => html`<li key=${`h${h.creature}`}><span class="wbhn">${face(h, 22)}<i class="wblive"></i></span><span><b>${who(h)}</b> ${h.doing} <small class="wbok">· now</small></span></li>`)}${b.changes.slice(0, 12).map((c) => html`<li key=${c.n}>${face(c.by, 22)}<span><b>${who(c.by)}</b> ${changeWords[c.what] ?? c.what}${c.label && c.what !== 'made' ? ` ${c.what === 'commented' || c.what === 'asked' ? `“${c.label}”` : c.label}` : ''} <small>· ${ago(c.at)}</small></span>${c.what === 'brought' && c.by.creature !== null && b.members.some((m) => m.creature === c.about) ? html`<button type="button" class="wbchip" onclick=${async () => { try { await patch(`/whiteboards/${b.id}`, { remove: [c.about] }); say('Taken off this whiteboard.'); await again(cx) } catch (err) { say(err.message || 'That did not work.', { bad: true }) } }}>Take off</button>` : ''}${c.what === 'level' && c.by.creature !== null && c.was !== undefined && b.changes.find((x) => x.what === 'level' && x.about === c.about) === c && b.members.some((m) => m.creature === c.about && m.level !== c.was) ? html`<button type="button" class="wbchip" onclick=${async () => { try { await patch(`/whiteboards/${b.id}`, { levels: { [c.about]: c.was } }); say(`Back to ${LEVELS[c.was][0].toLowerCase()}.`); await again(cx) } catch (err) { say(err.message || 'That did not work.', { bad: true }) } }}>Back to ${LEVELS[c.was][0].toLowerCase()}</button>` : ''}</li>`)}${b.changes.length ? '' : html`<li><span>Nothing changed since you looked.</span></li>`}</ul>` : ''}
 <div class="wbbar"><button type="button" class="wbtb" aria-expanded=${String(S.changes)} onclick=${() => { S.changes = !S.changes; cx.draw(); if (!S.changes) void post(`/whiteboards/${S.id}/seen`).then(() => again(cx)) }}>${here.length ? html`<i class="wblive"></i>` : ''}${b.fresh ? html`<span>${b.fresh} change${b.fresh === 1 ? '' : 's'}<span class="dk"> since you looked</span></span>` : here.length ? `${here.map(who).join(', ')} ${here.length === 1 ? 'is' : 'are'} here` : 'Nothing new'}</button>${waits ? html`<span class="wbsep"></span><button type="button" class="wbtb warn" onclick=${() => nextWaiting(cx)}>${waits} wait${waits === 1 ? 's' : ''} for you</button>` : ''}</div></div>
 
-${b.watched || b.closed ? '' : html`<form data-ui class="wbbar wbask" onsubmit=${(e, el) => { e.preventDefault(); void sendAsk(cx, el) }}>${S.askAbout !== null && itemOf(cx, S.askAbout) ? html`<button type="button" class="wbchip" aria-label="Not about this thing" onclick=${() => { S.askAbout = null; cx.draw() }}>About this ${NAMES[itemOf(cx, S.askAbout).kind].toLowerCase()} ×</button>` : ''}<label class="vh" for="wbask">Ask the agents on this whiteboard</label><input id="wbask" type="text" maxlength="4000" autocomplete="off" placeholder=${b.members.length ? `Ask ${b.members.length === 1 ? who(b.members[0]) : 'the agents here'} to add or change something` : 'Put agents on this whiteboard to ask them'}><button type="submit" class="wbtool go" aria-label="Ask">${pic('M5 12h14M13 6l6 6-6 6', 20)}</button></form>`}` : ''}
+${b.watched || b.closed ? '' : html`<form data-ui class="wbbar wbask" onsubmit=${(e, el) => { e.preventDefault(); void sendAsk(cx, el) }}>${S.askAbout !== null && itemOf(cx, S.askAbout) ? html`<button type="button" class="wbchip" aria-label="Not about this thing" onclick=${() => { S.askAbout = null; cx.draw() }}>About this ${NAMES[itemOf(cx, S.askAbout).kind].toLowerCase()} ×</button>` : ''}<label class="vh" for="wbask">Ask the agents on this whiteboard</label><input id="wbask" type="text" maxlength="4000" autocomplete="off" placeholder=${b.members.length ? `Ask ${b.members.length === 1 ? who(b.members[0]) : 'the agents here'} for something` : 'Put agents on it to ask them'}><button type="submit" class="wbtool go" aria-label="Ask">${pic('M5 12h14M13 6l6 6-6 6', 20)}</button></form>`}` : ''}
 
 <div data-ui class="wbbar wbzoom"><button type="button" class="wbtool" aria-label="Smaller" onclick=${() => zoom(cx, S.z / 1.25)}>${pic('M6 12h12', 20)}</button><button type="button" class="wbtb" aria-label=${`${Math.round(S.z * 100)} percent. Show at full size`} onclick=${() => zoom(cx, 1)}>${Math.round(S.z * 100)}%</button><button type="button" class="wbtool" aria-label="Larger" onclick=${() => zoom(cx, S.z * 1.25)}>${pic('M6 12h12M12 6v12', 20)}</button><span class="wbsep"></span><button type="button" class="wbtb" onclick=${() => { fit(cx); cx.draw() }}>See all</button></div>
 </div>`
@@ -505,10 +505,27 @@ function nextWaiting(cx, opening = false) {
   return true
 }
 
+const SIZES = [22, 19, 16, 14]
+/** Long words on a note or a shape get smaller until they fit: what is cut off nobody knows of. Measured again only when something of it changed. */
+function fitWords(n) {
+  const t = n.querySelector('p, span'), of = `${n.style.width} ${n.style.height} ${t.textContent}`
+  if (n.dataset.fit === of || t.querySelector('.wbed')) return
+  n.dataset.fit = of; t.style.fontSize = ''
+  const full = n.classList.contains('wbnote') ? () => t.scrollHeight > t.clientHeight + 1 : () => t.offsetHeight > n.clientHeight - 12
+  for (const s of SIZES.slice(1)) { if (!full()) return; t.style.fontSize = `${s}px` }
+}
+
 export function drawn(cx) {
   const el = surf(cx); if (!el) return
-  if (!el.dataset.wheel) { el.dataset.wheel = '1'; el.addEventListener('wheel', (e) => wheel(cx, e), { passive: false }) }
+  if (!el.dataset.wheel) { el.dataset.wheel = '1'; el.addEventListener('wheel', (e) => wheel(cx, e), { passive: false })
+    // the browser scrolls to what Tab chose outside: the whiteboard is moved there instead, so that bars and pointers stay right
+    el.addEventListener('scroll', () => { const { scrollLeft: x, scrollTop: y } = el; if (!x && !y) return; el.scrollLeft = el.scrollTop = 0; S.x -= x; S.y -= y; cx.draw() })
+  }
   S.w = el.clientWidth; S.h = el.clientHeight
+  for (const n of el.querySelectorAll('.wbnote, .wbshape')) fitWords(n)
+  // what can be done with a thing at the edge stays inside
+  const bar = el.querySelector('.wbctx')
+  if (bar && !isPhone()) { const half = bar.offsetWidth / 2 + 8, x = Number.parseFloat(bar.style.left); bar.style.left = `${Math.max(half, Math.min(S.w - half, x))}px` }
   // what runs: gone with its thing; started again when its maker changed it; put into its frame once
   for (const [id, r] of S.run) {
     const i = board(cx)?.items.find((x) => x.id === id)

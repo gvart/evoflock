@@ -84,3 +84,10 @@ test('on a phone the way back to Home is in the tabs', async ({ page }) => {
   expect(await sideways(page)).toBe(false)
   expect(wrong).toEqual([])
 })
+
+test('a home with many agents opens on Home too', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('size', 'lab'))
+  await enter(page)
+  await expect(page).toHaveURL(/#\/front$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+})

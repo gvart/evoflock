@@ -241,5 +241,14 @@ test('the box for a team stands at the top with all it asks, and at the foot aga
   await page.getByRole('button', { name: 'Give it' }).click()
   const said = await page.locator('.cxt').boundingBox(), box = await page.locator('.wkf_ form').boundingBox()
   expect(said!.y + said!.height).toBeLessThanOrEqual(box!.y)
+  // a second line makes the box higher, and both are seen
+  await pickWho('A team, together')
+  await what(page).fill('A book about the sea'); await what(page).press('Enter'); await page.keyboard.type('eight pages')
+  expect(await what(page).evaluate((t: HTMLTextAreaElement) => [t.scrollTop, t.scrollHeight - t.clientHeight])).toEqual([0, 0])
+  // after a project the box asks for a job again
+  await what(page).press('Control+Enter')
+  await expect(page).toHaveURL(/#\/projects\/\d+$/)
+  await page.evaluate(() => { location.hash = '#/work' })
+  await expect(page.locator('.body:not([inert]) .wkf_').getByRole('combobox', { name: 'Who does it' })).toContainText('Whoever fits best')
   expect(wrong).toEqual([])
 })

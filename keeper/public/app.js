@@ -303,7 +303,7 @@ async function open() {
   if (!to.page) {
     const c = chosen()
     // a place where one may live is in the list before anybody does
-    return location.replace(size() === 'lab' ? href('agents') : c && (c.state !== 'empty' || c.birth) ? href(firstPage()) : href('birth'))
+    return location.replace(c && (c.state !== 'empty' || c.birth) ? href(firstPage()) : href('birth'))
   }
   // what waits is on the first page of all, and stands in the chats; a link may be about something that came only now
   if (to.page.name === 'talk' && to.sub[0] === 'waiting') return location.replace(href('work'))
