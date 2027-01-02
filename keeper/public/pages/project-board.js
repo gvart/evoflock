@@ -149,6 +149,11 @@ function filtered(cx, p, l) {
   const of = f === 'all' ? l : l.filter((s) => (f === YOU ? !s.who : String(s.who?.id) === String(f))), q = (cx.state.q ?? '').trim().toLowerCase()
   return q ? of.filter((s) => `${s.key} ${s.title} ${s.who ? nameIn(s.who) : 'you'}`.toLowerCase().includes(q)) : of
 }
+/** Between its rounds a ticket that comes back rests: one line under what is to do, with its day. */
+const resting = (cx, p) => {
+  const l = here(p).filter((s) => s.again && s.state === 'done' && s.again.next).sort((a, b) => a.again.next.localeCompare(b.again.next))
+  return l.length ? html`<div class="pbrs"><h3>Come back <span>${l.length}</span></h3><ul>${l.slice(0, 5).map((s) => html`<li><a href=${boardTo(cx, p, s.id)}><span class="k-mono">${s.key}</span><span class="t">${s.title}</span><span class="d">${dayOf(s.again.next)}</span></a></li>`)}</ul>${l.length > 5 ? html`<p class="pbe">and ${l.length - 5} more, later</p>` : ''}</div>` : ''
+}
 function boardView(cx, p) {
   const open = !OVER.includes(p.state), d = open && !isPhone() ? dragging(cx, p) : null, phone = isPhone(), all = here(p)
   const ext = open ? elsewhere(cx, p) : { by: {}, needs: [] }, others = (c) => ((cx.state.of ?? 'all') === 'all' ? ext.by[c.id] ?? [] : [])
@@ -159,7 +164,7 @@ function boardView(cx, p) {
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? l.slice(0, cap) : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id && !(cx.state.q ?? '').trim() ? resting(cx, p) : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 
@@ -241,7 +246,7 @@ function newView(cx, p) {
   const add = async (e) => {
     e.preventDefault()
     if (!f.title.trim()) return
-    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
+    const r = await change(cx, (b) => post(at(p, '/steps'), b), { body: { title: f.title.trim(), about: f.about.trim(), who: idOr(f.who), after: [], priority: f.priority, ...(f.now && doing ? { column: doing.id } : {}), ...(f.due ? { due: f.due } : {}), ...(f.again ? { again: { every: f.again.split(':')[0], on: Number(f.again.split(':')[1]) } } : {}), ...(Number(String(f.cost ?? '').replace(',', '.')) > 0 ? { cost: Number(String(f.cost).replace(',', '.')) } : {}) }, words: (v) => `${v.project.steps.at(-1).key} is on the board.` })
     if (r) { cx.state.fresh = null; location.hash = f.back ?? boardTo(cx, p) }
   }
   const away = f.back ?? boardTo(cx, p), leave = () => { if (f.back) cx.state.fresh = null }
@@ -250,6 +255,7 @@ function newView(cx, p) {
 <label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="5" maxlength="2000" placeholder="What it is for, what must be true when it is done" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea>
 <div class="pby"><label>Who does it ${pick({ value: f.who, label: 'Who does it', options: people(p), onchange: (v) => set({ who: v === YOU ? v : Number(v) }) })}</label><label>How soon ${pick({ value: f.priority, label: 'How soon', options: HOW_SOON, onchange: (v) => set({ priority: v }) })}</label></div>
 ${doing && f.who !== YOU ? html`<label class="jck"><input type="checkbox" ?checked=${f.now} onchange=${(_e, t) => set({ now: t.checked })}>${run ? `Begin now: ${nameIn(p.team.find((x) => x.id === f.who) ?? { id: f.who, name: null })} is woken for it` : `Put it into ${doing.name}, to begin when the project starts`}</label>` : ''}
+${p.endless ? '' : f.more ? html`<div class="pby pbmo" role="group" aria-label="More about it"><label for="pbnd">Has to be by<input id="pbnd" class="fd" type="date" value=${f.due ?? ''} oninput=${(e) => { f.due = e.target.value }}></label><label>Comes back ${pick({ value: f.again ?? '', label: 'Comes back', options: againOptions(null), onchange: (v) => set({ again: v }) })}</label><label for="pbnc">Costs you<input id="pbnc" class="fd" inputmode="decimal" maxlength="12" placeholder="Nothing" value=${f.cost ?? ''} oninput=${(e) => { f.cost = e.target.value }}></label></div>` : html`<div><button type="button" class="tx" aria-expanded="false" onclick=${() => set({ more: true })}>More</button><span class="sm"> a day, coming back, what it costs you</span></div>`}
 <div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Add it</button><a class="btn qt" href=${away} onclick=${leave}>Never mind</a></div></form></div>`
 }
 
