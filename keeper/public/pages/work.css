@@ -42,3 +42,8 @@
 .wjf { display: flex; min-width: 24px } .wjf > * + * { margin-left: -9px } .wjf .wku { width: 24px; height: 24px } .wjh { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; color: var(--t2) } .wjh > .k-segs { flex: 1 1 120px; min-width: 60px } .wjh > .el { flex: 0 1 auto } .wjh > .el:only-child { flex: 1 } .wje { display: grid; justify-items: end } .wje .ok { display: block; color: var(--ok-t) } .wje svg { display: block }
 @media (max-width: 1199px) { :root:not(.m) .wjl { grid-template-columns: auto 70px minmax(0, 1fr) minmax(0, 190px) 18px } :root:not(.m) .wjw { display: none } }
 .m .wjs { padding: 0 var(--sp-4) } .m .wjl { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px var(--sp-3); padding: var(--sp-3) 0 } .m .wjf { grid-row: 1 / 3; align-self: center } .m .wjl > b, .m .wjw { display: none } .m .wjt { grid-column: 2; font-weight: var(--fw-2) } .m .wjh { grid-column: 2; grid-row: 2; font-size: var(--fs-1) } .m .wje { grid-column: 3; grid-row: 1 / 3 }
+/* of one agent: a project of several that it is part of */
+:root:not(.m) .wjl.inp { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 110px } .inp .wjw { text-align: right } .inp .ned { color: var(--need-t) } .wk section[aria-label="In projects"] { margin-top: var(--sp-5) }
+@media (max-width: 1199px) { :root:not(.m) .wjl.inp { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) } }
+/* a narrow window: the box keeps clear of the small chat on its one side only, and has the rest */
+@media (max-width: 1299px) { :root:not(.m) .wkf_ > .jnw { width: calc(100% - max(0px, var(--chat, 60px) - 20px)); margin: 0 } }
