@@ -8,6 +8,7 @@ import { pc, usd } from '../lib/jar.js'
 import { sort } from '../lib/media.js'
 import { bars, chip, live, ring, says, segs, steps, whose } from '../lib/parts.js'
 import { ago, DAY, long, when } from '../lib/time.js'
+import { sinceSays } from '../lib/since.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { rests, stepNow } from '../lib/work-card.js'
@@ -124,7 +125,7 @@ export function projectCard(cx, p, w) {
   const pic = picture(p), use = useOf(p), [big, small] = nowSays(p, w), said = wordsOf(p, w), to = cx.href('projects', { sub: p.id }), talk = has('talk') && roomOf(p.room), sub = [small, use && !OVER.includes(p.state) ? use.words : ''].filter(Boolean).join(', ')
   return html`<li key=${`p${p.id}`} class="pjc k-up">${pic ? html`<a class="k-media pjp" href=${to} tabindex="-1" aria-hidden="true"><img src=${fileUrl(pic.f.id)} alt="" loading="lazy"><span class="k-tag">${short(pic.s.title, 34)}</span></a>` : ''}<div class="k-in">
 ${whose({ sign: mark, name: 'Project', from: from(p), right: right(p, w) })}<h3><a href=${to}>${p.name}</a></h3>${stands(p)}
-<div class="pjx">${use?.part != null && !OVER.includes(p.state) ? ring(use.part, { size: 48, big: `${Math.min(999, Math.round(use.part * 100))}%` }) : ''}<div><b>${big}</b>${sub ? html`<span class="sm">${sub}</span>` : ''}</div></div>
+<div class="pjx">${use?.part != null && !OVER.includes(p.state) ? ring(use.part, { size: 48, big: `${Math.min(999, Math.round(use.part * 100))}%` }) : ''}<div><b>${big}</b>${sub ? html`<span class="sm">${sub}</span>` : ''}${sinceSays(p) ? html`<span class="sm">${sinceSays(p)}</span>` : ''}</div></div>
 <div class="pjt">${team(p)}<span>${leads(p)}</span></div>${said ? says(face(said.who, 22, { awake: true }), nameIn(said.who), said.text) : ''}
 <div class="k-acts"><a class="btn pri xs end" href=${to} aria-label=${`${first(p, w)}: ${p.name}`}>${first(p, w)}</a>${pauses(cx, p)}<span></span>${talk ? html`<a class="k-out" href=${cx.href('talk', { sub: p.room })} aria-label=${`The chat of ${p.name}`}>its chat ${icon('next', 14)}</a>` : ''}</div></div></li>`
 }
