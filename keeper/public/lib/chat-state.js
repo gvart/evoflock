@@ -41,6 +41,23 @@ export function lastOfYours(room) {
   const l = chat.words.get(room.id) ?? [], i = l.findLastIndex(yours)
   return i < 0 || (room.kind === 'one' && l.slice(i + 1).some((m) => m.kind === 'said' && m.creature !== null)) ? null : l[i]
 }
+const listed = (ids) => { const l = ids.map((id) => nameOf(byId(id))); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] }
+/** In a room: whom agents asked about what you wrote last, and what stands still until then. */
+function asking(room) {
+  const l = chat.words.get(room.id) ?? []
+  return (room.asked ?? []).flatMap((was) => {
+    const c = byId(was.by), m = l.find((x) => x.id === was.word)
+    // the words are asked for more often than the rooms: an answer that stands there already counts
+    const came = l.filter((x) => x.id > was.word && x.kind === 'said' && x.to?.some((id) => same(id, was.by)) && was.open.some((id) => same(id, x.creature)))
+    const open = was.open.filter((id) => !came.some((x) => same(x.creature, id))), a = { ...was, open, answered: open.length ? null : Math.max(was.answered ?? 0, ...came.map((x) => x.at)) }
+    if (!c?.alive) return []
+    // who was asked and has not begun to read: why not
+    const slow = a.late ? [] : a.open.map(byId).filter((x) => x?.alive && m && !m.readBy.some((r) => same(r, x.id))).map((x) => ({ c: x, t: waitsFor(x, m) }))
+    if (a.hands) return slow
+    if (a.open.length) return [{ c, t: a.late ? `waited in vain for ${listed(a.open)} and answers without ${a.open.length > 1 ? 'them' : 'it'}` : `asked ${listed(a.who)} at ${myClock(a.at)} and waits for ${a.open.length === a.who.length ? (a.who.length > 1 ? 'their answers' : 'the answer') : listed(a.open)}` }, ...slow]
+    return l.some((x) => x.kind === 'said' && same(x.creature, a.by) && x.at > a.answered) ? [] : [{ c, t: `has ${a.who.length > 1 ? 'the answers' : 'the answer'} of ${listed(a.who)} and ${c.awake ? 'is at work' : c.paused ? 'is on pause' : heldBy(c) || `wakes up for ${a.who.length > 1 ? 'them' : 'it'}`}` }]
+  })
+}
 function lines(room) {
   const m = lastOfYours(room), l = chat.words.get(room.id)
   if (!l) return []
@@ -51,13 +68,13 @@ function lines(room) {
   const read = (c) => m.readBy.some((r) => same(r, c.id)), spoke = (c) => m.faces.some((f) => f.who.some((w) => same(w, c.id))) || l.some((x) => x.id > m.id && x.kind === 'said' && same(x.creature, c.id))
   const open = who.filter((c) => !spoke(c)), unread = open.filter((c) => !read(c))
   if (room.kind === 'one') return open.map((c) => (read(c) ? { c, t: c.awake ? 'has read it and is still awake' : 'has read it and rests again' } : { c, t: waitsFor(c, m), wake: canWake(c) && !heldBy(c) && !m.sending, lost: m.sending === 'lost' }))
-  if (who.length > 3) return unread.length ? [{ all: `${who.length - unread.length} of ${who.length} have read it` }] : []
-  return unread.map((c) => ({ c, t: waitsFor(c, m) }))
+  if (who.length > 3) return [...(unread.length ? [{ all: `${who.length - unread.length} of ${who.length} have read it` }] : []), ...asking(room)]
+  return [...unread.map((c) => ({ c, t: waitsFor(c, m) })), ...asking(room)]
 }
 const calm = (c, lost) => (lost ? 'need' : c?.awake ? 'on' : ['signin', 'model'].includes(c?.holds?.why) || c?.reach?.why === 'stopped' ? 'need' : '')
 /** The line itself; '' when there is nothing to say. `wake`: with a button to wake it, where there is none elsewhere. */
 export function chatState(room, { wake = false } = {}) {
   const l = room.closed ? [] : lines(room)
   const out = draftOf(room.id).out
-  return html`${out ? html`<div class="cgo" key="cgo" role="status"><p>${out.text || out.files.map((f) => f.name).join(', ')}</p><small><i></i>Goes out</small></div>` : ''}<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c?.id ?? 'all'}><i class=${calm(x.c, x.lost)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
+  return html`${out ? html`<div class="cgo" key="cgo" role="status"><p>${out.text || out.files.map((f) => f.name).join(', ')}</p><small><i></i>Goes out</small></div>` : ''}<div class="cst" key="cst" role="status">${l.map((x) => html`<p key=${x.c ? `${x.c.id} ${x.t}` : 'all'}><i class=${calm(x.c, x.lost)}></i><span>${x.all ?? `${nameOf(x.c)} ${x.t}`}.${wake && x.wake ? html` <button type="button" class="tx" onclick=${() => wakeNow(x.c)}>Wake it now</button>` : ''}${['signin', 'model'].includes(x.c?.holds?.why) && !x.c.awake ? html` <a class="tx" href=${href('models')}>Models</a>` : ''}</span></p>`)}</div>`
 }

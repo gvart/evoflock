@@ -387,7 +387,7 @@ async function show(p, instead, cover = null) {
   $('page').toggleAttribute('data-lab', inLab())
   // what is seen of one place changes under its head
   const same = !!old && from !== null && from === placeHere()
-  if (cover) { old?.remove(); void (inLab() ? pour.lift(cover, el) : pour.back(cover, $('flask'))) } else if (stays || same) { old.remove(); swap(el) } else if (old) { old.inert = true; await slide(old, el, (p?.route.at ?? 0) >= (was?.route.at ?? 0) ? 1 : -1); old.remove() } else arrive(el)
+  if (cover) { old?.remove(); void (inLab() ? pour.lift(cover, el) : pour.back(cover, $('flask'))) } else if (stays || same) { old.remove(); swap(el) } else if (old) { old.inert = true; old.ariaHidden = 'true'; await slide(old, el, (p?.route.at ?? 0) >= (was?.route.at ?? 0) ? 1 : -1); old.remove() } else arrive(el)
   for (const x of [...$('page').children]) if (x !== $('page').lastElementChild) x.remove()
   if (here === (p ?? null)) dress(p && dressOf(p.mod, p.route), true)
 }

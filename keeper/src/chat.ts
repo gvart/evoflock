@@ -39,6 +39,8 @@ export const MAX_CALLS = 12
 /** The same words of an agent again within this time were sent twice. */
 const SAID_TWICE = 60_000
 export const CALL_WAITS = 15 * 60_000
+/** `told` of a call that was called off, and of one whose answer never comes, as that agent left. */
+const OFF = 2, LEFT = 3
 const DAY = 24 * HOUR
 export const PERSON = 0
 const NEWCOMER = 'a newcomer'
@@ -67,6 +69,8 @@ export type RoomView = {
   id: number; kind: 'one' | 'room'; name: string | null; creature: number | null; closed: boolean; head: string | null; createdAt: number; /** the last message the owner has seen */ readTo: number
   /** a talk between agents: one of them made it, and the owner has said nothing in it */ among: boolean
   members: { creature: number; name: string | null; since: number; /** its engine knows of rooms */ hears: boolean; /** and of words for one alone in a room */ takesOnly: boolean }[]; unread: number; /** how many since the one the owner marked as new again; 0: none is marked */ again: number; last: WordView | null
+  /** whom agents asked for what the person wrote last: `open` have not answered yet, `late`: whoever asked goes on without them, `answered`: when the last of them did */
+  asked?: { word: number; by: number; who: number[]; open: number[]; hands: boolean; at: number; late: boolean; answered: number | null }[]
   /** in a room: who answers words that name nobody, and whether its project says so; null for a room with one alone */ lead: number | null; ledBy: 'project' | 'person' | null
 }
 export type WordView = {
@@ -512,6 +516,22 @@ export class Chat {
     const here = this.inRoom(roomId)
     return { back: here.filter((l) => whole.some((c) => c.by === l.creature && c.by_life === l.life)), all: [...new Set(asked.map((c) => c.by as number))].filter((id) => here.some((l) => l.creature === id)) }
   }
+  /** Whom agents asked there for what the person wrote last, each time they did. */
+  private askedIn(roomId: number): Pick<RoomView, 'asked'> {
+    const l = this.all("SELECT * FROM calls WHERE root = (SELECT max(id) FROM words WHERE room_id = ? AND creature = 0 AND kind = 'said' AND gone_at IS NULL) AND at > ? AND told <> ? ORDER BY id", roomId, this.now() - DAY, LEFT)
+    return l.length ? { asked: [...new Set(l.map((c) => c.word_id as number))].map((word) => {
+      const of = l.filter((c) => c.word_id === word), open = of.filter((c) => c.answered_at === null)
+      return { word, by: of[0]!.by as number, who: of.map((c) => c.creature as number), open: open.map((c) => c.creature as number), hands: of[0]!.hands === 1, at: of[0]!.at as number, late: open.some((c) => c.told === 1), answered: open.length ? null : Math.max(...of.map((c) => c.answered_at as number)) }
+    }) } : {}
+  }
+  /** What was asked of others because of words that are taken back needs no answer any more; once they are back, it does again. */
+  private callOff(w: Row, room: Row, back: boolean): void {
+    const l = back ? this.all('SELECT * FROM calls WHERE root = ? AND told = ?', w.id as number, OFF) : this.all('SELECT * FROM calls WHERE root = ? AND answered_at IS NULL', w.id as number)
+    if (!l.length) return
+    for (const c of l) this.run('UPDATE calls SET answered_at = ?, told = ? WHERE id = ?', back ? null : this.now(), back ? 0 : OFF, c.id as number)
+    for (const x of this.inRoom(room.id as number)) for (const by of new Set(l.filter((c) => c.creature === x.creature && c.life === x.life).map((c) => c.by as number))) this.tell([x], 'answer', room.id as number, null, {
+      text: `In ${JSON.stringify(this.roomNow(room))}: your person ${back ? 'wants an answer after all to' : 'took back'} what ${JSON.stringify(this.nameFor(by))} asked you about. ${back ? 'Answer it there.' : 'It needs no answer any more.'}`, wakes: back })
+  }
   /** One that waits in vain for others is told, once for each. */
   private tellLate(me: Life): void {
     const late = this.all('SELECT * FROM calls WHERE answered_at IS NULL AND by = ? AND by_life = ? AND told = 0 AND at < ?', me.creature, me.life, this.now() - CALL_WAITS)
@@ -631,7 +651,7 @@ export class Chat {
     this.tell(this.inRoom(roomId), 'went', roomId, null, { who: name })
     // whoever waits for its answer hears at once that none will come, unless others are still to answer
     const open = this.all('SELECT * FROM calls WHERE room_id = ? AND creature = ? AND life = ? AND answered_at IS NULL AND at > ?', roomId, l.creature, l.life, this.now() - DAY)
-    for (const c of open) this.run('UPDATE calls SET answered_at = ?, told = 1 WHERE id = ?', this.now(), c.id as number)
+    for (const c of open) this.run('UPDATE calls SET answered_at = ?, told = ? WHERE id = ?', this.now(), LEFT, c.id as number)
     for (const by of this.inRoom(roomId)) {
       const mine = open.filter((c) => c.by === by.creature && c.by_life === by.life && !c.told)
       if (mine.some((c) => c.hands || !this.one('SELECT 1 AS y FROM calls WHERE word_id = ? AND answered_at IS NULL LIMIT 1', c.word_id as number))) this.tell([by], 'answer', roomId, null, { text: `In ${JSON.stringify(this.roomNow(this.room(roomId)))}: ${JSON.stringify(name)} left before it answered. Answer your person there now with what you have, and say what is missing.`, wakes: true })
@@ -805,7 +825,9 @@ export class Chat {
     this.tx(() => {
       const w = this.own(id)
       this.run('UPDATE words SET gone_at = ? WHERE id = ?', this.now(), w.id as number)
-      this.tellHeard(w, this.open(w.room_id), 'gone', { was: excerpt(w.text as string) })
+      const room = this.open(w.room_id)
+      this.tellHeard(w, room, 'gone', { was: excerpt(w.text as string) })
+      this.callOff(w, room, false)
     })
   }
   /** Undo of takeBack. */
@@ -816,6 +838,7 @@ export class Chat {
       const room = this.open(w.room_id)
       this.run('UPDATE words SET gone_at = NULL WHERE id = ?', w.id as number)
       this.tellHeard(w, room, 'back')
+      this.callOff(w, room, true)
     })
   }
   /** Tells of a change those who were given these words and are still there. */
@@ -1063,7 +1086,7 @@ export class Chat {
         members: this.all('SELECT creature, joined_at FROM members WHERE room_id = ? AND left_at IS NULL ORDER BY creature', r.id as number).map((m) => ({ creature: m.creature as number, name: this.people.name(m.creature as number) ?? this.people.role?.(m.creature as number) ?? null, since: m.joined_at as number, hears: this.hears(m.creature as number), takesOnly: this.mayKnow(m.creature as number, 'only') })),
         unread: (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id > ? AND creature <> 0 AND kind = 'said'", r.id as number, r.read_id as number) as { n: number }).n,
         again: r.again_id === null ? 0 : (this.one("SELECT count(*) AS n FROM words WHERE room_id = ? AND id >= ? AND creature <> 0 AND kind = 'said'", r.id as number, r.again_id as number) as { n: number }).n,
-        last: last ? this.view(last) : null, ...this.leadOf(r),
+        last: last ? this.view(last) : null, ...this.leadOf(r), ...(r.kind === 'room' && r.closed_at === null ? this.askedIn(r.id as number) : {}),
       }
     })
   }
