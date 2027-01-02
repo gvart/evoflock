@@ -20,7 +20,7 @@ export type ProjectContext = {
   /** whom this fits best, the best first */
   fits(text: string, many: number): Promise<Fit[]>
   json(res: ServerResponse, status: number, body: unknown): void
-  readBody(req: IncomingMessage): Promise<unknown>
+  readBody(req: IncomingMessage, max?: number): Promise<unknown>
   /** in the log of the page */
   log(payload: Record<string, unknown>): void
   /** who may use a connection of which kind now; null when that cannot be asked */
@@ -102,6 +102,16 @@ export function projectRoutes(c: ProjectContext) {
     if (req.headers.origin === undefined) throw new No('cross-origin request refused', 403)
     const read = async () => { try { return obj(await c.readBody(req)) } catch (err) { throw new No((err as Error).message) } }
     // changes nothing: asked while the owner writes
+    // tickets of a file: without `add` it says what would come, with it they come, put aside
+    if (method === 'POST' && pid && rest === '/tickets-file') {
+      let b: Record<string, unknown>
+      try { b = obj(await c.readBody(req, 12_000_000)) } catch (err) { throw new No((err as Error).message) }
+      try {
+        const r = all.bringIn(id, b)
+        if (r.project) c.log({ do: 'team-project-brought-in', ok: true, project: id, tickets: r.came.added })
+        return { ok: true, came: r.came, ...(r.project ? { project: lean(whole(r.project)) } : {}) }
+      } catch (err) { if (err instanceof No && b.add === true) c.log({ do: 'team-project-brought-in', ok: false, project: id, error: err.message }); throw err }
+    }
     if (method === 'POST' && at === '/fit') return { ok: true, fit: await fit((await read()).text) }
     const does = (): [string, (b: Record<string, unknown>) => unknown] | null => {
       if (at === '') return method === 'POST' ? ['made', (b) => all.create(b)] : null

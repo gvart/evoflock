@@ -8,6 +8,7 @@ import type { Pace, Task } from './project-time.ts'
 import { No, PERSON, type Chat, type FileRef, type Life, type People } from './chat.ts'
 import { DAYS, isZone, nextTime, type Day, type Repeat } from './job-times.ts'
 import { readStamp, type Stamp } from './steady.ts'
+import { BadFile, MAX_FILE, fresh, markOf, read as readFile, type FileKind, type TicketState } from './ticket-files.ts'
 import type { Fault } from './site-visit.ts'
 import type { Seen } from './temporary.ts'
 import { MAX_COMMENT, MAX_COMMENTS, OVERVIEW, codeFor, codeFrom, codeOf, columnOf, columnsFrom, columnsOf, fitted, forAll, kindOf, overviewFrom, overviewOf, priorityFrom, type Column, type NumberView, type Overview, type Priority } from './project-board.ts'
@@ -158,6 +159,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* the pull request that carries its work, as owner/project#12, and the commit of it that was checked */ ['steps', 'pull', 'TEXT'], ['steps', 'commit_sha', 'TEXT'],
   /* the drafts in the lab whose results it waits for, as a list of names; null: none */ ['steps', 'lab', 'TEXT'],
   /* it was put aside for now, and why; it rests until somebody takes it up again */ ['steps', 'aside', 'TEXT'],
+  /* it came from a file: what names it there, so that the same file adds nothing twice */ ['steps', 'came', 'TEXT'],
   /* the agent that handed it over to its team, which can read it from then on */ ['projects', 'handed_by', 'INTEGER'], ['projects', 'handed_life', 'INTEGER'],
   /* whether the place answered at any time: until then nothing is there yet */ ['sites', 'seen', 'INTEGER NOT NULL DEFAULT 1'],
   ['steps', 'minutes', 'INTEGER'], ['steps', 'progress', 'TEXT'], ['steps', 'handed_at', 'INTEGER'],
@@ -177,13 +179,18 @@ const COLUMNS: [table: string, name: string, type: string][] = [
 ]
 type Row = Record<string, unknown>
 type Project = { budget: number | null; coin: string | null; paid_before: number; checked_ok: number; queue_at: number | null; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
-type Step = { away: number | null; cost: number | null; cost_paid: number; again: string | null; round: number; next_on: string | null; due: string | null; due_why: string | null; due_told: number; outside: string | null; priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
+type Step = { came: string | null; away: number | null; cost: number | null; cost_paid: number; again: string | null; round: number; next_on: string | null; due: string | null; due_why: string | null; due_told: number; outside: string | null; priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
 /** A step for which an agent that comes for a task is to be called now: by whom, with which words and files. */
 export type ToCall = { step: number; by: Life; who: Life; text: string; files: FileRef[]; /** what others were called for before, and this one works from: the title of the step, and the job */ behind: { title: string; job: number; said: string }[] }
 
 const OWNER: Life = { creature: PERSON, life: 0 }
+const FILE_NAMES: Record<FileKind, string> = { jira: 'a file from Jira', trello: 'a file from Trello', 'trello-json': 'a board saved from Trello', evoflock: 'a board saved from Evoflock', sheet: 'a list' }
+/** What a file would bring, or brought. */
+export type Came = { name: string; kind: FileKind; /** lines of the file that could be tickets */ lines: number; would: number; done: number; doing: number; todo: number; /** this project has them from the file already */ have: number; /** more than a board holds */ full: number
+  left: import('./ticket-files.ts').Left; took: Record<string, string>; /** words for a state nobody knows, how many say so, and where they go (null: to do) */ ask: { word: string; n: number; to: TicketState | null }[]; /** how many different names the file has for who does it */ names: number
+  first: { ref: string | null; title: string; state: TicketState; due: string | null }[]; added: number }
 const OPEN: readonly ProjectState[] = ['planning', 'planned', 'running', 'paused']
 export const isObj = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** What nobody sees, and what could hide words from the owner that somebody else reads. */
@@ -1249,7 +1256,8 @@ export class Projects {
     const all = this.steps(p)
     // what is done or left out does not count: a board that is worked on for months keeps taking tickets. Neither does what is
     // finished and only waits for the person's yes: a team that works fast must not be held up by an owner who is away
-    if (all.filter((s) => !over(s) && s.state !== 'shown').length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `there are ${MAX_STEPS} open tickets already: finish some, or leave out what is not wanted any more`, 409)
+    // nor what came from a file and still rests as it came: nobody works on those
+    if (all.filter((s) => !over(s) && s.state !== 'shown' && !(s.came !== null && s.aside !== null && s.state === 'waits')).length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `there are ${MAX_STEPS} open tickets already: finish some, or leave out what is not wanted any more`, 409)
     if (!p.endless && all.filter((s) => !isAway(s)).length >= MAX_ALL_STEPS) throw new No(`a project has up to ${MAX_ALL_STEPS} tickets in all`, 409)
     if (p.endless && (v.after as unknown[] | undefined)?.length) throw new No('here nothing rests on anything: they are tried in their order', 409)
     if (v.after !== undefined && !Array.isArray(v.after)) throw new No('after must be the numbers of the steps it rests on')
@@ -1666,6 +1674,44 @@ export class Projects {
       this.advance(p.id, OWNER)
       if (v.column !== undefined) { this.move(this.project(p.id), this.stepOf(p, added.id), v.column); this.advance(p.id, OWNER) }
       return this.get(p.id)
+    })
+  }
+  /** Tickets of a file, from a spreadsheet, Jira or Trello. Without `add` it only says what would come. They come put aside with
+   *  whoever leads, so nobody is woken and nothing starts; a name of the file is a note on the ticket; the same file adds nothing twice. */
+  bringIn(id: unknown, v: unknown): { came: Came; project?: ProjectView } {
+    if (!isObj(v)) throw new No('send the file as name and text')
+    only(v, ['name', 'text', 'add', 'states'])
+    if (typeof v.text !== 'string' || v.text === '') throw new No('text is what the file holds')
+    if (v.text.length > MAX_FILE) throw new No('the file is larger than 8 MB: split it', 413)
+    const name = typeof v.name === 'string' ? v.name.replace(/[\u0000-\u001f]/g, '').slice(0, 120) : ''
+    const to = isObj(v.states) ? v.states : {}
+    for (const k of Object.values(to)) if (k !== 'todo' && k !== 'doing' && k !== 'done') throw new No('states says for a word of the file whether it is todo, doing or done')
+    return this.tx(() => {
+      const p = this.openOne(id)
+      if (p.endless) throw new No('a project without an end has no board to bring tickets to', 409)
+      let r; try { r = readFile(v.text as string, name) } catch (err) { if (err instanceof BadFile) throw new No(err.message); throw err }
+      // the words for a state that nobody knows: where its person says they go
+      const ask = r.left.states.map((word) => ({ word, n: r.tickets.filter((t) => t.status === word).length, to: (to[word] as TicketState | undefined) ?? null }))
+      for (const t of r.tickets) { const k = t.status !== null && r.left.states.includes(t.status) ? to[t.status] : undefined; if (k) t.state = k as TicketState }
+      const all = this.steps(p), have = new Set(all.map((s) => s.came).filter((x): x is string => x !== null)), f = fresh(r, have)
+      const room = Math.max(0, MAX_ALL_STEPS - all.filter((s) => !isAway(s)).length), take = f.tickets.slice(0, room)
+      const count = (k: TicketState) => take.filter((t) => t.state === k).length
+      const came: Came = { name, kind: r.kind, lines: r.tickets.length + r.left.empty + r.left.doubles + r.left.over, would: take.length, done: count('done'), doing: count('doing'), todo: count('todo'), have: f.doubles, full: f.tickets.length - take.length,
+        left: r.left, took: r.took, ask, names: new Set(take.map((t) => t.who).filter(Boolean)).size, first: take.slice(0, 5).map((t) => ({ ref: t.ref, title: t.title, state: t.state, due: t.due })), added: 0 }
+      if (v.add !== true) return { came }
+      if (!take.length) throw new No(f.doubles ? 'you have all of them from this file already' : 'the file holds no ticket to add', 409)
+      const lead = leadOf(p), now = this.now(), doing = this.columns(p).find((c) => c.kind === 'doing')?.id ?? null, from = name || FILE_NAMES[r.kind]
+      let n = Math.max(0, ...all.map((s) => s.n)), place = Math.max(0, ...all.map((s) => s.place))
+      for (const t of take) {
+        const sid = Number(this.run('INSERT INTO steps (project, n, title, about, who, who_life, state, by, since, takes, place, aside, came, col, due, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', p.id, ++n, t.title, t.about, lead.creature, lead.life, t.state === 'done' ? 'done' : 'waits', PERSON, now, '[]', ++place,
+          t.state === 'done' ? null : `It came from ${from} and belongs to nobody yet`, markOf(r.kind, t), t.state === 'doing' ? doing : null, t.due, t.priority).lastInsertRowid)
+        // what the file knew and a ticket has no place for is a note on it; then what was written on it there, in its order
+        const note = [`From ${from}${t.ref ? `, there ${t.ref}` : ''}.`, t.who ? `${t.who} had it.` : '', t.status ? `It stood in “${t.status}”.` : '', t.labels.length ? `Labels: ${t.labels.join(', ')}.` : '', t.checks.length ? `To check off: ${t.checks.join('; ')}.` : ''].filter(Boolean).join(' ')
+        for (const text of [note, ...t.comments].slice(0, MAX_COMMENTS)) if (text.trim()) this.run('INSERT INTO comments (step, at, by, by_life, text) VALUES (?, ?, ?, ?, ?)', sid, now, PERSON, 0, text.slice(0, MAX_COMMENT))
+      }
+      this.note(p, OWNER, 'brought in', null, `${take.length} from ${from}`)
+      this.putAway(this.project(p.id))
+      return { came: { ...came, added: take.length }, project: this.get(p.id) }
     })
   }
   stepChange(id: unknown, step: unknown, v: unknown): ProjectView {
