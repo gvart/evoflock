@@ -25,21 +25,26 @@ export const unitOfNote = (text: unknown): string | null => (typeof text === 'st
 export const TOO_LONG_MS = 45 * 60_000
 const file = (dir: string) => join(dir, 'upgrade.json')
 
+/** Names the time since this computer was last started; null where the system doesn't say. */
+export function bootHere(path = '/proc/sys/kernel/random/boot_id'): string | null { try { return readFileSync(path, 'utf8').trim() || null } catch { return null } }
+
 /** What is written down of the last upgrade asked for here; null when none is running and none failed. */
-export function readUpgrade(dir: string, now: number, here: string | null = versionHere()): Upgrade | null {
+export function readUpgrade(dir: string, now: number, here: string | null = versionHere(), boot: string | null = bootHere()): Upgrade | null {
   let v: Record<string, unknown>
   try { v = JSON.parse(readFileSync(file(dir), 'utf8')) } catch { return null }
   if (!isVersion(v?.to) || typeof v.at !== 'number' || (v.state !== 'running' && v.state !== 'failed')) return null
   // it is that version now, or a later one: done
   if (here && !isLater(v.to, here)) return null
   const error = typeof v.error === 'string' ? v.error.slice(0, 600) : undefined
+  // nothing that ran before the computer was started anew runs still
+  if (v.state === 'running' && boot && typeof v.boot === 'string' && v.boot !== boot) return { to: v.to, state: 'failed', at: v.at, error: 'That computer was started anew while it was being upgraded. Try again.' }
   if (v.state === 'running' && now - v.at > TOO_LONG_MS) return { to: v.to, state: 'failed', at: v.at, error: 'It did not come to an end. Run the install command on that computer to see why.' }
   return { to: v.to, state: v.state, at: v.at, ...(error ? { error } : {}) }
 }
-export function writeUpgrade(dir: string, u: Upgrade): void {
+export function writeUpgrade(dir: string, u: Upgrade, boot: string | null = bootHere()): void {
   mkdirSync(dir, { recursive: true })
   const tmp = `${file(dir)}.tmp`
-  writeFileSync(tmp, JSON.stringify(u), { mode: 0o644 })
+  writeFileSync(tmp, JSON.stringify({ ...u, ...(boot ? { boot } : {}) }), { mode: 0o644 })
   chmodSync(tmp, 0o644)
   renameSync(tmp, file(dir))
 }
