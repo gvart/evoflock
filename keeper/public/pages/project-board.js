@@ -10,7 +10,7 @@ import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { handedTicket } from '../lib/ticket-cards.js'
 import { ago, date, weekday, when } from '../lib/time.js'
-import { icon, isPhone, pick } from '../lib/ui.js'
+import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
 import { sign } from './connections-brands.js'
@@ -156,6 +156,11 @@ function filtered(cx, p, l) {
  *  ("stuck", "due again", "comes back", "to pay"), so that a board of months can be asked for those. */
 const found = (p, s) => [s.key, s.title, s.who ? nameIn(s.who) : 'you', s.about, s.result ?? '', s.state === 'stuck' ? 'stuck' : '', s.state === 'asks' ? 'asks you' : '', s.state === 'shown' ? 'shows you' : '', restsAs(p, s) ?? '',
   s.again ? `comes back round ${s.again.round}${s.again.late ? ' due again' : ''}` : '', s.cost ? (s.cost.paid ? 'paid' : 'to pay') : '', dueSays(s)?.[0] ?? '', s.outside ? `waits outside ${s.outside.who}` : ''].join(' ').toLowerCase()
+/** Every ticket of the project as a CSV on the person's computer, those that were put away too. */
+async function saveFile(cx, p) {
+  try { const r = await get(at(p, '/tickets.csv')), a = document.createElement('a'), url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv;charset=utf-8' })); a.href = url; a.download = r.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000); say(`${r.tickets} ${r.tickets === 1 ? 'ticket is' : 'tickets are'} in ${r.name}.`) }
+  catch { say('The file could not be made. Try once more.', { bad: true }) }
+}
 /** Between its rounds a ticket that comes back rests: one line under what is to do, with its day. */
 const resting = (cx, p) => {
   const l = filtered(cx, p, here(p).filter((s) => s.again && s.state === 'done' && s.again.next)).sort((a, b) => a.again.next.localeCompare(b.again.next))
@@ -171,7 +176,7 @@ function boardView(cx, p) {
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? [...l.slice(0, cap), ...l.slice(cap).filter((s) => s.id === cx.state.moved)] : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - list.length} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}${c.kind === 'done' && p.away && c.id === p.columns.findLast((x) => x.kind === 'done').id ? html`<a class="pbol" href=${boardTo(cx, p, 'older')}>${p.away} older ${p.away === 1 ? 'one is' : 'ones are'} put away</a>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - list.length} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}${c.kind === 'done' && p.away && c.id === p.columns.findLast((x) => x.kind === 'done').id ? html`<a class="pbol" href=${boardTo(cx, p, 'older')}>${p.away} older ${p.away === 1 ? 'one is' : 'ones are'} put away</a>` : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}<p class="pbsv"><button type="button" class="tx" onclick=${() => saveFile(cx, p)}>Save these tickets as a file</button><span class="sm"> for a spreadsheet, as CSV</span></p>`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 

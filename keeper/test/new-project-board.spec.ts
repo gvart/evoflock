@@ -699,4 +699,19 @@ test('two devices arrange the Overview at once: the second is told and chooses, 
   await bar.getByRole('button', { name: 'Keep it' }).click()
   await bar.getByRole('button', { name: 'Look at that one' }).click()
   await expect(page.locator('.k-fig > span')).toHaveText(['Open tickets'])
+
+test('a board is saved as a file for a spreadsheet: every ticket on a line, and what would run as a formula is text', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour: files / 2027', about: 'A shop', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: '=HYPERLINK("http://x","Click")', who: 2, after: [] }, { title: 'Count "old" stock, twice', who: 3, after: [0] }] }).id
+  P.start(id)
+  P.stepChange(id, P.get(id).steps[1]!.id, { cost: 40, due: '2027-03-06' })
+  await enter(house, page, `#/projects/${id}/board`, { width: 1440, height: 900 })
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save these tickets as a file' }).click()])
+  expect(file.suggestedFilename()).toBe('Harbour files  2027.csv')
+  const text = (await (await import('node:fs/promises')).readFile(await file.path(), 'utf8'))
+  const lines = text.replace(/^\ufeff/, '').trimEnd().split('\r\n')
+  expect(lines[0]).toBe('Key,Title,Description,Status,Who,Priority,Due date,Comes back,Costs you,Paid,After,Done,Result')
+  expect(lines[1]).toContain(`,"'=HYPERLINK(""http://x"",""Click"")",`)
+  expect(lines[2]).toMatch(/^[A-Z]+-2,"Count ""old"" stock, twice",,[^,]+,[^,]+,normal,2027-03-06,,40,no,[A-Z]+-1,,$/)
+  await expect(page.getByRole('status').filter({ hasText: '2 tickets are in Harbour files  2027.csv.' })).toBeVisible()
 })
