@@ -2030,6 +2030,7 @@ You say what should be done, one creature does it, and you get the result back: 
 | `POST …/again` `{text, files}` | something should be different: it does it again |
 | `POST …/good`, `…/take-back`, `…/undo`, `…/seen` | you are happy with it; it need not be done; what you did last was not meant; you have looked at it |
 | `POST …/pause`, `…/stop`, `…/go` | for one that repeats. What it is at now it finishes |
+| `POST …/once` | for one that repeats: once now, between its times, which stay as they are. `once` of a job says that nobody is at it |
 | `DELETE /api/jobs/<id>` | out of the list, with its results and files. One that is open or repeats has to be taken back or stopped first |
 
 - **A job wakes the creature**, as a message does, also in its free time. In its hours for sleep, on pause, or when its limit is used up, it waits. On call it goes on waking until it has handed the job in or asked you something. If nothing came of a job for a day, no clock wakes it for that any more, and the job is in `waiting` as `still`.

@@ -23,6 +23,8 @@ const same = (a, b) => String(a) === String(b)
 export function projectIn(room) { const l = (house.projects ?? []).filter((p) => !p.alone && same(p.room, room)); return l.find((p) => !OVER.includes(p.state)) ?? l[0] ?? null }
 const and = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`)
 
+/** A room keeps only the beginning of a long name of its project; where there is room for it, it is said whole. */
+const cut = (r, p) => !!r.name?.endsWith('…') && p.name.startsWith(r.name.slice(0, -1))
 export function placeOf(room) {
   // the chat of the app itself has nothing but what waits
   if (room === APP) return { room, kind: 'app', project: null, creature: null, name: 'Evoflock', says: 'What belongs to no agent', who: [] }
@@ -36,7 +38,7 @@ export function placeOf(room) {
     return { room: r.id, kind: 'agent', project: null, creature: c, name: nameOf(c), says: `${how[0].toUpperCase()}${how.slice(1)}${also.length ? `, also in ${and(also.length > 2 ? [...also.slice(0, 2), `${also.length - 2} more`] : also)}` : ''}`, who: [c.id] }
   }
   const l = r ? r.members.map((m) => ({ id: m.creature, name: m.name })) : p.team
-  return { room: r?.id ?? p.room, kind: p ? 'project' : 'room', project: p, creature: null, name: r ? roomName(r) : p.name, says: r?.among ? 'A talk between agents' : l.length > 6 ? `${l.length} of them and you` : and([...l.map((m) => m.name ?? `Agent ${m.id}`), 'you']), who: l.map((m) => m.id) }
+  return { room: r?.id ?? p.room, kind: p ? 'project' : 'room', project: p, creature: null, name: p && (!r || cut(r, p)) ? p.name : roomName(r), says: r?.among ? 'A talk between agents' : l.length > 6 ? `${l.length} of them and you` : and([...l.map((m) => m.name ?? `Agent ${m.id}`), 'you']), who: l.map((m) => m.id) }
 }
 /** `room`: the room that is open in Talk. One job and one that begins by itself are on their own, and so is a whiteboard in its whole width. */
 export function placeAt(name, sub = [], room = null) {

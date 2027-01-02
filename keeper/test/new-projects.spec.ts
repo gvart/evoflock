@@ -154,7 +154,7 @@ test('what is done shows what came of it, and an address of nothing says so', as
   await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
   await page.locator('#page').getByRole('link', { name: /A party/ }).click()
   await expect(page.getByText('Dear all, come on Friday.')).toBeVisible()
-  await expect(page.getByText('Made by Alba')).toBeVisible()
+  await expect(page.locator('.ppr .k-who')).toContainText(/Alba.*made it/)
   await page.evaluate(() => { location.hash = '#/projects/99999' })
   await expect(page.getByRole('heading', { name: 'There is no such project' })).toBeVisible()
 })
