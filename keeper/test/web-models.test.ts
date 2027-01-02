@@ -196,6 +196,9 @@ test('a creature on a paired computer gets a model of the house, at birth or lat
     await m.s.handle({ do: 'far-forget', host: 'h1' } as any)
     assert.equal(givenTo(m.models, far), null)
     assert.equal(farHost(m.models, far), null)
+    // joined again, that computer still names the model: here it is known to be taken away
+    answer = () => ({ status: 200, body: { model: { id: name, name: 'Home server' }, limit: time, waiting: false, before: null } })
+    assert.deepEqual((await call('GET', '/api/c/h1:3/creature/model')).body, { model: { id: e.id, name: 'Home server' }, limit: time, waiting: false, before: null, lost: true })
     assert.equal((await call('POST', '/api/command', { do: 'far-give', far, host: 'h1', model: e.id, limit: time })).status, 400)
   } finally { await close() }
 })

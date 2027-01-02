@@ -3298,8 +3298,10 @@ export function startWeb(o: WebOptions): Promise<Web> {
     const rid = remoteId(home, host, n), at = `/api/c/${n}/creature/model`
     try {
       if (!sent) {
-        const up = await there('GET', at), own = isFarModel(obj(up.said.model).id) ? (await ask({ do: 'far-get', far: rid })).far?.mind : null
-        return say(up.status, own ? { ...up.said, model: own.model, limit: own.limit } : up.said)
+        const up = await there('GET', at), m = obj(up.said.model), g = isFarModel(m.id) ? await ask({ do: 'far-get', far: rid }) : null, own = g?.far?.mind
+        // its computer was out of the house and came back: what the creature had here was taken from it, and that computer doesn't know
+        const lost = g?.ok === true && !own ? { model: { ...m, id: String(m.id).slice(farModel('').length) }, lost: true } : {}
+        return say(up.status, own ? { ...up.said, model: own.model, limit: own.limit } : { ...up.said, ...lost })
       }
       let b: Record<string, unknown>
       try { b = obj(JSON.parse(sent.toString('utf8') || '{}')) } catch { return say(400, { ok: false, error: 'the body must be JSON' }) }

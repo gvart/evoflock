@@ -186,7 +186,7 @@ ${why ? html`<p class="sm cpz" role="alert">${icon('warn', 16)}<span>${why}</spa
 }
 async function leave(cx, e, title, who) {
   const one = who.length === 1
-  if (!await ask({ title: `Remove ${title} from the house?`, text: `${who.length ? `${names(who.map(nameOf))} ${one ? 'lives' : 'live'} there. ${one ? 'It stays' : 'They stay'} on that computer and ${one ? 'keeps' : 'keep'} all ${one ? 'it knows' : 'they know'}, but you no longer see or reach ${one ? 'it' : 'them'} from here.` : 'Nobody lives there now.'} Nothing is deleted on that computer. Add it again later and ${who.length ? `${one ? 'it is' : 'they are'} back` : 'it is back'}.`, yes: 'Remove it', no: 'Keep it', red: true })) return
+  if (!await ask({ title: `Remove ${title} from the house?`, text: `${who.length ? `${names(who.map(nameOf))} ${one ? 'lives' : 'live'} there. ${one ? 'It stays' : 'They stay'} on that computer and ${one ? 'keeps' : 'keep'} all ${one ? 'it knows' : 'they know'}, but you no longer see or reach ${one ? 'it' : 'them'} from here.` : 'Nobody lives there now.'} Nothing is deleted on that computer. Add it again later and ${who.length ? `${one ? 'it is' : 'they are'} back. Models and extensions of this home you then give ${one ? 'it' : 'them'} again` : 'it is back'}.`, yes: 'Remove it', no: 'Keep it', red: true })) return
   if (await did(() => del(`/hosts/${e.id}`), `${title} is out of the house.`)) { cx.set({ at: null }); void refresh(); void cx.reload() }
 }
 /** From five on: a field to find one, and what to show. */
