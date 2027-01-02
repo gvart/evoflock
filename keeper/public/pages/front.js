@@ -10,7 +10,8 @@ import { allWaiting, countOf, linkTo, MANY } from '../lib/waiting.js'
 import { atWork, doing } from '../lib/trainings.js'
 import { has } from '../lib/features.js'
 import { arranged, changedBy, inOrder, onOwnLook } from '../lib/own-look.js'
-import { icon } from '../lib/ui.js'
+import { did, icon } from '../lib/ui.js'
+import { leaveZone, timeIn, useZone, zoneLeft, zoneMine, zoneName, zonesDiffer, zoneThere } from '../lib/zone.js'
 import { html } from '../lib/view.js'
 import { farSays, pieceOf, several, stepNow } from '../lib/work-card.js'
 import { clock, date } from '../lib/time.js'
@@ -104,6 +105,11 @@ export function extensionTiles(list) { brought = list ?? [] }
 /** The disk has no room left: it stands above everything, as nothing else here can be kept then. */
 const noRoom = (cx) => (m) => { const [what, ...more] = m.text.split(/(?<=\.) /); return html`<div class="fr-n" key=${what}>${note('failed', what, { more: more.join(' '), action: html`<a class="btn xs" href=${cx.href('computers')}>See the computer</a>` })}</div>` }
 
+/** The home goes by another clock than the one the person looks at: then a job for eight comes at another hour than they think. */
+const otherClock = (cx) => html`<div class="fr-n" key="zone">${note('setup', `It is ${timeIn(zoneThere())} for your home, and ${timeIn(zoneMine())} for you.`, {
+  pic: 'day', more: 'Jobs, days and nightly copies go by the clock of your home.',
+  action: html`<div class="fr-z"><button type="button" class="btn pri xs" onclick=${async () => { await did(() => useZone(zoneMine()), `Your home goes by the time in ${zoneName(zoneMine())} now.`); cx.draw() }}>Use my time</button><button type="button" class="btn xs" onclick=${() => { leaveZone(); cx.draw() }}>Leave it</button></div>` })}</div>`
+
 export default {
   css: true,
   every: 15_000,
@@ -131,6 +137,6 @@ export default {
       extensions: () => [...brought, ...tilesNow(() => cx.draw(), { sign })].map((t) => tile(`x${t.key}`, t.to, t.label, t.inner ?? html`${whose(t.whose)}${big(t.answer, t.line)}${t.drawn ?? ''}`)),
     }
     const full = (house.needs?.machine ?? []).filter((m) => m.kind === 'disk')
-    return html`${head({ title: 'Home', line })}<div class="mainx fr">${full.map(noRoom(cx))}<ul class="fr-g" aria-label="Your home now">${kinds.map((k) => by[k]())}</ul>${agents.length > SOME || projects.length > SOME ? html`<p class="fr-a">${kinds.includes('agents') ? more(agents.length, cx.href('agents'), 'agents') : ''}${kinds.includes('projects') ? more(projects.length, cx.href('work'), 'projects') : ''}</p>` : ''}${home ? changedBy() : ''}</div>`
+    return html`${head({ title: 'Home', line })}<div class="mainx fr">${full.map(noRoom(cx))}${zonesDiffer() && !zoneLeft() ? otherClock(cx) : ''}<ul class="fr-g" aria-label="Your home now">${kinds.map((k) => by[k]())}</ul>${agents.length > SOME || projects.length > SOME ? html`<p class="fr-a">${kinds.includes('agents') ? more(agents.length, cx.href('agents'), 'agents') : ''}${kinds.includes('projects') ? more(projects.length, cx.href('work'), 'projects') : ''}</p>` : ''}${home ? changedBy() : ''}</div>`
   },
 }

@@ -867,6 +867,13 @@ test('a project without an end begins with a list of what to try, which waits fo
   all.answer(all.waiting()[0]!.id, true, undefined)
   assert.deepEqual([all.get(p.id).state, states(p.id)], ['running', ['waits', 'waits']])
   assert.deepEqual(news(1), [['turn', null, true]], 'it begins at once')
+  // the home goes by another clock: nine is nine by the new one
+  const turn = all.get(p.id).endless!.turnAt!
+  all.moved('America/New_York', 'Asia/Tokyo')
+  assert.equal(all.get(p.id).endless!.turnAt, turn, 'it went by another clock')
+  all.moved('UTC', 'Asia/Tokyo')
+  const e = all.get(p.id).endless!
+  assert.deepEqual([e.rhythm.zone, new Date(e.turnAt!).getUTCHours(), new Date(e.reportAt!).getUTCHours()], ['Asia/Tokyo', 0, 0])
 })
 
 test('what is tried ends with whether it helped, or is looked at again later, and the project is never done', () => {

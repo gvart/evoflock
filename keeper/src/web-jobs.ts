@@ -18,7 +18,8 @@ export type JobContext = {
   people: People
   chat(): Chat
   /** where the clock of the page's machine is */
-  zone: string
+  /** the clock of the home */
+  zone: () => string
   how(id: number): How
   /** what it holds to be true, likes, can do and whom it knows, in its own words; empty when that cannot be read */
   knows(id: number): string[]
@@ -45,7 +46,7 @@ const FIT = 'fit'
 export function jobRoutes(c: JobContext) {
   let made: Jobs | undefined
   /** Opened when it is first asked for. */
-  const jobs = () => (made ??= new Jobs(c.jobsDb, c.now, c.people, c.chat, () => c.zone))
+  const jobs = () => (made ??= new Jobs(c.jobsDb, c.now, c.people, c.chat, c.zone))
 
   type Marks = Map<number, Tested[]>
   const candidate = (l: Life, tests: Marks): Candidate => ({ id: l.creature, name: c.people.name(l.creature), paused: ['paused', 'stopped'].includes(c.how(l.creature).state), ...jobs().record(l), knows: c.knows(l.creature), tests: tests.get(l.creature) ?? [] })
@@ -168,6 +169,8 @@ export function jobRoutes(c: JobContext) {
       }
       return true
     },
+    /** The home goes by another clock: see Jobs. */
+    moved: (from: string, to: string) => jobs().moved(from, to),
     /** What needs the owner, for a list of all such things. */
     waiting: (): JobWaiting[] => jobs().waiting(),
     /** The owner's words to a question, or to why it can't be done. */

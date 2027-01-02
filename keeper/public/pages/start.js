@@ -1,6 +1,7 @@
 // The welcome: a film of 12 seconds, then two questions, then the one that looks after the home wakes, and you are in its talk.
 // #/start/2 is the second question. #/start/account signs in to evoflock.com on the way, without leaving the welcome.
 // Nobody lives here yet and nothing is set, so this page also finishes the setting up of the house.
+import { zoneMine, zonesDiffer } from '../lib/zone.js'
 import { del, get, post, put } from '../lib/api.js'
 import { chat, loadChat, roomWith } from '../lib/chat.js'
 import { creature } from '../lib/creature.js'
@@ -54,6 +55,8 @@ async function wake(cx) {
     if (s.pass) { await post('/setup', { step: 'password', data: { password: s.pass } }); s.pass = '' }
     await post('/setup', { step: 'safety', data: { backups: true, alerts: true, saidVsDid: house.setup?.bareHost !== false } })
     if (Object.keys(me).length) await put('/chat/me', me)
+    // a rented server counts in UTC: days and jobs go by the clock of whoever sets it up. When that fails it is offered again on Home
+    if (zonesDiffer()) await post('/setup', { step: 'zone', data: { zone: zoneMine() } }).catch(() => {})
     await post('/setup', { step: 'done', data: {} })
     house.setup = await get('/setup')
     // a house from before this knows nobody who looks after the home: somebody lives there, like before

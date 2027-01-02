@@ -156,6 +156,17 @@ test('one that repeats: a run each day, what was wanted stays, one that is open 
   no(() => jobs.pause(jobs.give({ text: 'once', who: 1 }).id), /does not repeat/)
 })
 
+test('the home goes by another clock: what repeats stays at its hour by the new one, a pause stays, and what was planned by a third clock too', () => {
+  const { jobs } = world()
+  const give = (zone: string) => jobs.give({ text: 'What is new', who: 2, repeat: { days: EVERY.days, time: '07:30', zone } }).id
+  const a = give('UTC'), b = give('UTC'), c = give('America/New_York'), was = jobs.get(c).nextAt
+  jobs.pause(b)
+  jobs.moved('UTC', 'Asia/Tokyo')
+  assert.deepEqual([jobs.get(a).repeat!.zone, new Date(jobs.get(a).nextAt!).toISOString().slice(11, 16)], ['Asia/Tokyo', '22:30'])
+  assert.deepEqual([jobs.get(b).repeat!.zone, jobs.get(b).nextAt, jobs.get(b).series], ['Asia/Tokyo', null, 'paused'])
+  assert.deepEqual([jobs.get(c).repeat!.zone, jobs.get(c).nextAt], ['America/New_York', was])
+})
+
 test('of one that repeats the newest 60 results are kept, and files of older ones are let go', () => {
   const { jobs, act, now, chat, file } = world()
   const j = jobs.give({ text: 'daily', who: 1, repeat: { days: EVERY.days, time: '07:30' } })

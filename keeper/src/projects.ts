@@ -1564,6 +1564,18 @@ export class Projects {
       return this.get(p.id)
     })
   }
+  /** The home goes by another clock: a project without an end is taken up at the same hour by the new one. */
+  moved(from: string, to: string): void {
+    this.tx(() => {
+      for (const p of this.all<Project>('SELECT * FROM projects WHERE rhythm IS NOT NULL')) {
+        const had = JSON.parse(p.rhythm!) as Rhythm
+        if (had.zone !== from) continue
+        const r = { ...had, zone: to }, now = this.now()
+        this.run('UPDATE projects SET rhythm = ? WHERE id = ?', JSON.stringify(r), p.id)
+        if (p.turn_at !== null) this.run('UPDATE projects SET turn_at = ?, report_at = ? WHERE id = ?', nextTime(r, now), nextTime({ ...r, days: [r.report] }, Math.max(now, p.week_from + FIRST_REPORT_MS)), p.id)
+      }
+    })
+  }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
     only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewWas', 'overviewAsks', 'lost', 'checkedOk', 'budget', 'coin'])

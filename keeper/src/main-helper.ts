@@ -11,6 +11,7 @@ import { placesHere } from './moving.ts'
 import { startHelper, type HelperEnv, type Result } from './helper.ts'
 import { ERASER, NoUpgrade, erasesHere, isNameHere, startUpgrade, upgradeNote, upgradeUnit } from './upgrade.ts'
 import { systemNow } from './clock.ts'
+import { followZone, ownZone } from './zone.ts'
 import { resolveOwner } from './creature-fs.ts'
 import { ClaudeConnect, ClaudeError, envVar, type LoginProc } from './claude-auth.ts'
 import { BARE, containerHost, type Runner } from './container.ts'
@@ -43,6 +44,7 @@ if (!dataDir || !keeperData) {
   console.error('CREATURE_DATA and KEEPER_DATA must be set')
   process.exit(1)
 }
+followZone(keeperData)
 const backupDir = join(keeperData, 'backups')
 mkdirSync(backupDir, { recursive: true })
 mkdirSync(dirname(socketPath), { recursive: true })
@@ -196,7 +198,7 @@ const wall = makeWall({ dir: MODELS_DIR, keeperData, ports: [BOARD_PORT, RELAY_P
 const containers = containerHost({
   relayPort: RELAY_PORT, bound: (id) => boundOf(MODELS_DIR, id), wall: wall.hold, away: (id) => { const k = pathsOf(roots, id).keeper; return readOnTask(k, readLives(k).find((l) => l.diedAt === null)?.lifeId)?.gone === true },
   roots, runner, image: IMAGE, bundle: ENGINE_BUNDLE, keeperGid, memoryLimit, boardPort: BOARD_PORT,
-  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, config: firstConfig,
+  get timeZone() { return ownZone() }, config: firstConfig,
   guard: (id) => {
     const e = readRegistry(keeperData).find((c) => c.id === id)!
     const p = pathsOf(roots, id)

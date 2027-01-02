@@ -1,3 +1,4 @@
+import { followZone } from './zone.ts'
 import { makePublications } from './publications.ts'
 import { Evoflock } from './evoflock.ts'
 import { kindsBy } from './wants.ts'
@@ -46,6 +47,7 @@ if (!keeperData || !creatureData) {
   console.error('KEEPER_DATA and CREATURE_DATA must be set')
   process.exit(1)
 }
+followZone(keeperData)
 const nameOf = nameReader(rootsFromEnv(keeperData), creatureData)
 const FED_PORT = Number(process.env.BOARD_FED_PORT ?? 8443)
 const board = new Board(join(keeperData, 'board', 'board.db'), systemNow)

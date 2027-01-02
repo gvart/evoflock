@@ -27,7 +27,7 @@ import { toEvent, type EventLog, type Event, type Row as EventRow } from './log.
 import { dur, findLeads, relate, saidFrom, spansFrom, together, type Lead } from './saidvsdid.ts'
 import type { ClaudeCommand, Command, ModelCommand, AccountCommand, GenomeCommand, HouseCommand, Result, Spent } from './helper.ts'
 import { checkKey, checkUrl, keyNo, limitWarning, windowWarning } from './minds.ts'
-import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, speedOf, cleanPrice, type Limit, type ModelEntry } from './models.ts'
+import { CLAUDE, isPaid, BASE, largestOf, limitOf, nanoLimit, priceMark, sizesOf, speedOf, cleanPrice, type Limit, type ModelEntry, isZone } from './models.ts'
 import { usd } from './money.ts'
 import { KeyRefused, look } from './look.ts'
 import { readPlain } from './creature-fs.ts'
@@ -74,6 +74,7 @@ import { bringsPicture, connectionPages } from './web-connections.ts'
 import { doorPages } from './web-doors.ts'
 import { bringsHouse, housePages } from './web-house.ts'
 import { nightlyTrouble, readNightly } from './nightly.ts'
+import { ownZone, savedZone } from './zone.ts'
 import { diskTrouble, isFull, wentWrong } from './full.ts'
 import { nightlyPages } from './web-nightly.ts'
 import { packagePages } from './web-packages.ts'
@@ -186,6 +187,8 @@ type SiteOptions = Omit<WebOptions, 'port' | 'host' | 'creatures' | 'mtls'> & {
   bodyAll?: () => unknown[]
   /** a creature's name, for who uses a model */
   nameOf?: (id: number) => string | null
+  /** the home goes by another clock: what repeats goes along */
+  moved?: (from: string, to: string) => void
   /** keeps in a creature's own log what was done to it from a page for all */
   noteTo?: (id: number, payload: Record<string, unknown>) => void
   /** boards, membership, threads with votes, and the owner's read marks */
@@ -533,7 +536,8 @@ function readBody(req: IncomingMessage, max = MAX_BODY): Promise<unknown> {
 
 function makeSite(o: SiteOptions) {
   const now = o.clock ?? systemNow
-  const timeZone = o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  /** The clock of the home: the one that was chosen, else this machine's. */
+  const zoneNow = () => savedZone(o.globalData ?? o.keeperData) ?? o.timeZone ?? ownZone()
   const publicDir = o.publicDir ?? fileURLToPath(new URL('../public/', import.meta.url))
   const sessions = o.sessions
   // the last message each session sent: the same text again within DUPE_MS is the same message
@@ -867,7 +871,7 @@ function makeSite(o: SiteOptions) {
     return best
   }
 
-  const dayOf = (t: number, zone = timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+  const dayOf = (t: number, zone = zoneNow()) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
   /** The first minute of the day `t` is in, by the clock on the wall: a day may have 23 or 25 hours. */
   function midnight(t: number, zone: string): number {
     const today = dayOf(t, zone)
@@ -882,7 +886,8 @@ function makeSite(o: SiteOptions) {
     for (const f of ['control/limits.json', 'config.json']) {
       try { const z = obj(JSON.parse(readPlain(join(o.creatureData!, f)))).timeZone; if (valid(z)) return z } catch { /* it has none there */ }
     }
-    if (!o.timeZone && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
+    const timeZone = zoneNow()
+    if (!o.timeZone && !savedZone(o.globalData ?? o.keeperData) && /^(Etc\/)?UTC$/.test(timeZone)) try { const z = readFileSync('/etc/timezone', 'utf8').trim(); if (valid(z)) return z } catch { /* then it is UTC */ }
     return timeZone
   }
   function lockNow(): { how: string; at: number; version: string; home?: true } | null {
@@ -1082,7 +1087,7 @@ function makeSite(o: SiteOptions) {
       // whether it is kept as it is, and how: who it is (self), or its whole mind (all)
       lock: lockNow(),
       thinks: b?.thinks ?? null,
-      timeZone,
+      timeZone: zoneNow(),
       firstWakeAt: b?.firstWakeAt ?? null,
       shot: shot ? { at: shot.at } : null,
       canvas: canvasNow(),
@@ -1099,9 +1104,9 @@ function makeSite(o: SiteOptions) {
     const rows = brain((db) => db.prepare(
       `SELECT id, ${hasKind(db) ? "COALESCE(kind, 'wake')" : "'wake'"} AS kind, reason, status, started_at AS startedAt, ended_at AS endedAt, note, ${hasTitle(db) ? 'title' : 'NULL'} AS title, cost_usd AS costUsd, week_delta AS week, ${paysOf(db)} AS pays FROM wakes WHERE started_at >= ? OR ended_at IS NULL ORDER BY started_at DESC, id DESC LIMIT ?`,
     ).all(now() - 7 * DAY, WEEK_WAKES + 1) as Row[])
-    if (!rows) return { brain: 'unavailable', wakes: [], timeZone, at: now() }
+    if (!rows) return { brain: 'unavailable', wakes: [], timeZone: zoneNow(), at: now() }
     const c = capped(rows, WEEK_WAKES)
-    return { brain: 'ok', wakes: withWhy(c.rows.reverse()).map((w) => ({ ...asPaid(w), title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone, at: now() }
+    return { brain: 'ok', wakes: withWhy(c.rows.reverse()).map((w) => ({ ...asPaid(w), title: titleOf(w.title, w.note) })), ...(c.cut ? { truncated: true } : {}), timeZone: zoneNow(), at: now() }
   }
   // ---- the life cycle
   const setupData = o.globalData ?? o.keeperData
@@ -1177,7 +1182,7 @@ function makeSite(o: SiteOptions) {
   }
   async function setupView() {
     const s = setupState()
-    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, agentTalks: s.agentTalks, ticketCards: s.ticketCards, choices: s.choices, passwordChanged: s.passwordChanged, claude: await claudeStatus(), ...bareHost }
+    return { setupDone: s.setupDone, features: s.features, experimental: s.experimental, agentTalks: s.agentTalks, ticketCards: s.ticketCards, choices: s.choices, passwordChanged: s.passwordChanged, timeZone: zoneNow(), claude: await claudeStatus(), ...bareHost }
   }
   // Claude: a secret or a sign-in code goes to the helper and only a status comes back. Changes are few:
   // at most CLAUDE_MAX in CLAUDE_WINDOW, together.
@@ -1550,9 +1555,17 @@ function makeSite(o: SiteOptions) {
     } else if (step === 'tickets') {
       if (Object.keys(d).length !== 1 || typeof d.ticketCards !== 'boolean') return json(res, 400, { ok: false, error: 'ticketCards must be true or false' })
       writeSetup(setupData, { ...s, ticketCards: d.ticketCards })
+    } else if (step === 'zone') {
+      const from = zoneNow(), zone = d.zone
+      if (Object.keys(d).length !== 1 || !isZone(zone)) return json(res, 400, { ok: false, error: 'zone must be a time zone, like Europe/Berlin' })
+      let r: Result
+      try { r = await o.send({ do: 'zone-set', zone }) } catch (err) { r = { ok: false, error: (err as Error).message } }
+      if (!r.ok) return json(res, 502, { ok: false, error: r.error ?? 'helper failed' })
+      // what was planned by the clock of the home stays at its hour; what was planned by another one stays as it is
+      try { o.moved?.(from, zone) } catch (err) { console.error('web: what repeats could not be moved to the new time zone', err); return json(res, 500, { ok: false, error: wentWrong(err, 'The time zone is changed, but what repeats still goes by the old one. Set its times again.') }) }
     } else if (step === 'done') {
       writeSetup(setupData, { ...s, setupDone: true })
-    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, talks, tickets, mind, limits, day, safety or done' })
+    } else return json(res, 400, { ok: false, error: 'step must be password, features, experimental, talks, tickets, zone, mind, limits, day, safety or done' })
     try { o.log.append({ at: now(), wakeId: null, source: 'keeper', type: 'owner-setup', payload: { step } }) } catch { /* the step is kept */ }
     return json(res, 200, { ok: true, setup: await setupView() })
   }
@@ -1743,12 +1756,12 @@ function makeSite(o: SiteOptions) {
     const { costUsd: cost, week = null } = withCost([r.w])[0]!
     const all = stepsOf(o.log.db, wake, o.creatureUid ?? -1, t)
     if (file) {
-      const data = Buffer.from(stepsText({ ...all, name: creatureNow()?.name ?? null, title, wake, cost, pays, week, now: t, timeZone }))
+      const data = Buffer.from(stepsText({ ...all, name: creatureNow()?.name ?? null, title, wake, cost, pays, week, now: t, timeZone: zoneNow() }))
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': String(data.length), 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; sandbox", 'content-disposition': `attachment; filename="wake-${id}-steps.txt"` })
       return res.end(data)
     }
     return json(res, 200, { brain: 'ok', wake: { ...wake, title }, cost, pays, ...(pays === 'plan' ? { week } : {}), awakeMs: (wake.endedAt ?? t) - wake.startedAt, open: all.open, changed: all.changed,
-      steps: cutSteps(all.steps.slice(0, MAX_STEPS)), ...(all.steps.length > MAX_STEPS ? { truncated: true } : {}), before: r.before, timeZone })
+      steps: cutSteps(all.steps.slice(0, MAX_STEPS)), ...(all.steps.length > MAX_STEPS ? { truncated: true } : {}), before: r.before, timeZone: zoneNow() })
   }
 
   /** `live`: only what is still on its mind, all of it in parts, in order of id: the next part comes after the id `next`. */
@@ -1885,7 +1898,7 @@ function makeSite(o: SiteOptions) {
     const rows = slim("type = 'model-tool_call' AND source = 'creature' AND at >= ?", MAX_HABIT_ROWS + 1, t - HABIT_DAYS * DAY)
     const capped = rows.length > MAX_HABIT_ROWS
     if (capped) rows.splice(0, rows.length - MAX_HABIT_ROWS)
-    habitCache = { at: t, seq, habits: habitsFrom(rows, timeZone), capped }
+    habitCache = { at: t, seq, habits: habitsFrom(rows, zoneNow()), capped }
     return habitCache
   }
 
@@ -1926,7 +1939,7 @@ function makeSite(o: SiteOptions) {
     })
     if (!r) return { brain: 'unavailable' }
     const h = habitsNow()
-    return { brain: 'ok', ...r, habits: h.habits, habitsCapped: h.capped, timeZone }
+    return { brain: 'ok', ...r, habits: h.habits, habitsCapped: h.capped, timeZone: zoneNow() }
   }
 
   /** What it wrote down to hold to in every wake, as engine/src/rules.ts keeps it. */
@@ -3199,7 +3212,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     return { id: c.id, name: typeof c.name === 'string' ? c.name : null, paused: c.paused === true, knows }
   }))
   const jobs: JobRoutes | undefined = chat ? jobRoutes({
-    jobsDb: join(dirname(o.boardDb!), 'jobs.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, zone: o.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    jobsDb: join(dirname(o.boardDb!), 'jobs.db'), now: o.clock ?? systemNow, people, chat: chat.chat, json: say, readBody, zone: () => savedZone(o.keeperData) ?? o.timeZone ?? ownZone(),
     how: howOf, knows: (id) => siteOf(id)?.knows() ?? [], tests: testMarks, afar: farMinds, did: (id, from, to) => siteOf(id)?.didBetween(from, to) ?? null,
     log: (payload) => { try { o.log.append({ at: (o.clock ?? systemNow)(), wakeId: null, source: 'keeper', type: 'owner-command', payload }) } catch { /* it ran */ } },
   }) : undefined
@@ -3273,7 +3286,7 @@ export function startWeb(o: WebOptions): Promise<Web> {
     people, chat: () => { chat.fresh(); return chat.chat() }, projects: work.all, whiteboards: whiteboards.all, json: say, readBody, log: ownerLog,
     goals: (id) => siteOf(id)?.openGoals() ?? null,
   }) : undefined
-  const root = makeSite({ ...rest, ...(purposes ? { purposes } : {}), ...(drafts ? { drafts } : {}), ...(training ? { training } : {}), ...(handOver ? { handOver } : {}), ...(evoflock ? { ticket: (bench: string) => evoflock.ticket(bench), official: { list: () => evoflock.benchmarks(), text: (id: string) => evoflock.benchmark(id) }, hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
+  const root = makeSite({ ...rest, moved: (from, to) => { jobs?.moved(from, to); work?.moved(from, to) }, ...(purposes ? { purposes } : {}), ...(drafts ? { drafts } : {}), ...(training ? { training } : {}), ...(handOver ? { handOver } : {}), ...(evoflock ? { ticket: (bench: string) => evoflock.ticket(bench), official: { list: () => evoflock.benchmarks(), text: (id: string) => evoflock.benchmark(id) }, hub: evoflockRoutes({ site: evoflock, ask: async (c) => { try { return await o.send(c) } catch (err) { return { ok: false, status: 502, error: err instanceof Error ? err.message : String(err) } } }, json: say, readBody, log: ownerLog }) } : {}), nameOf, noteTo: (id, payload) => siteOf(id)?.note(payload), trusted: !!mtls, sessions, all, society: o.creatures || fed ? society : undefined, wildAll, worksAll, bodyAll, boards, house: { needs: needsNow, answers, many, roles: { people, chat: () => chat?.chat() ?? null, boards: (fn) => { if (!o.boardDb) return null; const b = new Board(o.boardDb, o.clock ?? systemNow); try { return fn(b) } finally { b.close() } }, work, how: howOf, whiteboards: () => whiteboards?.open() ?? [] } }, chat, work, jobs, whiteboards, ...(search ? { search } : {}), ...(starts ? { starts: startRoutes({ starts, json: say, readBody }) } : {}), ...(telegram ? { phone: telegramRoutes({ telegram, json: say, readBody }) } : {}) })
 
   /** A creature of another host: the request goes on to that host as the observatory's own, with no cookie or address. */
   async function proxy(req: IncomingMessage, res: ServerResponse, r: RegExpExecArray) {

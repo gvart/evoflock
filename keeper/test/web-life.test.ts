@@ -35,7 +35,7 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     const cookie = await login(w)
     w.onSend.fn = (c: any) => { w.reply.next = c.do === 'claude-status' ? { ok: true, claude: { state: 'not-connected', kind: null, checkedAt: T0 } } : { ok: true } }
     let s = await json(w, '/api/setup', cookie)
-    assert.deepEqual(s, { setupDone: false, features: null, experimental: [], agentTalks: false, ticketCards: true, choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
+    assert.deepEqual({ ...s, timeZone: 'here' }, { timeZone: 'here', setupDone: false, features: null, experimental: [], agentTalks: false, ticketCards: true, choices: {}, passwordChanged: false, claude: { state: 'not-connected', kind: null, checkedAt: T0 } })
     assert.equal(JSON.stringify(s).includes('TOKEN'), false)
     assert.equal((await json(w, '/api/now', cookie)).setupDone, false)
     const step = async (step: string, data: unknown) => post(w, '/api/setup', { step, data }, { cookie })
@@ -48,6 +48,9 @@ test('setup: status with Claude checked by the helper, each step kept, a new pas
     assert.equal((await step('password', { password: 'short' })).status, 400)
     assert.equal((await step('password', { password: 'a much longer one' })).status, 200)
     assert.equal((await step('nope', {})).status, 400)
+    for (const d of [{}, { zone: 'Mars' }, { zone: 'UTC', more: 1 }]) assert.equal((await step('zone', d)).status, 400)
+    assert.equal((await step('zone', { zone: 'Asia/Tokyo' })).status, 200)
+    assert.deepEqual(w.sent.at(-1)!.do === 'claude-status' ? w.sent.at(-2) : w.sent.at(-1), { do: 'zone-set', zone: 'Asia/Tokyo' })
     for (const features of ['lab', undefined, ['huge'], [1]]) assert.equal((await step('features', { features })).status, 400)
     assert.equal((await step('size', { size: 'one' })).status, 400, 'the three sizes are gone')
     assert.deepEqual(((await (await step('features', { features: ['talk', 'breed', 'talk'] })).json()) as any).setup.features, ['breed', 'talk'], 'in their own order, each once')

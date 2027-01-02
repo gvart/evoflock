@@ -1,4 +1,5 @@
 // Starts the app: signs in, draws the menu, and puts the page that the address names under it.
+import { setZone } from './lib/time.js'
 import { loadAhead, watchLinks } from './lib/ahead.js'
 import { atOnce, get, lookBack, of, onSignedOut } from './lib/api.js'
 import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat, unsent } from './lib/chat.js'
@@ -419,6 +420,7 @@ async function enter() {
   void read(location.hash)?.page?.load().catch(() => {})
   if (wasIn()) atOnce(['/setup', '/creatures', '/society/evolution', '/needs', '/jobs', '/trials', '/chat', ...(house.chosen ? [`/c/${house.chosen}/now`] : [])])
   house.setup = await get('/setup')
+  setZone(house.setup.timeZone)
   await start()
   signedIn = true; noteIn(true)
   $('pg').hidden = false; $('in').hidden = true

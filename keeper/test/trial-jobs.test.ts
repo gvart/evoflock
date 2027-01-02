@@ -15,7 +15,7 @@ function world(steps: (from: number) => Partial<Step>[] = () => []) {
   const dir = mkdtempSync(join(tmpdir(), 'trial-jobs-')), now = { t: T0 }, names = new Map([[1, 'Alba'], [2, 'Moss']])
   const people = { ids: () => [1, 2], name: (id: number) => names.get(id) ?? null, life: (id: number) => ({ id: 1, bornAt: T0, alone: false, ...(id === 9 ? { copy: true as const } : {}) }) }
   const chat = new Chat(join(dir, 'chat.db'), () => now.t, people)
-  const jobs = jobRoutes({ jobsDb: join(dir, 'jobs.db'), now: () => now.t, people, chat: () => chat, zone: 'UTC', how: () => ({ state: 'asleep' }) as never, knows: () => [], tests: async () => new Map(), afar: async () => [], did: (_id, from) => ({ steps: steps(from) as Step[], wakes: [1] }), json: () => {}, readBody: async () => ({}), log: () => {} })
+  const jobs = jobRoutes({ jobsDb: join(dir, 'jobs.db'), now: () => now.t, people, chat: () => chat, zone: () => 'UTC', how: () => ({ state: 'asleep' }) as never, knows: () => [], tests: async () => new Map(), afar: async () => [], did: (_id, from) => ({ steps: steps(from) as Step[], wakes: [1] }), json: () => {}, readBody: async () => ({}), log: () => {} })
   const sent: any[] = [], reply = { now: { ok: true } as any }
   const pages = trialPages({ ask: async (c) => { sent.push(c); return reply.now }, json: (_r, status, body) => { out = { status, body } }, readBody: async (r) => (r as any).body, log: () => {}, file: () => {}, jobs })
   let out: { status: number; body: any } = { status: 0, body: null }

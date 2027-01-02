@@ -6,7 +6,8 @@ import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { readWants, wantsOf } from './wants.ts'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { accountSecrets, failed, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
+import { savedZone, saveZone } from './zone.ts'
+import { accountSecrets, failed, giveZone, handle, overCopy, refused, handleClaude, inhabited, mindHost, type HelperEnv, type Result, type Spent } from './helper.ts'
 import { addCreature, pathsOf, readRegistry, removeCreature, updateEntry, type Roots } from './creatures.ts'
 import type { ContainerHost } from './container.ts'
 import type { ClaudeConnect } from './claude-auth.ts'
@@ -197,8 +198,23 @@ export function makeSteward(o: StewardOptions) {
     turns.set(id, r.catch(() => {}))
     return r
   }
+  /** Its days go by this zone. One that can't be told now keeps its own, and the others are told all the same. */
+  function zoned(id: number, env: HelperEnv, zone: string): boolean {
+    try { giveZone(env, zone); return true } catch (err) { console.error(`creature ${id} could not be given the time zone of the home:`, (err as Error).message); return false }
+  }
+  /** Another clock for the home and for everybody who lives here. */
+  function setZone(zone: unknown): void {
+    if (!isZone(zone)) throw new Refused(400, 'zone must be a time zone, like Europe/Berlin')
+    saveZone(o.roots.keeperData, zone)
+    process.env.TZ = zone
+    if (o.models) saveDesk(o.models.dir, { timeZone: zone, ask: readDesk(o.models.dir).ask })
+    for (const { id } of living()) { const env = envFor(id); if (env) zoned(id, env, zone) }
+  }
   function run(id: number, cmd: Record<string, unknown>, env: HelperEnv): Promise<Result> {
     if (!IN_TURN.has(cmd?.do)) return handle(cmd, env)
+    // whoever is new goes by the clock that was chosen for the home
+    const chosen = cmd.do === 'creature-new' ? savedZone(o.roots.keeperData) : null
+    if (chosen) return inTurn(id, async () => { const r = await handle(cmd, env); if (r.ok) zoned(id, env, chosen); return r })
     const brain = join(env.dataDir, 'brain.db'), turn = () => inTurn(id, () => handle(cmd, env))
     if (OPENS_BRAIN.has(cmd.do) && endSignal(brain).aborted) return Promise.resolve(failed(String(cmd.do), endSignal(brain).reason))
     // a creature can make its brain so that a copy of it takes hours: its end does not wait for that
@@ -1276,10 +1292,11 @@ export function makeSteward(o: StewardOptions) {
   }))
   async function handleHouse(c: Record<string, unknown>): Promise<Result> {
     try {
-      const extra = Object.keys(c).filter((k) => k !== 'do' && !(c.do === 'lab-set' && k === 'day') && !(c.do === 'costs-days' && k === 'days'))
+      const extra = Object.keys(c).filter((k) => k !== 'do' && !(c.do === 'lab-set' && k === 'day') && !(c.do === 'costs-days' && k === 'days') && !(c.do === 'zone-set' && k === 'zone'))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       if (c.do === 'family-get') return { ok: true, family: family() }
       if (c.do === 'lab-set') { if (!o.models) throw new Refused(409, 'models are not kept on this host'); setLabLimit(o.models.dir, c.day); return { ok: true } }
+      if (c.do === 'zone-set') { setZone(c.zone); return { ok: true } }
       if (c.do === 'costs-days') return { ok: true, spentDays: await costsOfDays(c.days) }
       return { ok: true, costs: await costsToday() }
     } catch (err) { return refused(String(c.do), err) }
@@ -1570,7 +1587,7 @@ export function makeSteward(o: StewardOptions) {
     if (typeof rest?.do === 'string' && rest.do.startsWith('caretaker-')) try { return await handleHome(rest, id) } catch (err) { return refused(String(rest.do), err) }
     if (rest?.do === 'temp-get' || rest?.do === 'temp-rule' || rest?.do === 'temp-sweep') try { return await tempHouse(rest) } catch (err) { return refused(String(rest.do), err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('training-')) try { return { ok: true, training: await trainings().handle(rest as unknown as Parameters<Trainings['handle']>[0]) } } catch (err) { return refused(String(rest.do), err) }
-    if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set') return handleHouse(rest)
+    if (rest?.do === 'family-get' || rest?.do === 'costs-get' || rest?.do === 'costs-days' || rest?.do === 'lab-set' || rest?.do === 'zone-set') return handleHouse(rest)
     if (typeof rest?.do === 'string' && rest.do.startsWith('project-')) return handleProjects(rest, id)
     if (rest?.do === 'evolution-rules') try { setRules(o.roots.keeperData, rest); return { ok: true } } catch (err) { return failed('evolution-rules', err) }
     if (typeof rest?.do === 'string' && rest.do.startsWith('connection-')) {
