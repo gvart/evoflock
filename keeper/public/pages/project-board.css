@@ -1,7 +1,7 @@
 /* the board of a project (project-board.js): columns of tickets, one ticket open, a new one */
 .pbd_ .gap, .pov_ .gap { flex: 1 }
 .pbh { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3) } .pbh p { margin: 0 } .pbh label { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-1); color: var(--t2) } .pbh .btn .ic { margin-right: var(--sp-1) }
-.pbb { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--sp-4); align-items: start; min-height: 0 }
+.pbb { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--sp-4); align-items: start; min-height: 0; flex: none }
 .pbl { display: grid; align-content: start; gap: var(--sp-3); min-width: 0; padding: var(--sp-3); border-radius: var(--r-3); background: var(--tone) } .pbl.ov { background: var(--on-bg) }
 .pbl h2 { margin: 0; padding: 0 var(--sp-1); font: var(--fw-3) var(--fs-2)/1.3 var(--f-text) } .pbl h2 span { color: var(--t3); font-weight: var(--fw-1) } .pbl ol { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none } .pbl .tx { justify-self: start }
 .pbe { margin: 0; padding: var(--sp-3) var(--sp-1); color: var(--t3); font-size: var(--fs-1) }
