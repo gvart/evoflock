@@ -10,7 +10,7 @@ import { ago, when } from '../lib/time.js'
 import { ask, icon, isPhone, say } from '../lib/ui.js'
 import { html, still as calm } from '../lib/view.js'
 import { closes, load as frameIn } from './canvas-live.js'
-import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, leaving, moreOf, names, openDoc, people, share, tableOf, versionsOf, who } from './whiteboard-parts.js'
+import { FENCE, LEVELS, archive, askChanges, boardSub, placeSub, canGo, dots, earlier, leaving, moreOf, names, openDoc, people, share, tableOf, versionsOf, who, writeIn } from './whiteboard-parts.js'
 
 export const COLOURS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey']
 const MIN_Z = 0.1, MAX_Z = 3
@@ -53,6 +53,8 @@ export async function load(cx) {
   for (const [item, l] of late.get(id) ?? []) { const i = r.whiteboard.items.find((x) => x.id === item); if (i) { l.meanwhile = Object.keys(l.was).some((k) => !alike(valueOf(i, k), l.was[k])); if (!l.meanwhile) lay(i, l.now) } }
   // what is being dragged or typed stays as the person has it
   if (S.drag?.moved && cx.data?.whiteboard) for (const i of r.whiteboard.items) { const mine = S.drag.ids?.includes(i.id) && itemOf(cx, i.id); if (mine) Object.assign(i, { x: mine.x, y: mine.y, w: mine.w, h: mine.h }) }
+  // so does what they write in when somebody takes it away: the words are not gone with it
+  if (S.edit !== null && !r.whiteboard.items.some((i) => i.id === S.edit)) { const i = cx.data?.whiteboard?.id === id && itemOf(cx, S.edit); if (i) { r.whiteboard.items.push(i); S.ghost = true } }
   return r
 }
 // ---- what was moved or written while the home could not be reached: it stays as the person left it, and goes out once the home answers
@@ -61,6 +63,18 @@ const late = new Map()
 const PLACE = ['x', 'y', 'w', 'h'], valueOf = (i, k) => (PLACE.includes(k) ? i[k] : i.data[k])
 const alike = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null)
 const lay = (i, now) => { for (const [k, v] of Object.entries(now)) if (PLACE.includes(k)) i[k] = v; else i.data[k] = v }
+/** What of a change is words or a choice, not a place: only there can somebody be written over. */
+const inIt = (o) => { const l = Object.entries(o ?? {}).filter(([k]) => !PLACE.includes(k)); return l.length ? Object.fromEntries(l) : undefined }
+/** Writes one change. When somebody else wrote there meanwhile, theirs stays and words of the person lie beside it: then the number of that note. */
+async function write(board, { id, was, now }, i) {
+  if (!inIt(now)) { await patch(`/whiteboards/${board}/items/${id}`, now); return null }
+  try { await (now.text || now.title ? writeIn(board, id, now, inIt(was)) : patch(`/whiteboards/${board}/items/${id}`, { ...now, saw: inIt(was) })); return null } catch (err) {
+    if (!err.body?.meanwhile || !now.text || !i) throw err
+    const r = await post(`/whiteboards/${board}/items`, { kind: 'note', text: now.text, x: i.x + i.w + 30, y: i.y })
+    say(`${err.message} Your words lie beside it.`)
+    return r.item.id
+  }
+}
 /** The home gave no answer at all, or what stands before it says that it is away. */
 const noAnswer = (err) => !err.status || [502, 503, 504].includes(err.status)
 function keepLate(board, { id, was = {}, now }) {
@@ -84,7 +98,7 @@ async function sendLate(cx, board) {
       try {
         // somebody else changed it meanwhile: theirs stays, and words of the person are put beside it
         if (l.meanwhile && i && words) { await post(`/whiteboards/${board}/items`, { kind: 'note', text: words, x: i.x + i.w + 30, y: i.y }); beside++ } else if (l.meanwhile) lost++
-        else await patch(`/whiteboards/${board}/items/${id}`, now)
+        else if (await write(board, { id, was: l.was, now }, i) !== null) beside++
       } catch (err) { if (noAnswer(err) || err.status === 401) return; lost++ }
       notLate(board, id, now)
     }
@@ -169,7 +183,8 @@ async function putAt(cx, kind, p, more = {}) {
   cx.draw()
   if (S.edit) focusEdit(cx, typed); else if (S.placing === typed) S.placing = null
 }
-const focusEdit = (cx, typed = null) => requestAnimationFrame(() => {
+const focusEdit = (cx, typed = null) => { const i = itemOf(cx, S.edit); S.began = i && { id: i.id, text: i.data[i.kind === 'section' ? 'title' : 'text'] ?? '' }; focusSoon(cx, typed) }
+const focusSoon = (cx, typed) => requestAnimationFrame(() => {
   const t = cx.el.querySelector('.wbed')
   if (S.placing === typed) S.placing = null
   if (!t) return
@@ -197,7 +212,7 @@ async function turn(cx, ahead = false) {
         if (!i) throw new Error('It is no longer on this whiteboard.')
         if (Object.keys(from(x)).some((k) => ((k in i ? i[k] : i.data[k]) || null) !== (from(x)[k] || null))) throw new Error('Somebody changed it since, so it stays as it is.')
       }
-      for (const x of sets) await patch(`${at}${x.id}`, to(x))
+      for (const x of sets) await patch(`${at}${x.id}`, inIt(to(x)) ? { ...to(x), saw: inIt(from(x)) } : to(x))
       choose(sets.map((x) => x.id))
     } else {
       // arrows come after what they join, and go before it
@@ -237,12 +252,12 @@ const remove = (cx, list) => {
 }
 /** `was`: how it was before, for Undo. */
 async function saveAll(cx, steps) {
-  const board = S.id; let away = false
+  const board = S.id, kept = []; let away = false
   const ok = await go(cx, async () => {
-    for (const x of steps) try { await patch(`/whiteboards/${board}/items/${x.id}`, x.now); notLate(board, x.id, x.now) } catch (err) { if (!noAnswer(err)) throw err; away = true; keepLate(board, x) }
+    for (const x of steps) try { const beside = await write(board, x, itemOf(cx, x.id)); kept.push(beside === null ? x : { put: beside }); notLate(board, x.id, x.now) } catch (err) { if (!noAnswer(err)) throw err; away = true; keepLate(board, x); kept.push(x) }
     if (away) say('Evoflock can’t be reached. What you change stays here, and is saved once it answers.', { bad: true })
   })
-  if (ok && steps.every((x) => x.was)) did(cx, steps.length > 1 ? { all: steps } : steps[0])
+  if (ok && steps.every((x) => x.was)) did(cx, kept.length > 1 ? { all: kept } : kept[0])
   return ok
 }
 const save = (cx, id, body, was) => saveAll(cx, [{ id, was, now: body }])
@@ -309,12 +324,17 @@ async function put1(cx, d, p) {
 }
 async function endEdit(cx, keep) {
   const id = S.edit, i = itemOf(cx, id), el = cx.el.querySelector('.wbed')
+  const began = S.began?.id === id ? S.began.text : null
+  const as = () => { if (S.ghost) { S.ghost = false; void again(cx) } cx.draw() }
   S.edit = null
-  if (!i || !el || !keep) return cx.draw()
+  if (!i || !el || !keep) return as()
   const text = el.value.trim(), key = i.kind === 'section' ? 'title' : 'text'
-  if (text === (i.data[key] ?? '') || (!text && i.kind !== 'shape')) return cx.draw()
-  const was = { [key]: i.data[key] ?? '' }
+  if (text === (i.data[key] ?? '') || (!text && i.kind !== 'shape')) return as()
+  // how it was when they began: others may have written there while they did
+  const was = { [key]: began ?? i.data[key] ?? '' }
+  if (text === was[key]) return as()
   i.data[key] = text; cx.draw()
+  S.ghost = false
   await save(cx, id, { [key]: text }, was)
 }
 /** What of a thing can run: the version of an app, or the newest kept copy of a page. */
@@ -345,7 +365,10 @@ async function keep(board, id, r) {
   if (text === undefined) return
   if (text.length > MAX_KEPT) { if (!r.large) { r.large = true; say('This app wants to keep more than a whiteboard holds for it, so what you do in it now is not kept.', { bad: true }) } return }
   r.saving = (r.saving ?? 0) + 1
-  try { r.rev = Math.max(r.rev ?? 0, (await put(`/whiteboards/${board}/items/${id}/state`, { state: r.state })).rev) } catch { /* the next one tries again */ }
+  try { r.rev = Math.max(r.rev ?? 0, (await put(`/whiteboards/${board}/items/${id}/state`, { state: r.state, saw: r.rev })).rev); r.tries = 0 } catch (err) {
+    // nothing may follow that would bring it: it is tried again for a while
+    if (noAnswer(err) && (r.tries = (r.tries ?? 0) + 1) < 30 && (S.run.get(id) ?? r) === r) r.t ??= setTimeout(() => keep(board, id, r), 5000)
+  }
   r.saving--
 }
 /** Gives a running app what was kept for it. */

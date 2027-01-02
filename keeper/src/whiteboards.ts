@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, type Life, type People } from './chat.ts'
 import type { Fits, Looked } from './search.ts'
+import { meanwhile, same, seenOf } from './whiteboard-meanwhile.ts'
 import { makeRoom, tableSize, type Placed, type Rect } from './whiteboard-room.ts'
 
 /** Whiteboards: endless surfaces where creatures and their person put notes, shapes with arrows, pictures, documents,
@@ -17,6 +18,8 @@ export const KINDS = ['note', 'text', 'shape', 'line', 'picture', 'doc', 'sectio
 export type ItemKind = typeof KINDS[number]
 export const COLORS = ['yellow', 'pink', 'green', 'blue', 'orange', 'violet', 'grey'] as const
 export const SHAPES = ['box', 'pill', 'diamond', 'oval'] as const
+/** The same put or said again by the same one within this time was sent twice. */
+const AGAIN = 60_000
 export const MAX_ITEMS = 2000
 export const MAX_BOARDS = 500
 const MAX_TITLE = 80, MAX_NOTE = 2000, MAX_DOC = 60_000, MAX_COMMENT = 2000, MAX_ASK = 4000, MAX_COLS = 8, MAX_ROWS = 60, MAX_CELL = 300
@@ -44,7 +47,7 @@ type Table = { title: string; cols: string[]; rows: string[][] }
 /** null: the person. */
 export type Who = Life | null
 export type By = { creature: number | null; name: string | null }
-export type Item = { id: number; kind: ItemKind; x: number; y: number; w: number; h: number; data: Record<string, unknown>; by: By; at: number; changedAt: number; changedBy: By }
+export type Item = { id: number; kind: ItemKind; x: number; y: number; w: number; h: number; data: Record<string, unknown>; by: By; at: number; changedAt: number; changedBy: By; /** just now: somebody else had written in this document meanwhile, and their words are the draft before this one */ beside?: By }
 export type Comment = { id: number; by: By; text: string; at: number }
 export type Thread = { id: number; item: number | null; x: number; y: number; /** it waits for the person's answer */ asks: boolean; done: boolean; words: Comment[] }
 /** A thread with a new comment in it. `told`: those on the whiteboard whom it wakes. */
@@ -87,6 +90,7 @@ CREATE TABLE IF NOT EXISTS changes (n INTEGER PRIMARY KEY, board_id INTEGER NOT 
 CREATE INDEX IF NOT EXISTS changes_board ON changes(board_id, n);
 CREATE TABLE IF NOT EXISTS room_out (board_id INTEGER NOT NULL, creature INTEGER NOT NULL, PRIMARY KEY (board_id, creature));
 CREATE TABLE IF NOT EXISTS seen (board_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (board_id, who, life));
+CREATE TABLE IF NOT EXISTS reads (item_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (item_id, who, life));
 CREATE TABLE IF NOT EXISTS here (board_id INTEGER NOT NULL, who INTEGER NOT NULL, life INTEGER NOT NULL, at INTEGER NOT NULL, x REAL, y REAL, doing TEXT NOT NULL, PRIMARY KEY (board_id, who, life));
 CREATE TABLE IF NOT EXISTS states (id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL REFERENCES boards(id), at INTEGER NOT NULL, things INTEGER NOT NULL, items TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS states_board ON states(board_id, id);
@@ -377,7 +381,7 @@ export class Whiteboards {
       const on = this.membersOf(bid), members = [...new Set(this.all('SELECT creature FROM members WHERE board_id = ?', bid).map((m) => m.creature as number))]
       const things = this.all('SELECT id FROM items WHERE board_id = ?', bid).map((i) => i.id as number)
       this.run('INSERT INTO deleted VALUES (?, ?, ?, ?)', bid, this.now(), this.next('items') - 1, this.next('comments') - 1)
-      for (const t of ['app_states', 'drafts']) this.run(`DELETE FROM ${t} WHERE item_id IN (SELECT id FROM items WHERE board_id = ?)`, bid)
+      for (const t of ['app_states', 'drafts', 'reads']) this.run(`DELETE FROM ${t} WHERE item_id IN (SELECT id FROM items WHERE board_id = ?)`, bid)
       for (const t of ['comments', 'changes', 'states', 'seen', 'here', 'room_out', 'members', 'items']) this.run(`DELETE FROM ${t} WHERE board_id = ?`, bid)
       this.run('DELETE FROM boards WHERE id = ?', bid)
       for (const l of on) this.tell(l, { board: bid, title, text: `Your person deleted the whiteboard ${JSON.stringify(title)}, with everything on it.`, wakes: false })
@@ -479,6 +483,25 @@ export class Whiteboards {
     const r = who === null ? this.board(id) : this.mine(id, who)
     const n = (this.one('SELECT max(n) AS n FROM changes WHERE board_id = ?', r.id as number)?.n as number | null) ?? 0
     this.run('INSERT INTO seen VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET n = excluded.n, at = excluded.at', r.id as number, who?.creature ?? YOU, who?.life ?? 0, n, this.now())
+  }
+  /** What a creature knows of a thing: how it was when it last looked at it or wrote it. Nothing is known from before this was kept. */
+  private known(item: number, who: Life): Record<string, unknown> | undefined { const r = this.one('SELECT data FROM reads WHERE item_id = ? AND who = ? AND life = ?', item, who.creature, who.life); return r && JSON.parse(r.data as string) as Record<string, unknown> }
+  private knows(item: number, who: Who, seen: Record<string, unknown>): void {
+    if (who === null) return
+    const had = this.known(item, who), now = { ...had, ...seen }
+    if (!had || !same(had, now)) this.run('INSERT INTO reads VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data', item, who.creature, who.life, JSON.stringify(now))
+  }
+  /** Who last wrote in it; who only moved it is not asked for. */
+  private writer(r: Row): number { return (this.one("SELECT by FROM changes WHERE board_id = ? AND item_id = ? AND what IN ('put', 'changed') ORDER BY n DESC LIMIT 1", r.board_id as number, r.id as number)?.by ?? r.changed_by) as number }
+  /** Refuses a creature that would take away or write over what it never saw. It is told how it is now, or to look when that is long. */
+  private unseen(r: Row, doing: string): never {
+    const kind = r.kind as ItemKind, data = JSON.parse(r.data as string) as Record<string, unknown>, w = this.writer(r), by = w === YOU ? 'Your person' : this.people.name(w) ?? 'Another one'
+    const all = kind === 'app' ? null : JSON.stringify({ ...data, draft: undefined, ready: undefined, good: undefined }), short = all !== null && all.length <= 4000
+    throw new No(`${by} changed this since you looked at it, so it was not ${doing}. ${short ? `It is now: ${all}. Put both together, or do it again if yours should stand alone.` : 'Look at it with thing, put both together, and do it again.'}`, 409, { unseen: r.id, ...(short ? { now: seenOf(kind, data) } : {}) })
+  }
+  /** Does it; a creature that was refused since it had not seen something knows it from the refusal. */
+  private knowing<T>(who: Who, fn: () => T): T {
+    try { return fn() } catch (err) { if (err instanceof No && typeof err.more.unseen === 'number' && err.more.now) this.knows(err.more.unseen, who, obj(err.more.now)); throw err }
   }
   private touch(id: number): void { this.run('UPDATE boards SET cursor = cursor + 1, changed_at = ? WHERE id = ?', this.now(), id) }
   private note(id: number, who: Who, what: string, item: number | null, label: string, about: number | null = null, was: number | null = null): void {
@@ -584,6 +607,12 @@ export class Whiteboards {
       if ((this.one('SELECT count(*) AS c FROM items WHERE board_id = ? AND gone_at IS NULL', bid)!.c as number) >= MAX_ITEMS) throw new No(`a whiteboard holds up to ${MAX_ITEMS} things; take some away first`, 409)
       const html = kind === 'app' ? pageOf(d.html) : ''
       const data = this.dataOf(kind, kind === 'app' ? { title: d.title, size: html.length } : d, bid)
+      // an answer that was lost on its way makes a creature send the same again: that is no second one
+      if (who !== null && ['note', 'doc', 'table', 'app'].includes(kind)) {
+        const twin = this.all('SELECT * FROM items WHERE board_id = ? AND kind = ? AND by = ? AND life = ? AND at > ? AND gone_at IS NULL', bid, kind, who.creature, who.life, this.now() - AGAIN)
+          .find((t) => t.data === JSON.stringify(data) && (d.x === undefined || t.x === d.x) && (d.y === undefined || t.y === d.y) && (kind !== 'app' || this.one('SELECT text FROM drafts WHERE item_id = ? AND n = 1', t.id as number)?.text === html))
+        if (twin) return this.item(twin)
+      }
       const asked = { w: kind === 'line' ? 0 : d.w === undefined ? SIZE[kind][0] : num(d.w, 'w', 40, 8000), h: kind === 'line' ? 0 : d.h === undefined ? SIZE[kind][1] : num(d.h, 'h', 30, 8000) }
       // a table is as large as its words need, whatever was asked for
       const { w, h } = kind === 'table' ? tableSize(data as Table, d.w === undefined ? 0 : asked.w, true) : asked
@@ -594,6 +623,7 @@ export class Whiteboards {
       if (kind === 'table') this.room(bid, iid, { ...at, w: Math.min(w, asked.w), h: Math.min(h, asked.h) }, d.x === undefined && typeof d.in === 'number' ? d.in : undefined)
       if (kind === 'doc') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, data.text as string, me, now)
       if (kind === 'app') this.run('INSERT INTO drafts VALUES (?, 1, ?, ?, ?, ?)', iid, data.title as string, html, me, now)
+      this.knows(iid, who, seenOf(kind, data))
       this.note(bid, who, 'put', iid, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
       this.isHere(bid, who, `puts ${NAMES[kind]}`, kind === 'line' ? undefined : { x: at.x + w / 2, y: at.y + h / 2 })
       return this.item(this.one('SELECT * FROM items WHERE id = ?', iid)!)
@@ -605,18 +635,33 @@ export class Whiteboards {
     return r
   }
   /** Moves a thing, makes it another size, or changes what it holds. A document whose words change gets a new draft when
-   *  `draft: true` is given; the earlier ones are kept. */
+   *  `draft: true` is given; the earlier ones are kept. What somebody else wrote meanwhile is never lost: a creature is known by
+   *  what it looked at, the person's page sends as `saw` how it was when they began. A table is put together cell by cell; words of
+   *  the person in a document become the next draft; anything else is refused, with who it was. */
   alter(id: unknown, who: Who, item: unknown, d: Record<string, unknown>): Item {
-    return this.tx(() => {
+    return this.knowing(who, () => this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item), kind = r.kind as ItemKind, iid = r.id as number
       this.hands(b, who)
-      const { x, y, w, h, draft, kind: _k, in: _in, html, ...rest } = d
+      const { x, y, w, h, draft: asDraft, kind: _k, in: _in, html, saw, ...given } = d
+      let rest = given, draft = asDraft, beside: By | undefined
       const moved = x !== undefined || y !== undefined || w !== undefined || h !== undefined, told = Object.keys(rest).length > 0 || html !== undefined
       if (!moved && !told) throw new No('say what should change')
       if (kind === 'page' && told) throw new No('this page is as its creature left it; it can only be moved')
       this.keepState(bid)
       const was = JSON.parse(r.data as string) as Record<string, unknown>, now = this.now(), me = who?.creature ?? YOU
       let data = was
+      const seen = who === null ? (typeof saw === 'object' && saw !== null ? seenOf(kind, obj(saw)) : undefined) : this.known(iid, who)
+      if (told && kind === 'app') {
+        if (html !== undefined && who !== null && this.writer(r) !== me && seen?.version !== was.version) this.unseen(r, 'changed')
+      } else if (told && seen) {
+        const m = meanwhile(kind, seen, rest, was)
+        if (!m.over) rest = m.write
+        else if (who !== null) this.unseen(r, 'changed')
+        else if (kind === 'doc') { draft = true; beside = this.by(this.one('SELECT by FROM drafts WHERE item_id = ? AND n = ?', iid, was.draft as number)?.by ?? r.changed_by) }
+        else throw new No(`${this.writer(r) === YOU ? 'You' : this.people.name(this.writer(r)) ?? 'Somebody'} changed it meanwhile.`, 409, { meanwhile: true })
+      }
+      // one that never read a document writes over nobody else's words
+      if (kind === 'doc' && who !== null && rest.text !== undefined && seen?.text === undefined && rest.text !== was.text && was.text !== '' && this.one('SELECT by FROM drafts WHERE item_id = ? AND n = ?', iid, was.draft as number)?.by !== me) this.unseen(r, 'changed')
       if (html !== undefined && kind !== 'app') throw new No('only an app has html')
       if (told && kind === 'app') {
         // every change of the page is a version of its own, and the earlier ones are kept
@@ -636,6 +681,7 @@ export class Whiteboards {
           this.run('INSERT INTO drafts VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET title = excluded.title, text = excluded.text, by = excluded.by, at = excluded.at', iid, n, data.title as string, data.text as string, me, now)
         }
       }
+      if (told) this.knows(iid, who, kind === 'doc' && rest.text === undefined ? { title: data.title } : seenOf(kind, data))
       const nx = x === undefined ? r.x as number : num(x, 'x', -FAR, FAR), ny = y === undefined ? r.y as number : num(y, 'y', -FAR, FAR)
       let nw = kind === 'line' || w === undefined ? r.w as number : num(w, 'w', 40, 8000), nh = kind === 'line' || h === undefined ? r.h as number : num(h, 'h', 30, 8000)
       // the person may make a table as narrow as its words allow; the height always follows
@@ -647,21 +693,25 @@ export class Whiteboards {
       }
       this.run('UPDATE items SET x = ?, y = ?, w = ?, h = ?, data = ?, changed_at = ?, changed_by = ? WHERE id = ?', nx, ny, nw, nh, JSON.stringify(data), now, me, iid)
       if (kind === 'table') this.room(bid, iid, { x: nx, y: ny, w: r.w as number, h: r.h as number })
-      // many small moves by one hand are one line in what changed
+      // many small moves by one hand are one line in what changed, until somebody else has read that line
       const last = this.one('SELECT n, by, what, item_id FROM changes WHERE board_id = ? ORDER BY n DESC LIMIT 1', bid)
       const what = told ? 'changed' : 'moved'
-      if (last && last.by === me && last.what === what && last.item_id === iid) { this.run('UPDATE changes SET at = ? WHERE n = ?', now, last.n as number); this.touch(bid) }
+      if (last && last.by === me && last.what === what && last.item_id === iid && !this.one('SELECT 1 AS y FROM seen WHERE board_id = ? AND who <> ? AND n >= ?', bid, me, last.n as number)) { this.run('UPDATE changes SET at = ? WHERE n = ?', now, last.n as number); this.touch(bid) }
       else this.note(bid, who, what, iid, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
       this.isHere(bid, who, told ? `changes ${NAMES[kind]}` : `moves ${NAMES[kind]}`, kind === 'line' ? undefined : { x: nx + nw / 2, y: ny + nh / 2 })
-      return this.item(this.one('SELECT * FROM items WHERE id = ?', iid)!)
-    })
+      return { ...this.item(this.one('SELECT * FROM items WHERE id = ?', iid)!), ...(beside ? { beside } : {}) }
+    }))
   }
   /** Takes a thing away, with the arrows that went to it. "As it was" can bring it back. */
   remove(id: unknown, who: Who, item: unknown): void {
-    this.tx(() => {
+    this.knowing(who, () => this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item), kind = r.kind as ItemKind, iid = r.id as number
       this.hands(b, who)
       if (kind === 'page' && who !== null) throw new No('only your person can take this page away')
+      if (who !== null && kind !== 'line' && this.writer(r) !== who.creature) {
+        const seen = this.known(iid, who), is = seenOf(kind, JSON.parse(r.data as string) as Record<string, unknown>)
+        if (seen && Object.keys(is).some((k) => seen[k] !== undefined && !same(seen[k], is[k]))) this.unseen(r, 'taken away')
+      }
       this.keepState(bid)
       const now = this.now()
       this.run('UPDATE items SET gone_at = ? WHERE id = ?', now, iid)
@@ -669,7 +719,7 @@ export class Whiteboards {
       const data = JSON.parse(r.data as string) as Record<string, unknown>
       this.note(bid, who, 'removed', null, `${NAMES[kind]}${this.label(kind, data) ? `: ${this.label(kind, data)}` : ''}`)
       this.isHere(bid, who, `takes ${NAMES[kind]} away`)
-    })
+    }))
   }
   /** Puts back a thing that was taken away, with the arrows that went with it: what "Undo" does. */
   putBack(id: unknown, who: Who, item: unknown): Item {
@@ -709,8 +759,9 @@ export class Whiteboards {
     const s = this.one('SELECT state, rev FROM app_states WHERE item_id = ?', r.id as number)
     return { state: (s?.state as string | undefined) ?? null, rev: (s?.rev as number | undefined) ?? 0 }
   }
-  /** Keeps it. The person's app keeps as they work, which is no news; when a creature sets it, those who look see it change. */
-  setAppState(id: unknown, who: Who, item: unknown, state: unknown): number {
+  /** Keeps it. `saw`: what the person's app had last been given, by its count. Theirs stands, and one whose change is gone by it is told;
+   *  a creature is refused when it has not seen what is kept. The person's app keeps as they work, which is no news; when a creature sets it, those who look see it change. */
+  setAppState(id: unknown, who: Who, item: unknown, state: unknown, saw?: unknown): number {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, r = this.thing(bid, item)
       if (r.kind !== 'app') throw new No('only an app keeps a state')
@@ -719,7 +770,10 @@ export class Whiteboards {
       else { if (typeof state !== 'string') throw new No('give the state as JSON text'); try { text = JSON.stringify(JSON.parse(state)) } catch { throw new No('the state of an app is JSON: this could not be read as JSON') } }
       if (text === undefined) throw new No('the state of an app is JSON')
       if (text.length > MAX_KEPT) throw new No(`an app keeps at most ${MAX_KEPT} characters; this is ${text.length}`)
-      const rev = ((this.one('SELECT rev FROM app_states WHERE item_id = ?', r.id as number)?.rev as number | undefined) ?? 0) + 1
+      const had = this.one('SELECT state, rev, by FROM app_states WHERE item_id = ?', r.id as number), rev = ((had?.rev as number | undefined) ?? 0) + 1
+      if (who !== null && had && had.by !== who.creature && had.state !== text && this.known(r.id as number, who)?.rev !== had.rev) throw new No(`${had.by === YOU ? 'Your person' : this.people.name(had.by as number) ?? 'Another one'} changed what is kept in this app since you looked at it, so yours was not kept. Look at it with thing, put both together, and do it again.`, 409)
+      if (who === null && had && had.by !== YOU && typeof saw === 'number' && saw < (had.rev as number) && had.state !== text) for (const l of this.membersOf(bid)) if (l.creature === had.by) this.tell(l, { board: bid, title: b.title as string, text: `What you had set in the app ${JSON.stringify((JSON.parse(r.data as string) as { title: string }).title)} (number ${r.id}) of the whiteboard ${JSON.stringify(b.title)} was lost: your person was using it at that moment, and theirs was kept. Look at it before you set it again.`, wakes: false })
+      this.knows(r.id as number, who, { rev })
       this.run('INSERT INTO app_states VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, rev = excluded.rev, by = excluded.by, at = excluded.at', r.id as number, text, rev, who?.creature ?? YOU, this.now())
       if (who !== null) { this.note(bid, who, 'changed', r.id as number, `what is in the app: ${(JSON.parse(r.data as string) as { title: string }).title}`); this.isHere(bid, who, 'changes what is in an app') }
       return rev
@@ -754,6 +808,9 @@ export class Whiteboards {
     return this.tx(() => {
       const b = this.mine(id, who), bid = b.id as number, text = words(d.text, MAX_COMMENT, 'the comment'), now = this.now(), me = who?.creature ?? YOU
       this.hands(b, who)
+      const twin = who === null ? undefined : this.one('SELECT root FROM comments c WHERE NOT EXISTS (SELECT 1 FROM comments o WHERE o.root = c.root AND o.id > c.id) AND board_id = ? AND by = ? AND life = ? AND text = ? AND at > ? AND (root = ? OR (? IS NULL AND root = id AND item_id IS ?)) ORDER BY id DESC LIMIT 1', bid, me, who?.life ?? 0, text, now - AGAIN, typeof d.thread === 'number' ? d.thread : null, typeof d.thread === 'number' ? d.thread : null, typeof d.item === 'number' ? d.item : null)
+      // the same words again on the same thing: the answer to the first was lost on its way
+      if (twin) return { ...this.threads(bid).find((t) => t.id === twin.root)!, told: [] }
       let root: number, on: Row | undefined
       const wake = this.named(bid, text)
       if (d.thread !== undefined) {
@@ -885,13 +942,15 @@ export class Whiteboards {
   // ---- as a creature reads it
   /** A whiteboard in words, for one that cannot see it: what lies where, in which section, and what was said. */
   told(id: unknown, who: Life): string {
-    const v = this.get(id, who)!, lines: string[] = []
+    const v = this.get(id, who)!, reader = who, lines: string[] = []
     const inside = (i: Item) => v.items.find((s) => s.kind === 'section' && i.kind !== 'section' && i.x >= s.x && i.y >= s.y && i.x + i.w <= s.x + s.w && i.y + i.h <= s.y + s.h)
     const one = (i: Item): string => {
       const d = i.data, who = i.by.creature === null ? 'your person' : i.by.name ?? 'another one', at = i.kind === 'line' ? '' : ` at ${Math.round(i.x)},${Math.round(i.y)} size ${Math.round(i.w)}x${Math.round(i.h)}`
       const body = i.kind === 'note' ? `note (${d.color}): ${d.text}` : i.kind === 'text' ? `text: ${d.text}` : i.kind === 'shape' ? `${d.shape}: ${d.text}` : i.kind === 'line' ? `arrow from ${d.from} to ${d.to}${d.label ? ` (${d.label})` : ''}`
         : i.kind === 'picture' ? `picture ${JSON.stringify(d.name)}${d.caption ? `: ${d.caption}` : ''} (file ${d.file})` : i.kind === 'doc' ? `document ${JSON.stringify(d.title)}, draft ${d.draft}, ${(d.text as string).length} characters (read it with whiteboard_look and thing)`
         : i.kind === 'table' ? `table ${JSON.stringify(d.title)}: ${(d.cols as string[]).join(' | ')}${(d.rows as string[][]).map((r) => `\n      ${r.join(' | ')}`).join('')}` : i.kind === 'page' ? 'a page its creature made for itself' : i.kind === 'app' ? `app ${JSON.stringify(d.title)}, version ${d.version}, ${d.size} characters of HTML (read it with look and thing)` : ''
+      // of a document only its name is told here, and of an app that it is there
+      if (i.kind === 'doc') this.knows(i.id, reader, { title: d.title }); else if (i.kind !== 'app' && i.kind !== 'page') this.knows(i.id, reader, seenOf(i.kind, d))
       return `  [${i.id}] ${body}${at}, by ${who}`
     }
     lines.push(`Whiteboard ${v.id}: ${JSON.stringify(v.title)}${v.about ? ` (${v.about})` : ''}. On it: ${v.members.map((m) => m.name ?? `number ${m.creature}`).join(', ') || 'nobody'} and your person.`)
@@ -918,10 +977,12 @@ export class Whiteboards {
   thingTold(id: unknown, who: Life, item: unknown): string {
     const b = this.mine(id, who), i = this.item(this.thing(b.id as number, item))
     if (i.kind === 'app') {
-      const kept = this.appState(id, who, item).state
+      const { state: kept, rev } = this.appState(id, who, item)
+      this.knows(i.id, who, { ...seenOf('app', i.data), rev })
       return `App [${i.id}] ${JSON.stringify(i.data.title)}, version ${i.data.version}.${kept === null ? ' Nothing was kept in it yet.' : `\nWhat was made in it and kept (its state, as JSON${kept.length > 30_000 ? `; the first 30000 of ${kept.length} characters` : ''}):\n${kept.slice(0, 30_000)}`}\nIts page:\n${this.appPage(id, who, item)?.html ?? ''}`
     }
     delete i.data.fit
+    this.knows(i.id, who, seenOf(i.kind, i.data))
     return i.kind === 'doc' ? `Document [${i.id}] ${JSON.stringify(i.data.title)}, draft ${i.data.draft}:\n${i.data.text}${this.saidOn(b.id as number, i.id)}` : JSON.stringify({ id: i.id, kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, ...i.data })
   }
 }

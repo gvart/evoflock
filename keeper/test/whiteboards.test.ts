@@ -66,6 +66,7 @@ test('things are put, find a free place, change, and go with their arrows', () =
   assert.deepEqual(now.items.filter((i) => i.kind === 'note').map((i) => [i.x, i.y]), [[1030, 130], [c.x + 1000, 130]])
   assert.equal(w.all.alter(b, w.me(2), a.id, { text: 'A very old keeper' }).data.color, 'pink')
   no(() => w.all.alter(b, w.me(2), a.id, {}), /what should change/)
+  w.all.thingTold(b, w.me(1), a.id)
   w.all.remove(b, w.me(1), a.id)
   assert.deepEqual(w.all.get(b, null)!.items.map((i) => i.id), [s.id, c.id, out.id], 'the arrow went with it')
   const all = w.all.get(b, null)!.items.length
@@ -105,6 +106,7 @@ test('an app is one page; each change is a version, and its page is not handed o
   // back to the first one, and the next change does not write over the second
   assert.equal(w.all.alter(b, null, a.id, { version: 1 }).data.version, 1)
   no(() => w.all.alter(b, null, a.id, { version: 9 }), /no such version/, 404)
+  w.all.thingTold(b, w.me(1), a.id)
   assert.equal(w.all.alter(b, w.me(1), a.id, { html: '<h1>three</h1>' }).data.version, 3)
   assert.equal(w.all.appPage(b, null, a.id, 2)!.html, '<h1>two</h1>')
   no(() => w.all.alter(b, w.me(1), w.all.put(b, w.me(1), { kind: 'note', text: 'n' }).id, { html: '<p>' }), /only an app has html/)
@@ -149,6 +151,7 @@ test('a comment of the person that names nobody wakes the one it concerns, who i
   // it answers there, which wakes nobody; the next word of the person wakes it again
   assert.deepEqual(w.all.comment(b, w.me(2), { thread: t.id, text: 'Longer now.' }).told, [])
   assert.deepEqual(w.all.comment(b, null, { thread: t.id, text: 'Better.' }).told, [2])
+  w.all.thingTold(b, w.me(3), doc.id)
   w.all.alter(b, w.me(3), doc.id, { text: 'The lamp turns. The sea is dark.' })
   assert.deepEqual(w.all.comment(b, null, { item: doc.id, text: 'Good.' }).told, [3], 'who changed it last')
   assert.deepEqual(w.all.comment(b, null, { item: doc.id, text: 'Good.' }, [3]).told, [2], 'one that may not comment cannot answer')
@@ -393,4 +396,84 @@ test('a table is as large as its words need, whoever makes or changes it, and so
   assert.ok(old.h > 120 && old.w > 300)
   assert.ok(!JSON.stringify(again.told(b, w.me(1))).includes('fit'))
   again.close()
+})
+
+// ---- several at once
+const shared = () => { const w = world(), id = w.all.create({ title: 'Plan', team: [1, 2] }, null).id; return { ...w, id, a: w.me(1), b: w.me(2), look: (who: Life, thing?: number) => (thing === undefined ? w.all.told(id, who) : w.all.thingTold(id, who, thing)), at: (n: number) => w.all.get(id, null)!.items.find((i) => i.id === n)! } }
+
+test('nobody writes over words of another they never saw', () => {
+  const w = shared(), n = w.all.put(w.id, w.a, { kind: 'note', text: 'a storm' }).id
+  w.look(w.b)
+  w.all.alter(w.id, w.a, n, { text: 'a storm at night' })
+  no(() => w.all.alter(w.id, w.b, n, { text: 'a calm sea' }), /Alba changed this since you looked.*a storm at night/, 409)
+  assert.equal(w.at(n).data.text, 'a storm at night')
+  // it knows now, so the same again is meant
+  w.all.alter(w.id, w.b, n, { text: 'a calm sea' })
+  // another colour or place does not touch the words
+  w.all.alter(w.id, w.a, n, { color: 'pink', x: 5 })
+  assert.deepEqual([w.at(n).data.text, w.at(n).data.color], ['a calm sea', 'pink'])
+  // what the person wrote is not taken away by one that never read it
+  w.all.alter(w.id, null, n, { text: 'keep this' })
+  no(() => w.all.remove(w.id, w.b, n), /Your person changed this.*not taken away/, 409)
+  w.all.remove(w.id, w.b, n)
+  // the person's page says how it was when they began
+  const m = w.all.put(w.id, w.a, { kind: 'note', text: 'one' }).id
+  w.all.alter(w.id, w.a, m, { text: 'two' })
+  no(() => w.all.alter(w.id, null, m, { text: 'mine', saw: { text: 'one' } }), /Alba changed it meanwhile/, 409)
+  w.all.alter(w.id, null, m, { text: 'mine', saw: { text: 'two' } })
+  assert.equal(w.at(m).data.text, 'mine')
+})
+
+test('a table two write in is put together, cell by cell', () => {
+  const w = shared(), t = w.all.put(w.id, w.a, { kind: 'table', title: 'Scenes', cols: ['Scene', 'Who', 'State'], rows: [['1', '', ''], ['2', '', '']] }).id
+  w.look(w.b)
+  w.all.alter(w.id, w.a, t, { rows: [['1', 'Alba', ''], ['2', '', ''], ['3', '', '']] })
+  w.all.alter(w.id, w.b, t, { rows: [['1', '', 'done'], ['2', 'Moss', ''], ['4', '', '']] })
+  assert.deepEqual(w.at(t).data.rows, [['1', 'Alba', 'done'], ['2', 'Moss', ''], ['3', '', ''], ['4', '', '']])
+  const saw = { title: 'Scenes', cols: ['Scene', 'Who', 'State'], rows: w.at(t).data.rows }
+  w.look(w.a); w.all.alter(w.id, w.a, t, { rows: [['1', 'Pip', 'done'], ['2', 'Moss', ''], ['3', '', ''], ['4', '', '']] })
+  w.all.alter(w.id, null, t, { ...saw, rows: [['1', 'Alba', 'done'], ['2', 'Moss', 'late'], ['3', '', ''], ['4', '', '']], saw })
+  assert.deepEqual((w.at(t).data.rows as string[][]).slice(0, 2), [['1', 'Pip', 'done'], ['2', 'Moss', 'late']])
+  no(() => w.all.alter(w.id, null, t, { ...saw, rows: [['1', 'Fern', 'done'], ['2', 'Moss', ''], ['3', '', ''], ['4', '', '']], saw }), /meanwhile/, 409)
+})
+
+test('a document written in by two keeps the words of both', () => {
+  const w = shared(), d = w.all.put(w.id, w.a, { kind: 'doc', title: 'Script', text: 'Act one' }).id
+  // a look at the whole whiteboard does not show its words
+  w.look(w.b)
+  no(() => w.all.alter(w.id, w.b, d, { text: 'Mine' }), /Alba changed this/, 409)
+  w.look(w.b, d); w.all.alter(w.id, w.b, d, { text: 'Act one, longer' })
+  const saw = { title: 'Script', text: 'Act one' }, i = w.all.alter(w.id, null, d, { title: 'Script', text: 'Act one, by me', saw })
+  assert.deepEqual([i.data.draft, i.beside?.name], [2, 'Moss'])
+  assert.deepEqual(w.all.drafts(w.id, null, d).map((x) => x.text), ['Act one, by me', 'Act one, longer'])
+  // only its name was changed: the words of the other stay
+  w.look(w.a, d); w.all.alter(w.id, w.a, d, { text: 'Act two' })
+  const j = w.all.alter(w.id, null, d, { title: 'The script', text: 'Act one, by me', saw: { title: 'Script', text: 'Act one, by me' } })
+  assert.deepEqual([j.data.title, j.data.text, j.data.draft, j.beside], ['The script', 'Act two', 2, undefined])
+})
+
+test('an app used by the person and changed by two', () => {
+  const w = shared(), p = w.all.put(w.id, w.a, { kind: 'app', title: 'Game', html: '<p>one</p>' }).id
+  w.look(w.b)
+  no(() => w.all.alter(w.id, w.b, p, { html: '<p>b</p>' }), /Look at it with thing/, 409)
+  w.look(w.b, p); w.all.alter(w.id, w.b, p, { html: '<p>b</p>' })
+  assert.equal(w.at(p).data.version, 2)
+  w.all.setAppState(w.id, null, p, { score: 3 })
+  no(() => w.all.setAppState(w.id, w.b, p, '{"score":0}'), /Your person changed what is kept/, 409)
+  w.look(w.b, p); const rev = w.all.setAppState(w.id, w.b, p, '{"score":0}'); w.told.splice(0)
+  w.all.setAppState(w.id, null, p, { score: 4 }, rev - 1)
+  assert.deepEqual(w.told.map((t) => [t.to, t.wakes, /was lost/.test(t.text)]), [[2, false, true]])
+  w.all.setAppState(w.id, null, p, { score: 5 }, rev + 1)
+  assert.equal(w.told.length, 1)
+})
+
+test('what is sent twice is there once, and a change after a look is news', () => {
+  const w = shared(), put = () => w.all.put(w.id, w.a, { kind: 'note', text: 'once' }).id, n = put()
+  assert.equal(put(), n)
+  w.now.t += 2 * MIN; assert.notEqual(put(), n)
+  const say = () => w.all.comment(w.id, w.b, { item: n, text: 'nice' }); say(); say()
+  assert.equal(w.all.get(w.id, null)!.threads[0]!.words.length, 1)
+  w.all.alter(w.id, w.a, n, { text: 'twice' }); w.all.see(w.id, w.b)
+  w.all.alter(w.id, w.a, n, { text: 'three times' })
+  assert.equal(w.all.list(w.b)[0]!.fresh, 1)
 })

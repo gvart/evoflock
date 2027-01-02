@@ -468,6 +468,7 @@ test('what is made in an app is kept: it is there again after Stop, and what its
   await page.getByRole('button', { name: 'Run it' }).click()
   await expect(frame.locator('output')).toHaveText('m1 m2')
   // its maker changes what is in it
+  w.thingTold(id, me(1), app.id)
   w.setAppState(id, me(1), app.id, '{"marks":["m1","m2","from Alba"]}')
   await expect(frame.locator('output')).toHaveText('m1 m2 from Alba', { timeout: 12_000 })
   // stopped right after a press: that press is kept too
@@ -762,4 +763,39 @@ test('long words on a note get smaller until all of them are seen; on a phone ev
   await expect(p).toHaveCount(1)
   expect(wrong).toEqual([])
   w.close()
+})
+
+test('what an agent writes while the person writes is not lost, and neither is theirs', async ({ page }) => {
+  await enter(house, page, '#/whiteboards')
+  const { w, me } = agents()
+  try {
+    const id = w.create({ title: 'Both at once', team: [1, 2] }, null).id
+    const note = w.put(id, me(1), { kind: 'note', text: 'A storm', x: 0, y: 0 }).id, gone = w.put(id, me(1), { kind: 'note', text: 'A whale', x: 0, y: 250 }).id
+    const doc = w.put(id, me(1), { kind: 'doc', title: 'Script', text: 'Act one', x: 500, y: 0 }).id, table = w.put(id, me(1), { kind: 'table', title: 'Scenes', cols: ['Scene', 'Who'], rows: [['1 | 2', ''], ['3', '']], x: 1200, y: 0 }).id
+    await open(page, `#/whiteboards/${id}`)
+    const thing = (n: number) => page.locator(`[data-item="${n}"]`), now = (n: number) => w.get(id, null)!.items.find((i) => i.id === n)?.data
+    const box = page.locator('.wbed')
+    await thing(note).dblclick(); await expect(box).toBeFocused(); await box.fill('My storm')
+    w.alter(id, me(1), note, { text: 'A storm at night' })
+    await box.blur()
+    await expect.poll(() => w.get(id, null)!.items.filter((i) => i.kind === 'note').map((i) => i.data.text).sort()).toEqual(['A storm at night', 'A whale', 'My storm'])
+    await expect(page.getByText('Your words lie beside it.')).toBeVisible()
+    await thing(gone).dblclick(); await expect(box).toBeFocused(); await box.fill('A whale, mine')
+    w.remove(id, me(1), gone)
+    // the page hears of it while they still write
+    await page.waitForResponse((r) => r.url().includes(`/api/whiteboards/${id}?cursor`) && r.ok()); await expect(box).toHaveValue('A whale, mine')
+    await box.blur()
+    await expect.poll(() => now(gone)?.text).toBe('A whale, mine')
+    await thing(doc).dblclick(); await page.getByRole('button', { name: 'Write in it' }).click(); await page.getByLabel('Its words').fill('Act one, by me')
+    w.alter(id, me(1), doc, { text: 'Act one, longer' })
+    await page.getByRole('button', { name: 'Keep', exact: true }).click()
+    await expect(page.getByText(/wrote in it meanwhile/)).toBeVisible()
+    expect(w.drafts(id, null, doc).map((d) => d.text)).toEqual(['Act one, by me', 'Act one, longer'])
+    await thing(table).dblclick(); const rows = page.getByLabel('Its rows')
+    await expect(rows).toHaveValue('Scene | Who\n1 \\| 2 | \n3 | ')
+    await rows.fill('Scene | Who\n1 \\| 2 | me\n3 | ')
+    w.alter(id, me(1), table, { rows: [['1 | 2', ''], ['3', 'Alba']] })
+    await page.getByRole('button', { name: 'Keep', exact: true }).click()
+    await expect.poll(() => now(table)?.rows).toEqual([['1 | 2', 'me'], ['3', 'Alba']])
+  } finally { w.close() }
 })
