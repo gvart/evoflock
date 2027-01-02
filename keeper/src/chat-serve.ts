@@ -1,9 +1,9 @@
 import { readWants } from './wants.ts'
 import { readRoom } from './room.ts'
-import { createReadStream, createWriteStream, renameSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { Barred, type Gate } from './access-gate.ts'
@@ -12,6 +12,7 @@ import { Chat, No, type BrainWord, type FileRef, type Life, type People } from '
 import { pathsOf, readRegistry, type Roots } from './creatures.ts'
 import { cleanName } from './brain-as.ts'
 import { canvasPath } from './canvas-serve.ts'
+import { howIs } from './role-serve.ts'
 import { roleNameOf } from './role-names.ts'
 import { draftName } from './genomes.ts'
 import { readLives } from './lives.ts'
@@ -199,6 +200,12 @@ export function peopleOf(o: { ids(): number[]; /** its keeper's folder and its b
     comes(id) {
       const p = o.place(id), l = last(id), t = p && l?.diedAt === null && !l.copyOf ? readOnTask(p.keeper, l.lifeId) : null
       return t && { agents: t.agents === true }
+    },
+    off(id) {
+      const p = o.place(id), l = last(id)
+      if (!p || l?.diedAt !== null) return false
+      const t = readOnTask(p.keeper, l.lifeId)
+      return ['paused', 'stopped'].includes(howIs(p.brain, t ? t.held === true : existsSync(join(dirname(p.brain), 'control', 'pause')), o.clock(), t?.ready).state)
     },
     room(id) { const p = id === 1 ? null : o.place(id); return p ? readRoom(p.keeper) : null },
     wants(id) {

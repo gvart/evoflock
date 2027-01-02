@@ -5,7 +5,7 @@ import { chatState } from './lib/chat-state.js'
 import { suggestions } from './lib/suggest.js'
 import { answersLine } from './lib/whom.js'
 import { aloud, answering, canWake, choices, didCard, others, quote, wakeNow, firstSeen, freshFrom, fromFirst, goesOn, lastSaid, newLine, votes } from './lib/chat-parts.js'
-import { field, strands, tools, tray } from './lib/compose.js'
+import { briefly, field, strands, tools, tray } from './lib/compose.js'
 import { copyText } from './lib/copy.js'
 import { media } from './lib/media.js'
 import { rich } from './lib/rich.js'
@@ -131,7 +131,7 @@ function panel() {
   return html`<div class="ldt" key=${`t${r.id}`}><div><b>${roomName(r)}</b><span>${how(r)}</span></div>${c && canWake(c) ? html`<button type="button" class="wk" onclick=${() => wakeNow(c)}>Wake it now</button>` : ''}<a href=${href('talk', { sub: r.id })} aria-label="Open it large" data-tip="Open it large" onclick=${() => shut(false)}>${icon(BIG)}</a>${closer()}</div>
 <div class="ldl" key=${`l${r.id}`} tabindex="0" role="log" aria-live="polite" aria-label="What was said" onscroll=${(e, el) => rolled(r.id, el)}>${!l ? html`<div class="sk" style="height:60px"></div>` : l.length || asks.length ? withAsks(l.length ? shownOf(l) : [], asks) : html`<p class="sm">Nobody has said anything yet.</p>`}</div>
 <div class="ldc" key=${`c${r.id}`}>${fromFirst(S, r.id, (id) => toNew(r.id, id))}${chatState(r)}${suggestions(r.id)}${answersLine(r)}${d.about ? tag(`About “${d.about}”`, () => { d.about = '' }) : ''}${d.answers && !B.ours ? answering(chat.words.get(r.id)?.find((m) => m.id === d.answers), seek, () => { d.answers = null; again() }) : ''}${d.only !== null ? tag(`Only to ${nameOf(byId(d.only)) || 'one of them'}`, () => { d.only = null }) : ''}${d.edit ? tag('Saying it better', () => endEdit(r.id)) : ''}
-<form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${B.html}${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: B.hint ?? `${c ? 'Say something to' : 'Write in'} ${c ? nameOf(c) : roomName(r)}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}${strands(S, r)}</form></div>`
+<form ondragover=${(e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) e.preventDefault() }} ondrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); void bringFiles(r.id, e.dataTransfer.files) } }} onsubmit=${(e) => { e.preventDefault(); void go(r.id) }}>${B.html}${tray(r.id, paint)}${S.voice ? voiceRow(S, () => typing()) : html`${field({ S, id: 'ldq', room: r.id, label: 'Your words', holds: B.hint ?? `${c ? 'Say something to' : 'Write in'} ${c ? nameOf(c) : briefly(roomName(r))}`, draw: paint, send: () => void go(r.id) })}${tools({ S, room: r.id, draw: paint })}`}${strands(S, r)}</form></div>`
 }
 /** What a card needs of the place it stands in. */
 const CARDS = { draw: () => paint(), href, talkTo: ({ creature: id }) => { const r = roomWith(id); if (r) openHead(id_(r)) } }

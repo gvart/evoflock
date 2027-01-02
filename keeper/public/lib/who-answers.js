@@ -34,18 +34,21 @@ function named(text, members) {
   return some.length === 1 ? some : []
 }
 
-/** {ids, why}; why: 'all' (they were all asked), 'answers' (to words of that one), 'named', 'goes on' (with the one who spoke last), 'lead'. */
-export function whoAnswers({ text, members, lead, last = null, answers = null, poll = false, now }) {
+/** {ids, why}; why: 'all' (they were all asked), 'answers' (to words of that one), 'named', 'goes on' (with the one who spoke last), 'lead', 'for' (for the one who leads, who can't). `off`: those who
+ *  begin nothing now, as they are on pause or their program does not run: nobody's turn falls to them while another one is there. */
+export function whoAnswers({ text, members, lead, last = null, answers = null, poll = false, off = [], now }) {
   const all = members.map((m) => m.id), here = (l) => all.filter((id) => l.some((x) => String(x) === String(id)))
   if (poll || all.length < 2 || ALL.some((re) => re.test(text))) return { ids: all, why: 'all' }
+  const up = (l) => l.filter((id) => !off.some((x) => String(x) === String(id)))
   const by = here(named(text, members))
   if (by.length) return { ids: by, why: 'named' }
   // an answer to an agent is for that one, and one to words of the person for those who had these
   const to = answers && here(answers.creature === null ? answers.to ?? [] : [answers.creature])
   if (to?.length) return { ids: to, why: 'answers' }
   // what an agent said to another one is no talk with the person
-  const on = last && last.creature !== null && !last.to && now - last.at < GOES_ON ? here([last.creature]) : []
+  const on = last && last.creature !== null && !last.to && now - last.at < GOES_ON ? up(here([last.creature])) : []
   if (on.length) return { ids: on, why: 'goes on' }
   const one = here([lead])
-  return { ids: one.length ? one : all.slice(0, 1), why: 'lead' }
+  const turn = one.length ? one : all.slice(0, 1), rest = up(turn).length ? [] : up(all).slice(0, 1)
+  return rest.length ? { ids: rest, why: 'for' } : { ids: turn, why: 'lead' }
 }

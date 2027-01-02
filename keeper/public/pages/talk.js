@@ -15,7 +15,7 @@ import { reportCard } from '../lib/work-card.js'
 import { colourOf, creature } from '../lib/creature.js'
 import { face, faces as FACES, faceSays } from '../lib/faces.js'
 import { suggestions } from '../lib/suggest.js'
-import { field, FILM, PIC, strands, tools, tray } from '../lib/compose.js'
+import { briefly, field, FILM, PIC, strands, tools, tray } from '../lib/compose.js'
 import { copyText } from '../lib/copy.js'
 import { byId, house, isCard, nameOf, stateOf } from '../lib/house.js'
 import { media, openFile } from '../lib/media.js'
@@ -250,7 +250,7 @@ const whom = (r) => html`<span class="cmf" aria-hidden="true">${(r.kind === 'one
 function composer(cx, S, r) {
   const B = boxOf(cx, S, r.id), d = draftOf(r.id), phone = isPhone(), re = d.answers && chat.words.get(r.id)?.find((m) => m.id === d.answers), again = () => { cx.draw(); box(cx) }, onlyTo = d.only === null ? '' : r.members?.find((m) => String(m.creature) === String(d.only))?.name ?? 'one of them'
   const tag = (text, drop) => html`<button type="button" class="tgx" aria-label=${`${text}, take it away`} onclick=${() => { drop(); again() }}><span class="el">${text}</span>${icon('close', 14, 2.2)}</button>`
-  const to = d.edit ? 'Say it better' : B.hint ? B.hint : d.only !== null ? `Only ${onlyTo} gets this` : r.kind === 'one' ? `Write to ${roomName(r)}` : `Write in ${placeOf(r.id)?.name ?? roomName(r)}`
+  const to = d.edit ? 'Say it better' : B.hint ? B.hint : d.only !== null ? `Only ${onlyTo} gets this` : r.kind === 'one' ? `Write to ${roomName(r)}` : `Write in ${briefly(placeOf(r.id)?.name ?? roomName(r))}`
   const after = () => { Object.assign(S, { fresh: Infinity, at: null, cat: null, card: null, seek: null, go: 'end' }); saidThere(S); cx.draw() }
   const go_ = async () => { S.at = null; S.seen = false; S.stay.end = true; const was = S.wait?.key; if (await B.send(() => sendDraft(r.id))) { const more_ = S.wait.key !== was || !!B.hint; after(); if (more_) S.wait.was = true; cx.draw() } box(cx) }
   const key = (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !d.text) { e.preventDefault(); step(cx, e.key === 'ArrowUp' ? -1 : 1) } else if (e.key === 'Escape' && (d.edit || d.answers || d.about || d.only !== null)) { e.preventDefault(); e.stopPropagation(); if (d.edit) endEdit(r.id); else Object.assign(d, { answers: null, about: '', only: null }); cx.draw() } }

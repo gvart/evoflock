@@ -31,6 +31,10 @@ test('words go on with the one who spoke last, and an answer is for whose words 
   assert.deepEqual(ids('why?', { last, answers: { creature: 4, to: null, at: 1 } }), [4])
   assert.deepEqual(ids('I mean the other one', { answers: { creature: null, to: [3], at: 1 } }), [3])
   assert.deepEqual(whoAnswers({ text: 'hi', members: TEAM.slice(1), lead: 1, now: T0 }).ids, [2], 'the one who leads is gone')
+  // one on pause, or whose program does not run, is nobody's turn while another is there; who is named is asked all the same
+  const off = (l: number[], x = {}) => whoAnswers({ text: 'hi', members: TEAM, lead: 1, off: l, now: T0, ...x })
+  assert.deepEqual([off([1]), off([1, 2, 3, 4]), off([2])], [{ ids: [2], why: 'for' }, { ids: [1], why: 'lead' }, { ids: [1], why: 'lead' }])
+  assert.deepEqual([off([2], { last }).ids, off([2], { text: 'Moss, hi' }).ids, off([2], { text: '@all hi' }).ids.length], [[1], [2], 4])
 })
 
 function world() {

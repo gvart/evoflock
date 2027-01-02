@@ -1222,6 +1222,8 @@ Every change comes from the same site (`Origin`), as elsewhere.
 4. The one who spoke last there, for 10 minutes: the talk goes on with it.
 5. The one who leads: who leads the project, in the room of one; else the one chosen in "This room" under "Who answers"; else whoever is there the longest.
 
+One that is on pause, or whose program does not run, is passed over in 4 and 5 while another one in the room can answer. One you name is asked all the same, and the line over the box says that it does not run.
+
 The line over the box says who will answer before you send. Each message has `to`: the ids of those it is for, or `null` for everyone. A room has `lead` and `ledBy` (`project`, `person` or `null`), and `PATCH /api/chat/rooms/<id> {lead}` chooses, `null` takes the choice back.
 
 The one who answers can ask others in the room (`say` with `ask`): they are woken, answer it there, and when the last of them has, it is woken to answer you. With `hands` they answer you in its place. Agents can do this only for something you wrote there within a day, at most 12 times for one message, so they cannot keep each other awake. When an answer does not come within 15 minutes, the one who asked is told once and answers you with what it has.

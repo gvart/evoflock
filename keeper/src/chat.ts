@@ -47,6 +47,7 @@ export type People = {
   /** what one without a name goes by: its role (role-names.ts) */ role?(id: number): string | null
   /** the name in the file it was woken from, which its person may have changed; null for one that came from no file */ bornAs?(id: number): string | null
   life(id: number): { id: number; /** null when that is not known here */ bornAt: number | null; alone: boolean; /** a copy of another one: it hears of no room */ copy?: true } | null | undefined
+  /** it begins nothing now: on pause, or its program does not run */ off?(id: number): boolean
   /** null for one that lives here all the time; `agents`: others here may call it, too (on-task.ts) */ comes?(id: number): { agents: boolean } | null
   /** what its file said it has to have for its work (wants.ts); null for nothing */ wants?(id: number): Wants | null
   /** GB of memory its container may use; null for one that lives on the computer itself */ room?(id: number): number | null
@@ -445,7 +446,7 @@ export class Chat {
     if (all.length < 2) return null
     const before = (w: Row | null | undefined) => (w ? { creature: w.creature === PERSON ? null : w.creature as number, to: this.forOf(w), at: w.at as number } : null)
     const last = this.one("SELECT * FROM words WHERE room_id = ? AND kind = 'said' AND gone_at IS NULL AND only_to IS NULL ORDER BY id DESC LIMIT 1", room.id as number)
-    const { ids, why } = whoAnswers({ text, members: all.map((l) => ({ id: l.creature, name: this.toPerson(this.nameFor(l.creature), l.creature, l.life) })), lead: this.leadOf(room).lead, last: before(last), answers: before(answers), poll, now: this.now() })
+    const { ids, why } = whoAnswers({ text, members: all.map((l) => ({ id: l.creature, name: this.toPerson(this.nameFor(l.creature), l.creature, l.life) })), lead: this.leadOf(room).lead, last: before(last), answers: before(answers), poll, off: all.map((l) => l.creature).filter((i) => this.people.off?.(i)), now: this.now() })
     return why === 'all' ? null : ids
   }
   /** The owner's words because of which this one may ask others there: the newest that were for it, or that one was asked about. */
