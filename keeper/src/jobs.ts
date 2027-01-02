@@ -32,7 +32,7 @@ export type RunView = {
 export type Came = { start: number; /** the owner's name for it */ name: string; title: string; text: string; link: string | null }
 export type JobView = {
   id: number; text: string; files: FileRef[]; who: Who; /** why this one, when the owner let the app choose */ fit: string | null; /** null: the owner gave it */ came: Came | null; /** the agent here that called this one for it */ by: Who | null; createdAt: number; state: JobState
-  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; nextAt: number | null; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
+  group: 'needs' | 'working' | 'done' | 'repeating'; repeat: Repeat | null; /** of one that repeats */ series: 'on' | 'paused' | 'stopped' | null; /** of one that repeats: nobody is at it now, so it can be done once between its times */ once?: true; nextAt: number | null; runs: number; /** of all its times together */ cost: JobCost | null; run: RunView | null
 }
 /** In dollars. `counted` is false when some of it was done on a plan, or by a model without a price: that is not in `usd`. `week`: the part of a plan's week it took. */
 export type JobCost = { usd: number; counted: boolean; week?: number }
@@ -199,7 +199,7 @@ export class Jobs {
     return {
       id: j.id, text: j.text, files: JSON.parse(j.files) as FileRef[], who: this.who({ creature: j.who, life: j.life }, j.name), fit: j.fit, came: cameOf(j), by: j.by_who === null ? null : this.who(callerOf(j)!, j.by_name), createdAt: j.created_at, state,
       group: needs ? 'needs' : repeat ? 'repeating' : state === 'later' || OPEN.includes(state as RunState) ? 'working' : 'done',
-      repeat, series: repeat ? j.series : null, nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
+      repeat, series: repeat ? j.series : null, ...(repeat && !(r && OPEN.includes(r.state)) ? { once: true as const } : {}), nextAt: j.next_at, runs: (this.one('SELECT count(*) AS n FROM runs WHERE job = ?', j.id) as { n: number }).n, cost: this.costOf('job', j.id), run: r ? this.runView(r) : null,
     }
   }
   /** All that are not over, all that repeat, and the newest of the others. */
@@ -495,6 +495,16 @@ export class Jobs {
   pause(id: unknown): JobView { return this.seriesTo(id, 'paused') }
   stop(id: unknown): JobView { return this.seriesTo(id, 'stopped') }
   goOn(id: unknown): JobView { return this.seriesTo(id, 'on') }
+  /** One that repeats: once more now, between its times, which stay as they are. */
+  once(id: unknown): JobView {
+    return this.tx(() => {
+      const j = this.job(id), r = this.last(j)
+      if (j.repeat === null) throw new No('this job does not repeat', 409)
+      if (r && OPEN.includes(r.state)) throw new No('it is at it already', 409)
+      this.begin(j)
+      return this.get(j.id)
+    })
+  }
   see(id: unknown): JobView { return this.tx(() => { const r = this.last(this.job(id)); if (r) this.fresh(r, false); return this.get(id) }) }
   /** Out of the list, with its results. */
   remove(id: unknown): { id: number } {

@@ -142,6 +142,13 @@ test('one that repeats: a run each day, what was wanted stays, one that is open 
   assert.deepEqual([c.repeat!.days, c.repeat!.time, c.repeat!.zone], [['mon', 'sat'], '18:05', 'Europe/Berlin'])
   assert.deepEqual([jobs.stop(j.id).series, jobs.goOn(j.id).series], ['stopped', 'on'])
   no(() => jobs.remove(j.id), /stop it first/)
+  // once more between its times, also on pause
+  act(2, 'hand_in', { text: 'noon' })
+  const next = jobs.get(j.id).nextAt, runs = jobs.get(j.id).runs, one = jobs.once(j.id)
+  assert.deepEqual([one.runs, one.nextAt, one.state, one.once], [runs + 1, next, 'given', undefined])
+  no(() => jobs.once(j.id), /at it already/); act(2, 'hand_in', { text: 'evening' })
+  jobs.pause(j.id); assert.deepEqual([jobs.get(j.id).once, jobs.once(j.id).series], [true, 'paused'])
+  no(() => jobs.once(jobs.give({ text: 'x', who: 1 }).id), /does not repeat/)
   for (const repeat of [{ days: [], time: '07:30' }, { days: ['someday'], time: '07:30' }, { days: ['mon'], time: '7' }, { days: ['mon'], time: '07:30', zone: 'Mars' }]) no(() => jobs.give({ text: 'x', who: 1, repeat }), /days|time|zone/)
   no(() => jobs.pause(jobs.give({ text: 'once', who: 1 }).id), /does not repeat/)
 })
