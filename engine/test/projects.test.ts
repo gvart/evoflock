@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -183,4 +184,13 @@ test("what is written on a ticket reaches whoever does it, and stands in what it
   const text = projectLines(mine({ steps: [step(1, { who: "you", state: "working", priority: "high", comments: [{ by: "your person", text: "Also the wren." }, { by: "you", text: "Have it." }] })] }))!;
   assert.match(text, /You are at: step 1, "s1"\. Your person wants it soon\./);
   assert.match(text, /wrote on its ticket: "Also the wren\."\n.*You wrote on its ticket: "Have it\."/);
+});
+
+test("a panel of an extension reaches the home whole: the board tool takes its extension and its part", async () => {
+  let shape: any, run: any;
+  projectTools({ registerTool: (name: string, d: any, fn: any) => { if (name === "project_board") { shape = d.inputSchema; run = fn; } }, tool: (name: string, _d: unknown, s: unknown, fn: any) => { if (name === "project_board") { shape = s; run = fn; } } } as any, { state: () => null } as any, {} as any, async () => [], true);
+  assert.ok(shape && run);
+  const panel = { kind: "extension", extension: "linear", part: "Issues" };
+  const read = z.object(shape).parse({ do: "overview", project: 1, panels: [[panel], [], []] });
+  assert.deepEqual(read.panels, [[panel], [], []]);
 });
