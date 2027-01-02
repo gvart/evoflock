@@ -71,6 +71,8 @@ test('the look that is on is there from the first moment, in light too, and not 
   expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--bg'))).toBe('#F4EFE4')
   // without extensions: the app's own look, a bar that says so, and the way back
   await page.goto(`${house.base}/#/plain`)
+  // the app puts the address of before back; a start that comes sooner would begin on Home
+  await expect(page).toHaveURL(/#\/changes$/)
   await page.reload()
   await page.locator('#page h1').waitFor()
   expect(await bg(page)).toBe('#F7F6F2')
@@ -200,10 +202,10 @@ test('an extension that arranges the app: the menu, Home and the first page chan
   await page.evaluate(() => { location.hash = '#/' })
   await expect(page).toHaveURL(/#\/work/)
   // the way back: the app as it is by itself in this window, and nothing is removed
+  // (the Home left above has to be gone first: while it slides away there are two of them)
+  await expect(page.locator('#page').getByRole('button', { name: 'Show the normal one' })).toHaveCount(0)
   await page.evaluate(() => { location.hash = '#/front' })
-  // Home was left a moment ago, and that one may still be sliding away
-  const normal = page.locator('#page').getByRole('button', { name: 'Show the normal one' })
-  await expect(normal).toHaveCount(1); await normal.click()
+  await page.locator('#page').getByRole('button', { name: 'Show the normal one' }).click()
   await expect(page.locator('#olb')).toContainText('Evoflock is open without extensions')
   await expect.poll(words).toEqual(own)
   await expect(page.getByText('Changed by Agents first')).toHaveCount(0)
