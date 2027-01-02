@@ -3,7 +3,7 @@
 .axk { height: 120px } .axk > .cr { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%) } .axc.off .axk { filter: grayscale(1); opacity: .7 }
 .axh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0 } .axh h2 { min-width: 0; font: var(--fw-4) 22px/1.2 var(--f-title); overflow-wrap: anywhere } .axh > .gap { flex: 1 } .axs { color: var(--t3); font-size: var(--fs-1); white-space: nowrap }
 .axw { min-width: 0 } .axw h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.25; overflow-wrap: anywhere } .axw p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: 2px; color: var(--t3); font-size: var(--fs-1) }
-.axd { color: var(--t3); font-size: var(--fs-1) } .axd a, .axb a { color: var(--acc); white-space: nowrap }
+.axd { color: var(--t3); font-size: var(--fs-1) } .axd a, .axb a { color: var(--acc); white-space: nowrap; text-decoration: underline; text-underline-offset: 3px }
 .axb { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-2); background: var(--raised); color: var(--t2); font-size: var(--fs-1) } .axb b { color: var(--t1) } .axb .axt { color: var(--t1); overflow-wrap: anywhere }
 .axc .k-out { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 32px } .m .axc .k-out { min-height: var(--ctl) }
 .axc .k-acts > span { display: none } .axc .k-acts { gap: 6px } .axc .k-acts > .btn { padding: 0 10px } .axc .k-out { margin-left: auto } .axc .k-out + .k-out { margin-left: 0 }

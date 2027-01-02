@@ -147,3 +147,18 @@ test('agents that all stopped are one tile, and one that stopped alone has its o
   await expect(one).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+test('with a screen reader: a tile says what stands on it, and the tab’s title follows the chat one is in', async ({ page }) => {
+  await enter(page)
+  const tile = page.getByRole('list', { name: 'Your home now' }).getByRole('link').first()
+  // the name says whose tile it is; its answer and the line under it are heard after it
+  const said = await tile.evaluate((a) => document.getElementById(a.getAttribute('aria-describedby') ?? '')?.textContent ?? '')
+  expect(said.trim().length).toBeGreaterThan(0)
+  expect(said).not.toBe(await tile.getAttribute('aria-label'))
+  // two chats, one after the other: the title names each, not only "Talk"
+  const names = await page.evaluate(async () => (await (await fetch('/api/chat')).json()).rooms?.map((r: { id: number }) => r.id) ?? [])
+  const titles: string[] = []
+  for (const id of names.slice(0, 2)) { await page.goto(`${house.base}/#/talk/${id}`); await expect(page).toHaveTitle(/, Talk · Evoflock$/); titles.push(await page.title()) }
+  expect(titles.length).toBe(2)
+  expect(titles[0]).not.toBe(titles[1])
+})

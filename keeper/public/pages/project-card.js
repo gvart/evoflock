@@ -116,7 +116,7 @@ const leads = (p) => (p.alone || (p.team.length === 1 && p.lead) ? `${nameIn(p.l
 const first = (p, w) => (w.length > 1 ? 'See them' : { plan: p.endless ? 'See the list' : 'See the plan', question: 'Answer', result: 'Look at it', stuck: 'Help', yours: 'See your step' }[w[0]?.kind] ?? (p.state === 'done' ? 'Look at it' : 'Open'))
 const act = (cx, p, word, words) => () => change(cx, (b) => post(`/team-projects/${p.id}/${word}`, b), { words })
 /** Pause it, or let it go on. */
-export const pauses = (cx, p, cls = 'btn xs') => (p.state === 'running' ? html`<button type="button" class=${cls} onclick=${act(cx, p, 'pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && p.why !== 'money' ? html`<button type="button" class=${cls} onclick=${act(cx, p, 'go', 'It goes on.')}>Go on</button>` : '')
+export const pauses = (cx, p, cls = 'btn xs') => (p.state === 'running' ? html`<button type="button" class=${cls} aria-label=${`Pause ${p.name}`} onclick=${act(cx, p, 'pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && p.why !== 'money' ? html`<button type="button" class=${cls} aria-label=${`Go on with ${p.name}`} onclick=${act(cx, p, 'go', 'It goes on.')}>Go on</button>` : '')
 const mark = html`<span class="pjm" aria-hidden="true">${icon('jobs', 18)}</span>`
 
 /** A project among others. `w`: what of it waits for you. */

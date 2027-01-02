@@ -290,7 +290,7 @@ const idOf = (cx) => (/^\d+$/.test(cx.sub[0] ?? '') ? Number(cx.sub[0]) : null)
 const seen = (cx) => { const p = cx.data?.project; if (p?.fresh) void post(at(p, '/seen')).catch(() => {}) }
 
 export default {
-  css: true, every: 5000, title: (cx) => (idOf(cx) === null ? 'Projects' : cx.data?.project?.name ?? 'A project'),
+  css: true, every: 5000, title: (cx) => (idOf(cx) === null ? 'Projects' : `${cx.sub[1] === 'board' ? 'Board, ' : cx.sub[1] === 'plan' ? 'Plan, ' : ''}${cx.data?.project?.name ?? 'A project'}`),
   async load(cx) {
     const id = idOf(cx)
     if (id === null) { const r = await get('/team-projects', cx.signal); takeProjects(r); return { id, all: r.projects } }

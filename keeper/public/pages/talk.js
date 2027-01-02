@@ -385,6 +385,8 @@ function itself(cx, S, phone) {
 
 export default {
   css: true, finds: true,
+  // the tab and a screen reader say whose chat it is, not only "Talk"
+  title: (cx) => { const r = cx.sub[0] === undefined ? null : roomOf(cx.sub[0]); return r ? `${roomName(r)}, Talk` : 'Talk' },
   async load(cx) {
     if (!chat.loaded) { await loadChat(); if (!chat.loaded) throw new Error('Evoflock can’t be reached.') }
     void loadCommands(); cx.state.draw = cx.draw; cx.state.el = cx.el
