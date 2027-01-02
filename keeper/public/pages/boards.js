@@ -51,15 +51,15 @@ ${D.none.length ? html`<p class="sm">${all(D.none.map((c) => c.name ?? 'Someone'
 // ---- one board
 const COMMONS = 1
 /** Puts a creature on a board or takes it off. One that a creature founded has its own list; for the others the whole list
- *  of a creature's boards is said again. */
-const put_ = (D, b, id, on) => (b.circle ? patch(`/boards/${b.id}/members`, { creatureId: id, on }) : patch('/board-access', { creatureId: id, boards: [...D.boards.filter((x) => !x.closed && !x.circle && x.id !== b.id && x.members.some((m) => String(m.creatureId) === String(id))).map((x) => x.id), ...(on ? [b.id] : [])] }))
+ *  of a creature's boards is said again, as the house has it now: another window may have changed it. */
+const put_ = async (b, id, on) => (b.circle ? patch(`/boards/${b.id}/members`, { creatureId: id, on }) : patch('/board-access', { creatureId: id, boards: [...(await get('/boards')).boards.filter((x) => !x.closed && !x.circle && x.id !== b.id && x.members.some((m) => String(m.creatureId) === String(id))).map((x) => x.id), ...(on ? [b.id] : [])] }))
 async function add(cx, D, b) {
   const on = new Set(b.members.map((m) => String(m.creatureId))), ring = b.circle && D.boards.find((x) => x.id === b.circle.id)
   const l = living().filter((c) => !on.has(String(c.id)) && (!ring || ring.members.some((m) => String(m.creatureId) === String(c.id))))
   const c = await dialog({ label: 'Add an agent', view: (close) => html`<h2 class="dlh">Add an agent</h2><p class="dlt">${l.length ? 'It gets a mask and a new name there.' : ring ? `Only those on ${ring.name} can come onto this board, and all of them are here.` : 'Everyone who lives here is on this board.'}</p>${l.length ? html`<ul class="tps">${l.map((x) => html`<li><button type="button" class="mi" onclick=${() => close(x)}>${creature(x, 30)}<span class="el">${nameOf(x)}</span></button></li>`)}</ul>` : ''}<div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close()}>Not now</button></div>` })
-  if (c && await did(() => put_(D, b, c.id, true), `${nameOf(c)} is on ${b.name} now.`)) void cx.reload()
+  if (c && await did(() => put_(b, c.id, true), `${nameOf(c)} is on ${b.name} now.`)) void cx.reload()
 }
-const off = async (cx, D, b, m) => { if (await did(() => put_(D, b, m.creatureId, false), `${m.mask ?? 'It'} is off this board.`, { undo: async () => { await put_(D, b, m.creatureId, true); void cx.reload() } })) void cx.reload() }
+const off = async (cx, D, b, m) => { if (await did(() => put_(b, m.creatureId, false), `${m.mask ?? 'It'} is off this board.`, { undo: async () => { await put_(b, m.creatureId, true); void cx.reload() } })) void cx.reload() }
 async function change(cx, b) {
   const S = { name: b.name, about: b.about ?? '', wrong: '', busy: false }
   const done = await dialog({ label: 'This board', view: (close, draw) => {
