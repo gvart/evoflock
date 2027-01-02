@@ -32,3 +32,5 @@
 .pock > ul > li { align-items: baseline; flex-wrap: nowrap } .pock > ul > li > span.pock-r { display: flex; gap: 10px; flex: 1; min-width: 0 } .pock-r > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .pock > ul > li > small { flex: none } .pock > .k-says { align-items: center; font-size: var(--fs-2) } .pock > .k-says > span { flex: 1; min-width: 0 } .pock > .k-says > .btn { flex: none } .pock > .tx { justify-self: start; align-self: flex-start }
 .pock > ul { grid-template-columns: minmax(0, 1fr) } .pock-r > a { flex: none; white-space: nowrap } .pock > .k-says, .pock > ul > li { font-weight: var(--fw-1) }
 .m .pock > .k-says { flex-wrap: wrap } .m .pock > .k-says > span { flex-basis: 100% }
+/* a long queue before the check, at the top of the team's panel */
+.poq { display: grid; gap: var(--sp-2); justify-items: start; padding: var(--sp-3) 14px; border-radius: var(--r-2); background: var(--raised) } .poq p { margin: 0 } .poq b { font-weight: var(--fw-3) }
