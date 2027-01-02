@@ -2523,7 +2523,7 @@ With MinIO, use the address for programs (often port 9000), not the one of its w
   switched off: you try or keep them under Your app, and removing the extension takes them away. A page it wrote itself
   stays off from a repository. A newer version changes nothing until you add it again and say yes to its sheet.
 - **When:** at 04:00, or the hour you choose, by the clock of the computer. If it was off then, as soon as it is back. When a night fails it is
-  tried again every hour, and after 30 hours without a copy it stands under what needs you.
+  tried again every hour (a break of a few minutes in the middle is waited out), and after 30 hours without a copy it stands under what needs you.
 - **What stays:** the last copy of each of the last seven days, then one a week for four weeks. Older ones are deleted, with everything only they needed.
 - **A memory that you delete for good** stays in the copies made before, so it is gone from there after about five weeks.
 - **The password** has at least 12 characters. The home keeps the key it needs for saving, not the password. Without the password nobody can start

@@ -4,7 +4,7 @@ import { BadFile, fileOfRow, rowOf, type Writer } from './house-file.ts'
 import { accounts, COMING, movingDir, versionHere, type Guest, type Places } from './house-parts.ts'
 import { Refused } from './minds.ts'
 import { writeJson } from './move-in.ts'
-import { daysIn, keysOf, newOwner, openStore, ownerOf, readBack, saveDay, Taken, tidy, type Day, type Keys } from './nightly-store.ts'
+import { daysIn, keysOf, newOwner, openStore, ownerOf, readBack, saveDay, stillOurs, Taken, tidy, type Day, type Keys } from './nightly-store.ts'
 import { s3, StoreTrouble, type Bucket, type Store } from './s3.ts'
 import { fromCode } from './s3-serve.ts'
 import { readSealed, writeSealed, type Place } from './seal.ts'
@@ -82,7 +82,7 @@ export type NightlyOptions = {
 
 export function makeNightly(o: NightlyOptions) {
   const p = o.places, file = join(p.roots.keeperData, STATE), sealed: Place = { file: join(p.accounts, 'nightly.enc'), key: join(p.keys, 'nightly.key'), what: 'nightly copies' }
-  const storeOf = (b: Bucket, signal?: AbortSignal) => (o.store ?? ((x, s) => s3(x, s ? { signal: s } : {})))(b, signal)
+  const storeOf = (b: Bucket, signal?: AbortSignal) => (o.store ?? ((x, s) => s3(x, s ? { signal: s, patient: true } : {})))(b, signal)
   let running: (NonNullable<NightlyView['running']> & { stop: AbortController }) | null = null
   let there: { bucket: Bucket; keys: Keys; password: string; days: Day[] } | null = null
   let getting: { have: number; of: number; stop: AbortController } | null = null, lost: string | null = null, starting = false
@@ -123,7 +123,7 @@ export function makeNightly(o: NightlyOptions) {
       const s = readSealed(sealed) as Secret | undefined
       if (!s) throw new StoreTrouble('How it is saved cannot be read any more. Turn it off, and choose the place again.')
       const store = storeOf(s.bucket, stop.signal), k = keysOf(Buffer.from(s.master, 'base64'))
-      if (await ownerOf(store) !== s.mine) throw new Taken()
+      await stillOurs(store, s.mine)
       let w: Awaited<ReturnType<typeof saveDay>> | null = null
       await o.save(async (about) => (w = await saveDay(store, k, { ...about, version: versionHere() }, { mine: s.mine, stop: stop.signal, seen: (x) => { Object.assign(r, x) }, rest: o.rest ?? ((ms) => ms) })), (x) => { Object.assign(r, x, { phase: 'save' }) }, stop.signal)
       const { day, stored } = w!.saved(), before = read()

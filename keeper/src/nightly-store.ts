@@ -150,7 +150,7 @@ export async function saveDay(store: Store, k: Keys, about: Pick<Day, 'at' | 've
         }
       }
       // nobody else began to save here meanwhile
-      if (await ownerOf(store) !== o.mine) throw new Taken()
+      await stillOurs(store, o.mine)
       const d: Whole = { v: 1, ...about, size: read, sent, parts }, id = `${String(d.at).padStart(13, '0')}-${randomBytes(4).toString('hex')}`
       await store.put(`days/${id}`, seal(k.pieces, `days/${id}`, await pack(Buffer.from(JSON.stringify(d)))))
       const { parts: _, v: _v, ...day } = d
@@ -159,6 +159,12 @@ export async function saveDay(store: Store, k: Keys, about: Pick<Day, 'at' | 've
     drop() { /* what was sent stays for the next time */ },
     saved() { if (!over) throw new Error('it was not saved'); return over },
   }
+}
+/** Throws when another home saves there now, or when the place was emptied since. */
+export async function stillOurs(store: Store, mine: string): Promise<void> {
+  const owner = await ownerOf(store)
+  if (owner === null) throw new StoreTrouble('The copies are gone from this place: it was emptied, or made anew. Turn this off and choose the place again, then all of it is saved once more.')
+  if (owner !== mine) throw new Taken()
 }
 async function* one(b?: Buffer) { if (b) yield b }
 export class Taken extends StoreTrouble { constructor() { super('Another home saves to this place now, so nothing more is saved there from here. Choose another folder, or turn it off here.') } }
@@ -193,7 +199,7 @@ export function stays(ids: string[]): Set<string> {
 export async function tidy(store: Store, k: Keys, o: { mine: string; stop?: AbortSignal }): Promise<{ stored: number; ids: string[] } | null> {
   const names = await dayNames(store), keep = stays(names.map(dayId))
   if (names.length === keep.size) return null
-  if (await ownerOf(store) !== o.mine) throw new Taken()
+  await stillOurs(store, o.mine)
   for (const n of names) if (!keep.has(dayId(n))) { o.stop?.throwIfAborted(); await store.remove(n) }
   const needed = new Set<string>()
   // one that cannot be read may need any of them: then none is taken away

@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { request as plain } from 'node:http'
 import { request as secure } from 'node:https'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { getCACertificates } from 'node:tls'
 
 /** A place that keeps small files by name: a bucket of any storage that speaks as Amazon S3 does, MinIO among them, and
@@ -35,7 +36,7 @@ export function signature(r: { method: string; path: string; query: string; head
   return createHmac('sha256', key).update(['AWS4-HMAC-SHA256', at, scope, sha(text)].join('\n')).digest('hex')
 }
 
-const TIMEOUT = 60_000, TRIES = 4, MOST = 64 * 1024 * 1024
+const TIMEOUT = 60_000, TRIES = 4, PATIENT = 12, LONGEST = 30, MOST = 64 * 1024 * 1024
 type Answer = { status: number; body: Buffer; region: string | null }
 const tag = (xml: string, name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1] ?? null
 const text = (s: string) => s.replace(/&(lt|gt|quot|apos|amp|#(\d+)|#x([0-9a-f]+));/gi, (_, w: string, d?: string, x?: string) => (d ? String.fromCodePoint(Number(d)) : x ? String.fromCodePoint(parseInt(x, 16)) : ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[w.toLowerCase()]!))
@@ -61,8 +62,18 @@ function refused(a: Answer): StoreTrouble {
   return new StoreTrouble(a.status >= 500 || a.status === 429 ? 'The storage has a problem of its own.' : `The storage refused it (${code || a.status}).`, a.status >= 500 || a.status === 429)
 }
 
-export function s3(b: Bucket, o: { signal?: AbortSignal; now?: () => number; waitMs?: number } = {}): Store {
+/** The same when the place is another home of theirs: nobody there knows of a storage, a bucket or an access key. */
+function atHome(t: StoreTrouble): StoreTrouble {
+  const said = ([[/^The storage does not answer/, 'The other home does not answer. Is it switched on, and does it still have the address it had? If not, make a new code there.'],
+    [/access key|refuses this key/, 'The other home no longer keeps copies for this one. Make a new code there, under Backup, and choose the place again.'],
+    [/^The storage is full/, 'The disk of the other home is full.'], [/^The clocks/, 'The clocks of the two homes are too far apart.'], [/^The storage has a problem/, 'The other home has a problem of its own.']] as const).find(([re]) => re.test(t.message))
+  return said ? new StoreTrouble(said[1], t.passing) : t
+}
+
+export function s3(b: Bucket, o: { signal?: AbortSignal; now?: () => number; waitMs?: number; /** work that takes long: once the place has answered, a break of a few minutes is waited out */ patient?: boolean } = {}): Store {
   const base = new URL(b.address), amazon = /^s3[.-](?:([a-z0-9-]+)\.)?amazonaws\.com$/.exec(base.hostname)
+  const home = base.pathname.replace(/\/+$/, '').endsWith('/keep') && b.bucket === 'copies'
+  let answered = false
   let region = b.region || amazon?.[1] || 'us-east-1'
   const ca = base.protocol === 'https:' ? authorities(b.ca) : undefined
   // the name of the bucket is in the path, which all of them understand
@@ -91,15 +102,15 @@ export function s3(b: Bucket, o: { signal?: AbortSignal; now?: () => number; wai
       let a: Answer | null = null, bad: StoreTrouble
       try { a = await once(method, path, q, body) } catch (err) { o.signal?.throwIfAborted(); bad = unreachable(err as NodeJS.ErrnoException) }
       if (a) {
+        if (a.status < 500) answered = true
         if (a.status < 300 || a.status === 404 && tag(a.body.toString('utf8', 0, 4000), 'Code') !== 'NoSuchBucket') return a
         // it says itself which region it wants to be called with
         const other = tag(a.body.toString('utf8', 0, 4000), 'Region')
         if (!moved && other && other !== region && /^[a-z0-9-]{2,40}$/.test(other)) { moved = true; region = other; continue }
         bad = refused(a)
       }
-      if (!bad!.passing || n >= TRIES) throw bad!
-      await new Promise<void>((done) => { setTimeout(done, (o.waitMs ?? 1000) * 2 ** (n - 1)) })
-      o.signal?.throwIfAborted()
+      if (!bad!.passing || n >= (o.patient && answered ? PATIENT : TRIES)) throw home ? atHome(bad!) : bad!
+      await sleep((o.waitMs ?? 1000) * Math.min(2 ** (n - 1), LONGEST), undefined, o.signal ? { signal: o.signal } : {})
     }
   }
   const at = (name: string) => `${root}/${nameOf(name)}`
