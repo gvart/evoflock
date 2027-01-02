@@ -47,7 +47,7 @@ test('the files of somebody else’s agent: read first, then a yes of their own,
   // the internet only in place of its programs
   await page.goto(`${house.base}/#/safety`)
   await page.getByRole('group', { name: 'What you can look at' }).getByRole('button', { name: 'computer itself' }).click()
-  await expect(page.locator('#page')).toContainText('Programs of @mara/filmer lie in its home')
+  await expect(page.locator('#page')).toContainText('Programs of @mara/filmer lie in its home', { timeout: 15_000 }) // the list of agents is asked for every few seconds
   await page.getByRole('switch', { name: 'Filmer can use the internet' }).click()
   await expect(page.getByRole('dialog')).toContainText('it can’t run programs then')
   await page.getByRole('button', { name: 'Let it' }).click()

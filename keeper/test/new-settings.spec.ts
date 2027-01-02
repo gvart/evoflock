@@ -60,7 +60,7 @@ test('features are kept by the house: one that is off is hidden on every device,
   await other.goto(`${house.base}/#/tests`)
   await other.locator('#page > .body').last().getByRole('button', { name: 'Switch it on' }).click() // the page of before may still be on its way out
   await expect(other.getByRole('heading', { level: 1, name: 'Lab is switched off' })).toHaveCount(0)
-  await expect(other.locator('#page h1')).toBeVisible()
+  await expect(other.getByRole('heading', { level: 1 })).toBeVisible()
   expect((await read(other, '/setup')).features).toEqual(['breed', 'auto', 'lab'])
   await other.close()
   // the address of before leads here
