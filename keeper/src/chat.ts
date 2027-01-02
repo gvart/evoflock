@@ -1,3 +1,4 @@
+import { statements } from './statements.ts'
 import type { Wants } from './wants.ts'
 import { changeMe, NOBODY, type AboutMe } from './about-me.ts'
 import { randomBytes } from 'node:crypto'
@@ -202,6 +203,7 @@ const OWNERS = "w.creature = 0 AND w.kind = 'said' AND w.gone_at IS NULL"
 
 export class Chat {
   readonly db: DatabaseSync
+  private prepared!: ReturnType<typeof statements>
   readonly folder: string
   private readonly now: () => number
   private readonly people: People
@@ -212,6 +214,7 @@ export class Chat {
     this.now = now
     this.people = people
     this.db = new DatabaseSync(path)
+    this.prepared = statements(this.db)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
     this.db.exec(SCHEMA)
     // the other service may open it at the same moment
@@ -234,9 +237,9 @@ export class Chat {
   }
   close(): void { this.db.close() }
 
-  private one(sql: string, ...a: (string | number | null)[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined }
-  private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.db.prepare(sql).all(...a) as Row[] }
-  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private one(sql: string, ...a: (string | number | null)[]): Row | undefined { return this.prepared(sql).get(...a) as Row | undefined }
+  private all(sql: string, ...a: (string | number | null)[]): Row[] { return this.prepared(sql).all(...a) as Row[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.prepared(sql).run(...a) }
   private tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn()
     this.db.exec('BEGIN IMMEDIATE')

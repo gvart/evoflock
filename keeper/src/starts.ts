@@ -1,3 +1,4 @@
+import { statements } from './statements.ts'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, constants, createReadStream, createWriteStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
@@ -87,6 +88,7 @@ const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`
 export class Starts {
   private readonly o: StartsOptions
   private readonly db: DatabaseSync
+  private prepared!: ReturnType<typeof statements>
   /** one thing at a time: what is counted must not change in between */
   private last: Promise<unknown> = Promise.resolve()
   private timer: NodeJS.Timeout | null = null
@@ -103,6 +105,7 @@ export class Starts {
     this.o = o
     mkdirSync(dirname(o.db), { recursive: true })
     this.db = new DatabaseSync(o.db)
+    this.prepared = statements(this.db)
     this.db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; ${SCHEMA}`)
   }
   start(): void {
@@ -117,9 +120,9 @@ export class Starts {
     if (this.db.isOpen) this.db.close()
   }
 
-  private one<T>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined }
-  private all<T>(sql: string, ...a: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...a) as T[] }
-  private run(sql: string, ...a: (string | number | null)[]) { return this.db.prepare(sql).run(...a) }
+  private one<T>(sql: string, ...a: (string | number | null)[]): T | undefined { return this.prepared(sql).get(...a) as T | undefined }
+  private all<T>(sql: string, ...a: (string | number | null)[]): T[] { return this.prepared(sql).all(...a) as T[] }
+  private run(sql: string, ...a: (string | number | null)[]) { return this.prepared(sql).run(...a) }
   private turn<T>(fn: () => Promise<T>): Promise<T> {
     const r = this.last.then(fn)
     this.last = r.catch(() => {})
