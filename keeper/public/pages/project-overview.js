@@ -3,7 +3,7 @@
 import { patch } from '../lib/api.js'
 import { byId } from '../lib/house.js'
 import { pc, usd } from '../lib/jar.js'
-import { bars, live, num, whose } from '../lib/parts.js'
+import { bars, chip, live, num, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { ago, long, when } from '../lib/time.js'
 import { icon, pick } from '../lib/ui.js'
@@ -92,7 +92,17 @@ function changedBy(cx, p) {
   if (!by || by.at <= seenAt(p)) return ''
   const n = nameIn(by.who), keep = () => { try { localStorage.setItem(seenKey(p), String(by.at)) } catch { /* it stands until the page is left */ } cx.state.kept = by.at; cx.draw() }
   if (cx.state.kept === by.at) return ''
-  return html`<section class="k-card poy" aria-label=${`${n} arranged this page`}>${whose({ sign: face(by.who, 22, { awake: true }), name: n, from: `arranged this page ${ago(by.at)}`, right: html`<span class="k-chip">New</span>` })}<div class="k-acts"><button type="button" class="btn pri xs" onclick=${keep}>Keep it</button>${p.overview.undo ? html`<button type="button" class="btn xs" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overview: 'undo' }, words: 'The page is as it was before.' })}>Undo</button>` : ''}${byId(by.who.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: by.who.id, about: `The Overview of ${short(p.name, 40)}` })}>Ask ${n} why</button>` : ''}</div></section>`
+  return html`<section class="k-card poy" aria-label=${`${n} arranged this page`}>${whose({ sign: face(by.who, 22, { awake: true }), name: n, from: `arranged this page ${ago(by.at)}`, right: html`<span class="k-chip">New</span>` })}<div class="k-acts"><button type="button" class="btn pri xs" onclick=${keep}>Keep it</button>${p.overview.undo ? html`<button type="button" class="btn xs" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overview: 'undo' }, words: 'The page is as it was before.' })}>Undo</button>` : ''}${byId(by.who.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: by.who.id, about: `The Overview of ${short(p.name, 40)}` })}>Ask ${n} why</button>` : ''}${p.overview.asks ? '' : html`<button type="button" class="btn xs qt" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overviewAsks: true }, words: 'The team asks you before it arranges this page.' })}>Ask me first</button>`}</div></section>`
+}
+/** What one of the team would like this page to show, when its person wants to be asked first: what would differ, and the yes or no. */
+function wanted(cx, p) {
+  const w = p.overview.wants
+  if (!w) return ''
+  const n = nameIn(w.who), names = (l, of) => l.map((x) => of[x.kind ?? x] ?? '').filter(Boolean), now = names(p.overview.numbers, NUMBERS), then = names(w.numbers, NUMBERS), pn = names(p.overview.panels.flat(), PANELS), pt = names(w.panels.flat(), PANELS)
+  const more = (a, b) => b.filter((x) => !a.includes(x)), list = (l) => l.map((x) => `“${x}”`).join(', ')
+  const says = [more(now, then).length || more(pn, pt).length ? `It adds ${list([...more(now, then), ...more(pn, pt)])}` : '', more(then, now).length || more(pt, pn).length ? `${more(now, then).length || more(pn, pt).length ? 'takes away' : 'It takes away'} ${list([...more(then, now), ...more(pt, pn)])}` : ''].filter(Boolean).join(', and ') || 'The same numbers and panels, in another order or with other choices'
+  const put = (overview, words) => change(cx, (b) => patch(at(p), b), { body: { overview }, words })
+  return html`<section class="k-card poy" aria-label=${`${n} suggests another Overview`}>${whose({ sign: face(w.who, 22, { awake: true }), name: n, from: `would arrange this page differently, ${ago(w.at)}`, right: chip('Asks you', 'need') })}<p class="sm">${says}.</p><div class="k-acts"><button type="button" class="btn pri xs" onclick=${() => put('take', `The page is as ${n} suggested. “Undo” brings it back.`)}>Take it</button><button type="button" class="btn xs" onclick=${() => put('no', 'The page stays as it is.')}>No, keep mine</button>${byId(w.who.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: w.who.id, about: `The Overview of ${short(p.name, 40)}` })}>Ask ${n} why</button>` : ''}<button type="button" class="btn xs qt" onclick=${() => change(cx, (b) => patch(at(p), b), { body: { overviewAsks: false }, words: 'The team arranges this page without asking. You see each change, and can undo it.' })}>Don’t ask me</button></div></section>`
 }
 
 /** The Overview of one project. `w`: what of it waits for its person. */
@@ -102,6 +112,6 @@ export function overview(cx, p, w) {
   const head = html`<div class="poz"><h1 class="vh">${p.name}</h1><p class="sm">${line}, ${p.done} of ${n_(p.of, 'ticket', 'tickets')} done</p><span class="gap"></span>${cx.state.arr ? '' : html`${open ? pauses(cx, p, 'btn') : ''}<a class="btn" href=${cx.href('projects', { sub: [p.id, 'plan'] })}>Plan and settings</a><button type="button" class="btn" onclick=${() => cx.set({ arr: copyOf(o) })}>${icon('sliders', 16)}Arrange</button>`}</div>`
   if (cx.state.arr) return html`${head}${arranging(cx, p)}`
   const none = !o.numbers.length && !o.panels.flat().length
-  return html`${head}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(p, id))}</div>` : ''}
+  return html`${head}${wanted(cx, p)}${changedBy(cx, p)}${o.numbers.length ? html`<div class="pon_ k-card">${o.numbers.map((id) => numberOf(p, id))}</div>` : ''}
 ${none ? html`<div class="none"><h2>Nothing is on this page</h2><p>Put numbers and panels on it, or take the layout Evoflock brings.</p><button type="button" class="btn pri" onclick=${() => cx.set({ arr: copyOf(o) })}>Arrange</button></div>` : html`<div class="poc">${o.panels.map((col, c) => html`<div key=${c} class="pod">${col.map((x) => panel(cx, p, x, w))}</div>`)}</div>`}`
 }
