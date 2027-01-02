@@ -152,7 +152,10 @@ test('after the person mended a connection it is asked at once, not after the wa
   const n = h.asked.length
   ended = false; h.t.now += MIN
   assert.equal((await h.reads.get('c1', linear, 'mine')).why, 'ended', 'still waiting: it failed four times')
+  // the connection's own page and the settings say it too, and no other connection is blamed
+  assert.deepEqual([h.reads.wants('c1'), h.reads.wants('c2')], ['ended', undefined])
   h.reads.mended('c1')
   const got = await h.reads.get('c1', linear, 'mine')
   assert.deepEqual([got.old, got.why, h.asked.length], [undefined, undefined, n + 1])
+  assert.equal(h.reads.wants('c1'), undefined, 'it answered again: nothing is wanted any more')
 })

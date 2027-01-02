@@ -204,6 +204,10 @@ also says why nothing new came, and a screen says what to do:
 
 After the person signed in again or changed the connection, it is asked at once.
 
+A sign-in that ended, or a service that says no, is also said where the person mends it: in the list of extensions, at
+the top of the connection's page ("The sign-in has ended", with "Sign in again"), and in the settings beside Extensions
+("Sign in to GitHub again"). It goes away with the first answer that comes again.
+
 A button of a card that changes something is held to three rules, whatever the service does:
 
 - it is done once: a second press while the first is on its way, also from another window, is refused;

@@ -454,6 +454,34 @@ test('a connection whose extension asks for a team: the page asks which one, and
   expect(wrong).toEqual([])
 })
 
+test('a sign-in that ended is said in the list, on the connection’s page and in the settings, until it is signed in again', async ({ page }) => {
+  const wrong = await enter(page, '#/connections')
+  const made = await add(page, { name: 'Ended one' })
+  const id = made.about?.id ?? made.id
+  let silent: string | null = 'ended'
+  // what the home's reads told about it is stood in
+  await page.route('**/api/connections', async (route) => { if (route.request().method() !== 'GET') return route.fallback(); const r = await route.fetch(), j = await r.json(); await route.fulfill({ response: r, json: { ...j, connections: j.connections.map((c: { id: string }) => (c.id === id && silent ? { ...c, silent } : c)) } }) })
+  await page.reload()
+  await expect(page.locator(`.cnrow[data-id="${id}"]`)).toContainText('Its sign-in has ended. Sign in again')
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /Extensions/ })).toContainText('Sign in to Ended one again')
+  await page.goto(`${house.base}/#/connections/${id}`)
+  const line = page.locator('.cnn', { hasText: 'The sign-in has ended.' })
+  await expect(line).toContainText('agents can’t use Ended one, and its tiles and cards show what stood there before')
+  if (process.env.PICS) await page.locator('.cnp').screenshot({ path: `${process.env.PICS}/sign-in-ended.png` })
+  // the service says no: other words, and the settings do not ask for a sign-in
+  silent = 'refused'
+  await page.reload()
+  await expect(page.locator('.cnn', { hasText: 'Ended one says no to what is asked.' })).toBeVisible()
+  await page.goto(`${house.base}/#/connections`)
+  await expect(page.locator(`.cnrow[data-id="${id}"]`)).toContainText('It says no to what is asked')
+  await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: /Extensions/ })).not.toContainText('Sign in')
+  // mended: nothing of it is left
+  silent = null
+  await page.reload()
+  await expect(page.locator(`.cnrow[data-id="${id}"]`)).toBeVisible()
+  await expect(page.locator(`.cnrow[data-id="${id}"] .cnbad`)).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
 test('a connection’s page shows your own things there, and a sentence to try goes into an agent’s chat box without being sent', async ({ page }) => {
   const wrong = await enter(page, '#/connections')
   const made = await add(page)

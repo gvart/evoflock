@@ -5,6 +5,7 @@
 // The page's own css begins with  @import "./app-frame.css";  A page that belongs to one of the six (Backup to Environments)
 // has a way back to it over its title. On a phone there is no column: the list is on More (`house`). A page of one agent has
 // no column either: its four stand as small tabs under the title.
+import { signedOut } from '../lib/extension-tiles.js'
 import { house } from '../lib/house.js'
 import { icon, isPhone } from '../lib/ui.js'
 import { html } from '../lib/view.js'
@@ -31,9 +32,9 @@ export function trouble() {
 }
 /** The list of the six; `now`: what is known of some of them at the moment, {models: '4 connected'} or {models: {line, warn}}. */
 export function settingsList(cx, now = {}) {
-  const at = UNDER[cx.route.name] ?? TAB_OF[cx.route.name] ?? cx.route.name, bad = trouble()
+  const at = UNDER[cx.route.name] ?? TAB_OF[cx.route.name] ?? cx.route.name, bad = trouble(), out = signedOut()
   return html`<nav aria-label="Settings" class="lnvs">${SIX.map(([p, name, what]) => {
-    const n = p === 'computers' && bad ? { line: bad, warn: true } : typeof now[p] === 'string' ? { line: now[p] } : now[p] ?? {}
+    const n = p === 'computers' && bad ? { line: bad, warn: true } : p === 'connections' && out.length ? { line: out.length === 1 ? `Sign in to ${out[0]} again` : `${out.length} sign-ins have ended`, warn: true } : typeof now[p] === 'string' ? { line: now[p] } : now[p] ?? {}
     return html`<a class="lnv" key=${p} href=${cx.href(p)} aria-current=${p === cx.route.name ? 'page' : p === at ? 'true' : null}><span>${icon(PIC[p], 21)}</span><span><b>${name}</b>${isPhone() || n.warn ? html`<span class="sm" style=${n.warn ? 'color:var(--warn)' : ''}>${n.line || what}</span>` : ''}</span></a>`
   })}</nav>`
 }

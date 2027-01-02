@@ -142,6 +142,12 @@ export class Reads {
   failing(): { connection: string; read: string; failed: number; says: string }[] {
     return [...this.held].filter(([, g]) => (g.failed ?? 0) >= LIMITS.failures).map(([id, g]) => { const [connection, key] = id.split(' '); return { connection: connection!, read: key!.split('/').slice(0, 2).join('/'), failed: g.failed!, says: g.says ?? '' } })
   }
+  /** What a connection needs from its person, as far as its reads told: its sign-in ended, or the service says no.
+   *  Nothing when its newest answers came, or when it is only slow, busy or away, which mend themselves. */
+  wants(connection: string): 'ended' | 'refused' | undefined {
+    const whys = [...this.held].filter(([id, g]) => id.startsWith(`${connection} `) && g.old).map(([, g]) => g.why)
+    return whys.includes('ended') ? 'ended' : whys.includes('refused') ? 'refused' : undefined
+  }
   /** The person signed in again or changed the connection: what failed before is asked at once at the next look, not after
    *  the wait that the failures built up. What stood there stays until the new answer comes. */
   mended(connection: string): void {
