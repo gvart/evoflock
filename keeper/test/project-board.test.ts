@@ -370,7 +370,7 @@ test('with several projects at once: a ready ticket says what its doer is at, an
   news(1); news(2)
   // the person changes what the shop is for while Moss is at it: whoever is in charge and whoever is at a step are woken with the new words
   all.change(shop.id, { about: 'Bank transfer only, no cards.' })
-  assert.deepEqual(news(2).filter((e) => e[0] === 'goal'), [['goal', null, true]])
+  assert.deepEqual(news(2).filter((e) => e[0] === 'goal'), [['goal', 1, true]], 'with the step it is at')
   assert.deepEqual(news(1).filter((e) => e[0] === 'goal'), [['goal', null, true]])
   // nothing of that kind for a change of its limit, or of a project that has not begun
   all.change(shop.id, { most: 20 }); all.change(all.create({ ...GUIDE, name: 'Another guide' }).id, { about: 'Other birds.' })
