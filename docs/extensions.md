@@ -27,6 +27,10 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    what `rights` name as a message once the person said yes on the screen:
    `{ "evoflock": "home", "agents": [{ "name", "state" }], "work": [{ "text", "by", "state", "at" }] }`. It comes again
    whenever something changes. `round.html` shows how to listen.
+   `npm run check-extension -- <your folder> --run` opens the page as the app would: closed in, with the colours in
+   its address, then told a few made-up agents and pieces of work for the rights it names. It says what the page shows
+   before and after, what it asked the network for (that never comes in a home) and what it threw. It needs the browser
+   of the page tests (`npx playwright install chromium`, or `CHROMIUM=<path>`).
 5. **Try it in a home.** Settings, Extensions, Your app, "Add from a file": choose `evoflock-extension.json` and your
    pages together. It is tried for 30 seconds, "Keep it" keeps it, "Remove" takes all of it away again.
 6. **A card for links** needs a service: `connect` with `"sign": "mcp"` and the address of its tool server, a read that

@@ -120,6 +120,8 @@ export async function tryProgram(at: string): Promise<{ ok: boolean; lines: stri
   const file = statSync(at).isDirectory() ? join(at, FILE) : at, dir = dirname(resolve(file)), e = JSON.parse(readFileSync(file, 'utf8')) as Extension
   if (!e.program) {
     const from = join(dir, ANSWERS)
+    // nothing of a service is read: there is nothing to try here
+    if (!Object.values(e.reads ?? {}).some((w) => (Array.isArray(w) ? w : [w]).some((r) => (r as Read)?.tool))) return first
     if (!existsSync(from)) return { ok: true, lines: [...first.lines, `  It brings no program, so there is nothing to run here. To try its reads, cards and buttons without the service, write ${ANSWERS} beside it: { "<tool>": <what the tool answers>, "changes": ["<tools that change something>"] }. docs/examples/errands has one.`] }
     let said: Record<string, unknown>
     try { said = JSON.parse(readFileSync(from, 'utf8')); if (!said || typeof said !== 'object' || Array.isArray(said)) throw new Error('not tools with their answers') } catch (err) { return { ok: false, lines: [`${ANSWERS} cannot be read: ${(err as Error).message}. It is { "<tool>": <what the tool answers> }`] } }
@@ -135,9 +137,62 @@ export async function tryProgram(at: string): Promise<{ ok: boolean; lines: stri
   } catch (err) { return told(first, { lines: [], wrong: [`The program did not answer as a tool server: ${(err as Error).message}. It is spoken to through its input and output, one JSON message a line: docs/examples/shelf/server.js is one to copy`] }) } finally { boxes.end() }
 }
 
+/** What a page of one's own is told in this try, for each right it names: a few made-up agents and pieces of work, shaped as the app sends them. */
+export const SAMPLE = {
+  agents: [{ name: 'Echo', state: 'awake' }, { name: 'Moss', state: 'asleep' }, { name: 'Pip', state: 'working' }],
+  work: [{ text: 'Cut the film to one minute', by: 'Echo', state: 'running', at: 1_800_000_000_000 }, { text: 'Read the numbers of last week', by: 'Pip', state: 'done', at: 1_799_990_000_000 }],
+}
+const COLOURS = 'look=dark&bg=%230b0d12&text=%23eceae4&quiet=%239a9aa2&line=%23262a33&acc=%237db4ff'
+/** Opens each page the extension wrote itself (`frame`) as the app would: closed in, with the app's colours in its address,
+ *  then told what its rights name. Says what the page shows before and after, what it asked the network for (which never
+ *  comes in a home), and what it threw. Needs the browser of the page tests; without one it says how to get it. Only for
+ *  a folder on this computer: nothing here takes a page from a repository. */
+export async function tryPages(at: string): Promise<{ ok: boolean; lines: string[] }> {
+  const first = check(at)
+  if (!first.ok) return first
+  const file = statSync(at).isDirectory() ? join(at, FILE) : at, dir = dirname(resolve(file)), e = JSON.parse(readFileSync(file, 'utf8')) as Extension
+  const screens = (e.screens ?? []).filter((x) => typeof x.frame === 'string')
+  if (!screens.length) return { ok: true, lines: ['  It brings no page of its own, so there is none to open.'] }
+  let browser
+  try { const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}) }
+  catch (err) { return { ok: true, lines: [`  Its pages were not opened: no browser for it here (${(err as Error).message.split('\n')[0]}). In keeper/: npx playwright install chromium, or set CHROMIUM to one.`] } }
+  const lines: string[] = [], wrong: string[] = [], rights = e.frame?.rights ?? [], short = (t: string) => { const one = t.replace(/\s+/g, ' ').trim(); return one.length > 200 ? `${one.slice(0, 200)}…` : one }
+  const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml', json: 'application/json', woff2: 'font/woff2' }
+  try {
+    for (const [i, x] of screens.entries()) {
+      const here = `screens.${(e.screens ?? []).indexOf(x)} “${x.name}” (${x.frame})`, page = await browser.newPage({ viewport: { width: 900, height: 600 } }), asked: string[] = [], threw: string[] = []
+      page.on('pageerror', (err) => threw.push(err.message))
+      await page.route('**/*', (route) => {
+        const u = new URL(route.request().url()), name = decodeURIComponent(u.pathname.slice(1))
+        // only the files the extension names are there, as in a home; everything else never comes
+        if (u.origin === 'https://page.invalid' && Object.hasOwn(e.frame?.files ?? {}, name) && existsSync(join(dir, name))) return route.fulfill({ body: readFileSync(join(dir, name)), contentType: TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream' })
+        asked.push(route.request().url()); return route.abort()
+      })
+      await page.goto(`https://page.invalid/${encodeURIComponent(String(x.frame))}?${COLOURS}`).catch((err: Error) => threw.push(err.message.split('\n')[0]!))
+      const says = async () => short(await page.evaluate(() => document.body?.innerText ?? ''))
+      const before = await says()
+      lines.push(`  ${here}: opened. Before it is told anything it says: ${before ? `“${before}”` : 'nothing'}`)
+      if (rights.length) {
+        const told = { evoflock: 'home', ...Object.fromEntries(rights.filter((r) => r in SAMPLE).map((r) => [r, SAMPLE[r as keyof typeof SAMPLE]])) }
+        await page.evaluate((m) => window.postMessage(m, '*'), told); await page.waitForTimeout(150)
+        const after = await says()
+        lines.push(`    told ${rights.map((r) => `${(SAMPLE[r as keyof typeof SAMPLE] ?? []).length} ${r}`).join(' and ')}, as after the person's yes, it says: ${after ? `“${after}”` : 'nothing'}`)
+        if (after === before) wrong.push(`${here}: it looks the same after it was told its ${rights.join(' and ')}. A page listens with addEventListener('message', …) for { evoflock: "home", ${rights.map((r) => `${r}: […]`).join(', ')} }`)
+      } else lines.push('    it names no rights, so the home tells it nothing')
+      for (const a of [...new Set(asked)].slice(0, 5)) wrong.push(`${here}: it asked for ${a.length > 120 ? `${a.slice(0, 120)}…` : a}. A page has no network, and only the files under frame.files are there, so this never comes`)
+      for (const t of [...new Set(threw)].slice(0, 5)) wrong.push(`${here}: it threw “${short(t)}”`)
+      await page.close()
+      if (i >= 4) break
+    }
+  } finally { await browser.close() }
+  return wrong.length ? { ok: false, lines: [...lines, `${wrong.length === 1 ? 'One thing' : `${wrong.length} things`} a person would miss on its pages:`, ...wrong.map((w) => `  ${w}`)] } : { ok: true, lines }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const said = process.argv.slice(2), run = said.includes('--run'), at = said.find((x) => x !== '--run') ?? '.'
   const r = run ? await tryProgram(at) : check(at)
-  console.log(r.lines.join('\n'))
-  process.exit(r.ok ? 0 : 1)
+  // with --run, the pages it wrote itself are opened too
+  const pages = run && r.ok ? await tryPages(at) : { ok: true, lines: [] }
+  console.log([...r.lines, ...pages.lines].join('\n'))
+  process.exit(r.ok && pages.ok ? 0 : 1)
 }
