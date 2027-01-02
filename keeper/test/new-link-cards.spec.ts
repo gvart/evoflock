@@ -115,3 +115,44 @@ test('a card on a phone and by keyboard: its buttons can be pressed, the questio
   await expect(under).toHaveText('Merged pull request 48 of gvart/tide-clock')
   expect(presses.length).toBe(2)
 })
+
+test('after @ the chat box offers the things connected extensions find; taking one writes its link, and who is in the room still comes first', async ({ page }) => {
+  const asked: string[] = []
+  const found = (q: string) => [{ extension: 'github', name: 'GitHub', kind: 'Pull request', connection: { id: 'c1', name: 'gvart', icon: 'github' }, title: 'fix: the clock shows summer time', link: PULL }, { extension: 'github', name: 'GitHub', kind: 'Issue', connection: { id: 'c1', name: 'gvart', icon: 'github' }, title: 'The clock is an hour late', link: 'https://github.com/gvart/tide-clock/issues/12' }].filter((m) => m.title.toLowerCase().includes(q.toLowerCase()))
+  await page.route('**/api/extension-mentions?*', (route) => { const q = new URL(route.request().url()).searchParams.get('q')!; asked.push(q); return route.fulfill({ json: { mentions: found(q) } }) })
+  await page.route('**/api/extension-card?*', (route) => route.fulfill({ json: { card: null } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${house.base}/#/talk`)
+  await page.getByLabel('Password').fill(DEMO_PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.locator('#page h1').waitFor()
+  const id = await page.evaluate(async () => (await (await fetch('/api/chat/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Mentions', members: [1, 2] }) })).json()).room.id as number)
+  await page.evaluate(() => import('/lib/chat.js' as string).then((m) => m.loadChat()))
+  await page.evaluate((n) => { location.hash = `#/talk/${n}` }, id)
+  const box = page.locator('.tcm textarea')
+  await box.click()
+  // one letter asks nothing; letters typed fast ask once, for the last of them
+  await page.keyboard.type('Look at @c')
+  await page.waitForTimeout(400); expect(asked).toEqual([])
+  await page.keyboard.type('lock')
+  const list = page.getByRole('group', { name: 'Things to name' })
+  await expect(list.getByRole('button')).toHaveCount(2)
+  expect(asked).toEqual(['clock'])
+  await expect(list.getByRole('button').first()).toContainText('Pull request'); await expect(list.getByRole('button').first()).toContainText('fix: the clock shows summer time'); await expect(list.getByRole('button').first()).toContainText('GitHub')
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/mentions-things.png`, clip: { x: 240, y: 560, width: 1200, height: 340 } })
+  // by the keyboard: down to the second, Enter takes it, and the link stands where "@clock" stood
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+  await expect(box).toHaveValue('Look at https://github.com/gvart/tide-clock/issues/12 ')
+  await expect(list).toHaveCount(0)
+  // Escape closes it without taking anything, and nothing found offers nothing
+  await box.fill(''); await page.keyboard.type('@summer')
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await page.keyboard.press('Escape'); await expect(list).toHaveCount(0); await expect(box).toHaveValue('@summer')
+  await box.fill(''); await page.keyboard.type('@nothing-like-it'); await page.waitForTimeout(500); await expect(list).toHaveCount(0)
+  // somebody of the room with that name comes first, as before, and the home is not asked for things
+  const n = asked.length
+  const who = await page.evaluate(() => import('/lib/house.js' as string).then((m) => m.nameOf(m.byId(2)) as string))
+  await box.fill(''); await page.keyboard.type(`@${who.slice(0, 2)}`)
+  await expect(page.getByRole('group', { name: 'Who is here' })).toBeVisible()
+  await page.waitForTimeout(400); expect(asked.length).toBe(n)
+})

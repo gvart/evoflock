@@ -1,5 +1,7 @@
 // What is offered while you write, over the box of Talk and of the small chat: the commands after "/", after "@" who is in
-// the room, and after "#" the tickets of projects. Up and down choose, Enter or Tab takes it, Escape closes it; a mouse presses it.
+// the room or, where nobody of that name is, the things that connected extensions find (a pull request, a page: the link is
+// written, and becomes its card), and after "#" the tickets of projects. Up and down choose, Enter or Tab takes it, Escape closes it; a mouse presses it.
+import { get } from './api.js'
 import { commandsLike, draftOf, roomOf } from './chat.js'
 import { creature } from './creature.js'
 import { ticketsInChats } from './features.js'
@@ -26,8 +28,29 @@ function offered(room) {
     const has = d.text.slice(0, to), q = hashIn(has), l = q === null ? [] : ticketsLike(has, room, house.projects ?? [])
     if (l.length) return { from: to - q.length - 1, to, whole: false, label: 'Tickets to name', cls: ' tkl', list: l.map(({ project: p, step: s }) => ({ key: s.key, text: `${s.key} `, name: s.key, says: html`${s.title}<small>${String(p.room) === String(room) ? '' : `${p.name}, `}${standsAs(p, s).words}</small>` })) }
   }
-  const r = roomOf(room)
-  return r?.kind === 'room' ? namesAt(d.text, to, r.members, 'Everyone here answers') : none
+  const r = roomOf(room), who = r?.kind === 'room' ? namesAt(d.text, to, r.members, 'Everyone here answers') : none
+  return who.list.length || d.edit ? who : thingsAt(d.text, to)
+}
+// What connected extensions find for the letters after "@". The home is asked a moment after the last letter, and not at
+// all for a while once it said that no extension offers such things.
+const things = new Map()
+let asking = null, redraw = null, quietUntil = 0
+function thingsLike(q) {
+  const k = low(q), had = things.get(k)
+  if (had) return had
+  if (Date.now() < quietUntil || asking?.k === k) return []
+  if (asking) clearTimeout(asking.timer)
+  asking = { k, timer: setTimeout(async () => {
+    asking = null
+    try { const r = await get(`/extension-mentions?q=${encodeURIComponent(q)}`); if (r.none) quietUntil = Date.now() + 5 * 60_000; if (things.size > 60) things.clear(); things.set(k, r.mentions ?? []) } catch { /* then nothing is offered */ return }
+    if (things.get(k).length) redraw?.()
+  }, 250) }
+  return []
+}
+function thingsAt(text, to) {
+  const m = /(?:^|[\s([,])@([^@\s]{2,40})$/u.exec(text.slice(0, to))
+  if (!m) return { list: [] }
+  return { from: to - m[1].length - 1, to, whole: false, label: 'Things to name', cls: ' tkl', list: thingsLike(m[1]).map((x) => ({ key: x.link, text: `${x.link} `, name: x.kind, says: html`${x.title}<small>${x.name}</small>` })) }
 }
 /** Who of `members` is meant by the "@..." that ends at `to`; `all`: what "@all" does there, when it does something. */
 function namesAt(text, to, members, all = '') {
@@ -68,7 +91,7 @@ function pressed(d, o, e, t, draw) {
 /** The list for a room's box; '' while there is nothing to offer. */
 export const suggestions = (room) => listed(draftOf(room), offered(room), (b) => b.closest('.tcm, .ldc')?.querySelector('textarea'))
 /** A key pressed in the box; true when it was for the list. */
-export function suggestKey(room, e, t, draw) { const d = draftOf(room); d.caret = t.selectionStart; return pressed(d, offered(room), e, t, draw) }
+export function suggestKey(room, e, t, draw) { if (draw) redraw = draw; const d = draftOf(room); d.caret = t.selectionStart; return pressed(d, offered(room), e, t, draw) }
 const boxes = new Map()
 /** The same for any other box, such as a comment: {list, input, key} to put over it and on it. `id` is the box's own. */
 export function namesIn(id, members, draw, all = '') {
@@ -80,6 +103,7 @@ export function namesIn(id, members, draw, all = '') {
 /** Where one writes, after a letter or a move: the list goes by what stands before it. */
 export function suggestAt(room, t, draw = null) {
   const d = draftOf(room), was = d.caret
+  if (draw) redraw = draw
   d.caret = t.selectionStart
   if (draw && was !== d.caret && /[@#]/.test(d.text)) { d.pick = null; draw() }
 }

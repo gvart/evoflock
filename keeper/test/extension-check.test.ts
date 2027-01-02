@@ -164,7 +164,7 @@ test('the example with a choice: a try takes the first that the service names fo
   assert.match(bad.lines.join('\n'), /reads\.houses\.pick\.id: no item has "number"\. An item has: id, name/)
 })
 
-test('what a home does with a key, and what it does not use yet (mentions, starts and news), is said with the check', () => {
+test('what a home does with a key, and what it does not use yet (starts and news), is said with the check', () => {
   const at = join(import.meta.dirname, '../../docs/examples/greenhouse')
   const dir = mkdtempSync(join(tmpdir(), 'ext-')); cpSync(at, dir, { recursive: true })
   const file = join(dir, 'evoflock-extension.json'), v = JSON.parse(readFileSync(file, 'utf8'))

@@ -55,7 +55,8 @@ export function check(at: string): { ok: boolean; lines: string[] } {
     ...(app.frame ? ['  Its own pages are taken only from a file chosen under Extensions, Your app. From a repository a home takes everything else and says that they stay off.'] : []),
     // what the format lets one write and a home does not use yet: said here, so that nobody waits for it in a home
     ...(e.connect.sign === 'key' ? [`  A home asks its person for the key and uses it only to read from ${e.connect.base}: nothing of it can change anything there, and a program does not get the key.`] : []),
-    ...((['mentions', 'starts', 'news'] as const).filter((k) => e[k] !== undefined && !(Array.isArray(e[k]) && !(e[k] as unknown[]).length)).map((k) => `  A home does not use "${k}" of an extension yet. It is checked and kept, and does nothing until that is built.`)),
+    ...(e.mentions?.length ? [`  After @ in the chat box a home offers what ${e.mentions.map((m) => `"${m.search}"`).join(' and ')} ${e.mentions.length === 1 ? 'finds' : 'find'} for the letters typed: each item needs a "title" and an https "link", and the link is what gets written.`] : []),
+    ...((['starts', 'news'] as const).filter((k) => e[k] !== undefined && !(Array.isArray(e[k]) && !(e[k] as unknown[]).length)).map((k) => `  A home does not use "${k}" of an extension yet. It is checked and kept, and does nothing until that is built.`)),
   ] }
 }
 
