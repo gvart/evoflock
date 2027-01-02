@@ -239,8 +239,8 @@ test('the box for a team stands at the top with all it asks, and at the foot aga
   await expect(page.locator('.wkf_').getByRole('button', { name: 'Give it' })).toBeInViewport({ ratio: 1 })
   // what is said about it does not lie over the box
   await page.getByRole('button', { name: 'Give it' }).click()
-  const said = await page.locator('.cxt').boundingBox(), box = await page.locator('.wkf_ form').boundingBox()
-  expect(said!.y + said!.height).toBeLessThanOrEqual(box!.y)
+  // once it has come up
+  await expect.poll(async () => { const said = await page.locator('.cxt').boundingBox(), box = await page.locator('.wkf_ form').boundingBox(); return said!.y + said!.height - box!.y }).toBeLessThanOrEqual(0)
   // a second line makes the box higher, and both are seen
   await pickWho('A team, together')
   await what(page).fill('A book about the sea'); await what(page).press('Enter'); await page.keyboard.type('eight pages')
