@@ -7,7 +7,7 @@ import { date } from '../lib/time.js'
 import { dialog, icon, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { doing } from './genome-tools.js'
-import { wakeFrom } from './brings.js'
+import { sameAgent, wakeFrom } from './brings.js'
 import { canDesk, go as toPublish } from './publish-parts.js'
 import { at, bodyWords, count, cut, head, natureWords } from './versions-parts.js'
 
@@ -244,8 +244,8 @@ async function askNewer(cx) {
 }
 /** Said at the newest one that is here, and not at each version of it. */
 function newer(cx, x) {
-  const f = x.from, n = f && cx.state.newer?.find((a) => a.maker === f.maker && a.agent === f.agent)
-  if (!n || cx.data.brought.some((y) => y.from?.maker === f.maker && y.from.agent === f.agent && y.from.version > f.version)) return ''
+  const f = x.from, n = f && cx.state.newer?.find((a) => sameAgent(a, f))
+  if (!n || cx.data.brought.some((y) => y.from && sameAgent(y.from, f) && y.from.version > f.version)) return ''
   return html`<p class="sm"><a class="gc-nw" href=${cx.href('agent', { sub: [`@${f.maker}`, f.agent] })}>Version ${n.latest} is there now. You have ${f.version}.</a></p>`
 }
 export function bringView(cx) {

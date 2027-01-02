@@ -175,6 +175,23 @@ test('looking through the shared agents, and hearing of a newer version of one t
   assert.deepEqual((await api('GET', '/evoflock/newer')).agents, [], 'the newest that is here counts')
 })
 
+test('a name that somebody else has now: their version is no update of what was taken before', async () => {
+  const [ada, stranger] = ['a'.repeat(24), 'b'.repeat(24)], newer = async () => (await api('GET', '/evoflock/newer')).agents, clear = async () => { for (const g of (await api('GET', '/genomes')).genomes) await api('DELETE', `/genomes/${g.id}`) }, whose = async () => (await api('GET', '/genomes')).genomes.map((g: any) => [g.from.version, g.from.account])
+  await clear()
+  try {
+    // taken before the site said whose it is: the first answer that says it is written down
+    await api('POST', '/evoflock/bring', { at: '@ada-l/marlow/v/1' }); assert.deepEqual(await whose(), [[1, undefined]])
+    hub.how.account = ada; assert.deepEqual(await newer(), [{ maker: 'ada-l', agent: 'marlow', account: ada, latest: 2 }]); assert.deepEqual(await whose(), [[1, ada]])
+    hub.how.account = stranger; assert.deepEqual(await newer(), []); assert.deepEqual(await whose(), [[1, ada]], 'and it stays')
+    hub.how.account = null; assert.deepEqual(await newer(), [], 'an answer that does not say whose it is is no update either')
+    // somebody can still take the stranger's for what it is: another agent, beside the first
+    hub.how.account = stranger; assert.equal((await api('GET', '/evoflock/agent?at=@ada-l/marlow')).agent.account, stranger)
+    const r = await api('POST', '/evoflock/bring', { at: '@ada-l/marlow/v/1' }); assert.deepEqual([r.again, r.genome.from.account], [undefined, stranger])
+    assert.deepEqual(await newer(), [{ maker: 'ada-l', agent: 'marlow', account: stranger, latest: 2 }])
+    hub.how.account = ada; assert.deepEqual((await newer()).map((a: any) => a.account), [ada]); assert.deepEqual((await whose()).map((x: any) => x[1]).sort(), [ada, stranger])
+  } finally { hub.how.account = null; await clear() }
+})
+
 test('an agent of somebody else brings its files, each checked; a newer version says what changed; and it is saved as one file', async () => {
   hub.how.away = false
   hub.filmer(1, [['a.mjs', 'one'], ['b.mjs', 'two'], ['c.mjs', 'three']])

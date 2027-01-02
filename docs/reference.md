@@ -360,7 +360,7 @@ most 5 a night. A child that is given a look has it from its first day, and grow
 | `GET /api/genes`, for one with parents | also `sources`, whose genes it was born with or got in a mix, and on each thing `from`: which of them it came from, two for what both had. Nothing on what it came to by itself, and nothing for a creature born before this was kept |
 | `GET /api/genome?name=…&with=nature,beliefs,…` | a `.genome` file to give away; without `with`: look, nature, voice, self, beliefs, skills. Also `by`, `licence` and `edition`, see below |
 | `GET`, `POST /api/genomes` | the files somebody brought; `POST` takes the file as it is, up to 1 MB |
-| in that list, `from` | `maker`, `agent` and `version` on evoflock.com, for one that was brought in by its link |
+| in that list, `from` | `maker`, `agent` and `version` on evoflock.com, and `account`, the site's mark of the account it came from, for one that was brought in by its link |
 | `GET`, `DELETE /api/genomes/<id>` | one of them as `genome`, and as `check` what this house found out about it; with `/file` at the end, to save it |
 
 The first two take `version=<id>` or `life=<number>` for how it was then, and are under `/api/c/<id>/` for each creature.
@@ -1763,6 +1763,11 @@ checksum of its file, and the app carries the site's public key. A file that was
 anywhere else keeps its grades only when a house signed it: without a signature anybody may have written them, so its tests and benchmarks stay behind, and its genes
 come in as before. And when you ask for the newest version of an agent and are offered one from before what you already have, it is not taken;
 asked for by its number, an older version still is.
+
+**A name can change hands, an account can't.** With each agent from evoflock.com the app keeps the mark of the account it came from. A newer
+version is offered only when the site says that it is from the same account. If somebody else ever has that name, their agent is another agent:
+it is never offered as an update, and its page says so before you bring it in. For agents brought in before the app kept this, it is written
+down the first time the site says it.
 
 **Versions form a chain.** When you share a file as the next version of an agent of yours, the app writes into it the checksum of the version before it on the site (`prev`)
 and signs it again. The site takes it only when that is its newest version, so no version can be put in between or in front of another.

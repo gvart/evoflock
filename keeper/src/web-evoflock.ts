@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AnyCommand } from './helper-client.ts'
 import type { Result } from './helper.ts'
-import { NotDone, parseSaid, refFrom, type Evoflock } from './evoflock.ts'
+import { NotDone, parseSaid, refFrom, sameAgent, type Evoflock } from './evoflock.ts'
 import { MAX_GENOME, parseGenome } from './genes.ts'
 import { oddOf } from './genome-check.ts'
 
@@ -13,10 +13,10 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
   /** Lays the file with those that were brought. The same version is there only once. */
   async function bring(typed: unknown) {
     const { from, genome, pieces } = await s.fetch(typed), here = await c.ask({ do: 'genome-list' })
-    const old = here.genomes?.find((g) => g.from?.maker === from.maker && g.from.agent === from.agent && g.from.version === from.version)
+    const old = here.genomes?.find((g) => g.from && sameAgent(g.from, from) && g.from.version === from.version)
     if (old) { await lay(pieces); return { genome: old, again: true } }
     // asked for the newest, and offered one from before what is here already: the answer is not the site's newest, whoever gave it
-    const newest = Math.max(0, ...(here.genomes ?? []).flatMap((g) => (g.from?.maker === from.maker && g.from.agent === from.agent ? [g.from.version] : [])))
+    const newest = Math.max(0, ...(here.genomes ?? []).flatMap((g) => (g.from && sameAgent(g.from, from) ? [g.from.version] : [])))
     if (refFrom(typed)?.version == null && from.version < newest) throw new NotDone(`Version ${from.version} was offered as the newest of this agent, but version ${newest} is here already. It was not taken. Try again later.`, 502)
     const r = await c.ask({ do: 'genome-add', genome, from })
     c.log({ do: 'genome-add', ok: r.ok, from: `@${from.maker}/${from.agent}`, ...(r.card ? { id: r.card.id } : {}), ...(r.error ? { error: r.error } : {}) })
@@ -52,7 +52,11 @@ export function evoflockRoutes(c: { site: Evoflock; ask(cmd: AnyCommand): Promis
     'GET /one': async (_req, q) => ({ agent: await s.one(q.get('of')) }),
     'GET /agent': async (_req, q) => ({ agent: await s.offer(q.get('at')) }),
     'GET /agents': async (_req, q) => s.find({ q: q.get('q'), tag: q.get('tag'), sort: q.get('sort'), page: q.get('page'), official: q.get('official') }),
-    'GET /newer': async () => ({ agents: await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : []))) }),
+    'GET /newer': async () => {
+      const { agents, learned } = await s.newer(((await c.ask({ do: 'genome-list' })).genomes ?? []).flatMap((g) => (g.from ? [g.from] : [])))
+      for (const l of learned) await c.ask({ do: 'genome-account', ...l })
+      return { agents }
+    },
     'POST /bring': async (req) => bring(obj(await body(req)).at),
     'GET /confirms': () => ({ sent: s.sent() }),
     'POST /confirm': async (req) => { const o = obj(await body(req)); return confirm(o.run, o.genome) },

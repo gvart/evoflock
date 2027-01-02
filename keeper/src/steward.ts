@@ -22,7 +22,7 @@ import { boardNames, chosenName, ending, endSignal } from './brain-as.ts'
 import { childGenes, parseWhich } from './genes-read.ts'
 import { BORN_WITH, clean, genesMark, GIVEN, marksIn, only, parseGenes, parseGenome, parseSaid, type Genome, type Needs } from './genes.ts'
 import { signGenome } from './genome-sign.ts'
-import { addGenome, bornFrom, broughtBy, checkGenome, draftMark, forgetInGenomes, filesBefore, getGenome, isOurs, listGenomes, names, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
+import { addGenome, bornFrom, broughtBy, checkGenome, draftMark, forgetInGenomes, filesBefore, getGenome, isOurs, learnAccount, listGenomes, names, readBorn, readOwed, removeGenome, writeOwed, type Checked, type OwedKin } from './genomes.ts'
 import { addModel, changeModel, checkGive, checkKey, checkModelId, deleteModel, deliver, finish, forget, keyNo, known, LIST_AWAY, NO_PROGRAM, oldEngine, readSecret, Refused, relist, sleeps, waits, writeSecret } from './minds.ts'
 import { BASE, brokenModels, CLAUDE, FIRST_LAB_LIMIT, assign, formatOf, givens, givenTo, isPaid, isZone, PLAN, keyOf, keyReader, labLimit, limitOf, moneyTrouble, nanoLimit, readDesk, readModels, saveDesk, saveModel, setLab, sizesOf, tempToken, unassign, type ModelEntry } from './models.ts'
 import { KeyRefused, servedPictures, servedWindow } from './look.ts'
@@ -1316,10 +1316,11 @@ export function makeSteward(o: StewardOptions) {
   }
   async function handleGenomes(c: Record<string, unknown>): Promise<Result> {
     try {
-      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-file' ? ['id', 'n'] : c.do === 'genome-piece' ? ['sha256'] : c.do === 'genome-piece-add' ? ['sha256', 'data'] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition', 'files'] : ['id'])].includes(k))
+      const dir = o.roots.keeperData, extra = Object.keys(c).filter((k) => !['do', ...(c.do === 'genome-add' ? ['genome', 'from', 'wrote'] : c.do === 'genome-list' ? [] : c.do === 'genome-account' ? ['maker', 'agent', 'account'] : c.do === 'genome-file' ? ['id', 'n'] : c.do === 'genome-piece' ? ['sha256'] : c.do === 'genome-piece-add' ? ['sha256', 'data'] : c.do === 'genome-give' ? ['id', 'with', 'name', 'by', 'licence', 'edition', 'files'] : ['id'])].includes(k))
       if (extra.length) throw new Refused(400, `unexpected fields: ${extra.join(', ')}`)
       switch (c.do) {
         case 'genome-list': return { ok: true, genomes: listGenomes(dir) }
+        case 'genome-account': learnAccount(dir, { maker: c.maker, agent: c.agent, account: c.account }); return { ok: true }
         case 'genome-add': {
           // what somebody writes who has a stranger's programs is no less a stranger's
           const wrote = typeof c.wrote === 'number' ? c.wrote : undefined, card = addGenome(dir, c.genome, o.clock(), c.from, undefined, wrote, wrote === undefined ? undefined : o.binder?.strangeOf(wrote))

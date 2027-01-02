@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path'
 import { sweepBlobs } from './agent-files.ts'
 import type { BroughtFile } from './brought.ts'
-import { parseOrigin, type Origin } from './evoflock.ts'
+import { parseOrigin, sameAgent, type Origin } from './evoflock.ts'
 import { canonical, cardOf, parseGenome, without, type Benched, type Card, type Gene, type Genome, type Needs, type Tested } from './genes.ts'
 import { oddOf, type OddLine } from './genome-check.ts'
 import { keyWords, ownKey, signerOf } from './genome-sign.ts'
@@ -86,6 +86,12 @@ export function checkGenome(keeperData: string, id: string): Pick<Checked, 'sign
   const l = all(keeperData), k = read(keeperData, id)
   return { signer: signerIn(keeperData, l)(id, k), odd: oddOf(k.genome) }
 }
+/** Writes down whose those are that came from the site before it said so. Who is written down already stays. */
+export function learnAccount(keeperData: string, v: unknown): void {
+  let of: Origin
+  try { of = parseOrigin({ ...(v as object), version: 1 }) } catch (err) { throw new Invalid((err as Error).message) }
+  for (const [id, k] of all(keeperData)) if (k.from && !k.from.account && sameAgent(k.from, of)) write(fileOf(keeperData, id), { ...k, from: { ...k.from, account: of.account } })
+}
 export function removeGenome(keeperData: string, id: unknown): void {
   getGenome(keeperData, id)
   rmSync(fileOf(keeperData, id as string))
@@ -100,7 +106,7 @@ export function names(keeperData: string, sha: unknown, ours = false): BroughtFi
 export function filesBefore(keeperData: string, id: string): { version: number; files: BroughtFile[] } | null {
   const { from } = read(keeperData, id)
   if (!from) return null
-  const k = all(keeperData).flatMap(([, x]) => (x.from?.maker === from.maker && x.from.agent === from.agent && x.from.version < from.version ? [x] : [])).sort((a, b) => b.from!.version - a.from!.version)[0]
+  const k = all(keeperData).flatMap(([, x]) => (x.from && sameAgent(x.from, from) && x.from.version < from.version ? [x] : [])).sort((a, b) => b.from!.version - a.from!.version)[0]
   return k ? { version: k.from!.version, files: k.genome.files ?? [] } : null
 }
 /** The files that one brings along, and which agents here may still have those that do not lie here yet. */

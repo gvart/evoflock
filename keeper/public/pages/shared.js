@@ -7,6 +7,7 @@ import { creature, GONE } from '../lib/creature.js'
 import { empty, mark } from '../lib/parts.js'
 import { icon, pick, say, whole } from '../lib/ui.js'
 import { html } from '../lib/view.js'
+import { sameAgent } from './brings.js'
 import { around, head, labPage } from './lab-parts.js'
 
 const SORTS = [{ value: 'new', label: 'Newest' }, { value: 'rating', label: 'Best rated' }, { value: 'downloads', label: 'Most taken' }, { value: 'likes', label: 'Most liked' }]
@@ -24,7 +25,7 @@ async function more(cx) {
   cx.set({ busy: false })
 }
 const people = (n) => (n === 1 ? 'taken once' : `taken ${n} times`)
-const one = (cx, a, here) => { const id = `@${a.maker}/${a.agent}`, had = here.get(id)
+const one = (cx, a, here) => { const id = `@${a.maker}/${a.agent}`, had = Math.max(0, ...here.filter((f) => sameAgent(f, a)).map((f) => f.version))
   return html`<li key=${id}><a class="shc" href=${cx.href('agent', { sub: [`@${a.maker}`, a.agent] })}><span class="shp" style=${`--c:${a.colour ?? GONE}`}>${creature(null, 84, { colour: a.colour ?? GONE, body: a.look, awake: !!had })}</span><span class="sht"><b>${a.name}${a.official ? html` ${mark(18)}` : ''}</b><span class="shl">${a.tagline}</span><span class="sm">${[a.official ? 'By Evoflock' : `By @${a.maker}`, a.stars && `${a.stars.stars.toFixed(1)} of 5 stars`, a.downloads && people(a.downloads)].filter(Boolean).join(', ')}</span>${a.odd ? html`<span class="sm shw">${icon('warn', 15)}${a.odd === 1 ? 'One line' : `${a.odd} lines`} to look at twice</span>` : ''}${had ? html`<span class="sm shh">${icon('check', 15)}${had < a.latest ? 'In your lab, and there is a newer one' : 'In your lab'}</span>` : ''}</span></a></li>` }
 
 export default {
@@ -35,8 +36,7 @@ export default {
   },
   turn(cx) { cx.state.q = undefined; void cx.reload() },
   view(cx) {
-    const w = wanted(cx), d = cx.data, here = new Map()
-    for (const g of d?.mine ?? []) if (g.from) { const id = `@${g.from.maker}/${g.from.agent}`; here.set(id, Math.max(here.get(id) ?? 0, g.from.version)) }
+    const w = wanted(cx), d = cx.data, here = (d?.mine ?? []).flatMap((g) => g.from ?? [])
     const find = html`<form class="shf" role="search" onsubmit=${(e) => { e.preventDefault(); goTo(cx, { q: (cx.state.q ?? w.q).trim() }) }}><label class="vh" for="shq">What should it be good at?</label><input id="shq" class="fd" type="search" maxlength="100" autocomplete="off" placeholder="What should it be good at?" value=${cx.state.q ?? w.q} oninput=${(_e, f) => cx.set({ q: f.value })}><button type="submit" class="btn">Find</button>${pick({ value: w.sort, label: 'Order', options: SORTS, onchange: (sort) => goTo(cx, { sort }) })}</form>`
     const tags = d?.tags.length ? html`<div class="tg sht_" role="group" aria-label="Subjects">${[...new Set([...(w.tag ? [w.tag] : []), ...d.tags])].map((t) => html`<button type="button" class="ch" key=${t} aria-pressed=${String(t === w.tag)} onclick=${() => goTo(cx, { tag: t === w.tag ? '' : t })}>${t}</button>`)}</div>` : ''
     return labPage(cx, 'shared', html`${head({ title: 'Take one home', line: 'Agents that people share on evoflock.com. You read one before it comes in, and it wakes only when you say so.', right: html`<a class="btn" href=${cx.href('account')}>Your account there</a>` })}${find}${tags}

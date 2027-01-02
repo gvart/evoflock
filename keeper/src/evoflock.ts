@@ -37,7 +37,7 @@ export type AccountView = { state: 'out' | 'waiting' | 'in'; username: string | 
   /** what the person says yes to, and where */ code: string | null; link: string | null; until: number | null
   /** why the last sign-in came to nothing, or ended */ trouble: string | null }
 /** An agent as the list of the site shows it. `official`: the site says that Evoflock itself made and trained it. */
-export type Listed = { maker: string; agent: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; tags: string[]; latest: number; look: Body | null; colour: string | null; /** lines of it to look at twice */ odd: number }
+export type Listed = { maker: string; agent: string; account?: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; tags: string[]; latest: number; look: Body | null; colour: string | null; /** lines of it to look at twice */ odd: number }
 export type Found = { agents: Listed[]; total: number; more: boolean; page: number; /** the tags that are used most */ tags: string[] }
 export const SORTS = ['new', 'downloads', 'likes', 'rating'] as const
 /** What its maker adds for its page: a note, and one example of its work. Never in the .genome file. */
@@ -45,12 +45,15 @@ export type Story = { about: string; example: { job: string; answer: string; mod
 /** The most letters of each, as on the site. */
 export const MOST = { about: 600, job: 300, answer: 2000, model: 60, notes: 500 }
 /** An agent on the site, as it says itself. */
-export type Offer = { maker: string; agent: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; story: Story; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
+export type Offer = { maker: string; agent: string; account?: string; official: boolean; name: string; tagline: string; licence: string; stars: Stars | null; downloads: number; story: Story; tags: string[]; page: string; latest: number; version: number; made: number; notes: string
   /** how it is drawn there; null: the site doesn't say */ look: Body | null; colour: string | null }
 /** Which agent, and which version of it; null: the newest. */
 export type Ref = { maker: string; agent: string; version: number | null }
 /** Where a file came from. */
-export type Origin = { maker: string; agent: string; version: number }
+export type Origin = { maker: string; agent: string; version: number; /** the account it came from, by a mark of the site. A name can be given up and be somebody else's one day; this never is */ account?: string }
+const ACCOUNT = /^[0-9a-f]{24}$/
+/** Whether two are of the same agent. Two accounts are two makers, whatever they are called. One that came before the site said whose it is goes by its name. */
+export const sameAgent = (a: Omit<Origin, 'version'>, b: Omit<Origin, 'version'>): boolean => a.maker === b.maker && a.agent === b.agent && (!a.account || !b.account || a.account === b.account)
 /** A reason that can be shown. */
 export class NotDone extends Error { readonly status: number; constructor(message: string, status = 400) { super(message); this.status = status } }
 
@@ -83,6 +86,7 @@ export function parseSaid(v: unknown): { story: Story; notes: string } {
   if (!lines(e.job, 1) !== !lines(e.answer, 1)) throw new NotDone('An example needs the job and what it answered.')
   return { story: storyOf({ ...s, example: { ...e, changed: undefined } }), notes: lines(o.notes, MOST.notes) }
 }
+const accountIn = (v: Record<string, unknown>): { account?: string } => (typeof v.account === 'string' && ACCOUNT.test(v.account) ? { account: v.account } : {})
 const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1e6 ? v : 0)
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -100,8 +104,8 @@ export function refFrom(typed: unknown, base = SITE): Ref {
 }
 /** Checked field by field, as it comes from outside. */
 export function parseOrigin(v: unknown): Origin {
-  if (!isObj(v) || Object.keys(v).some((k) => !['maker', 'agent', 'version'].includes(k)) || typeof v.maker !== 'string' || typeof v.agent !== 'string' || !NAME.test(v.maker) || !NAME.test(v.agent) || !count(v.version)) throw new Error('from must name an agent on the site')
-  return { maker: v.maker, agent: v.agent, version: v.version as number }
+  if (!isObj(v) || Object.keys(v).some((k) => !['maker', 'agent', 'version', 'account'].includes(k)) || typeof v.maker !== 'string' || typeof v.agent !== 'string' || !NAME.test(v.maker) || !NAME.test(v.agent) || !count(v.version) || (v.account !== undefined && !(typeof v.account === 'string' && ACCOUNT.test(v.account)))) throw new Error('from must name an agent on the site')
+  return { maker: v.maker, agent: v.agent, version: v.version as number, ...accountIn(v) }
 }
 
 /** What this house is called on the site. In a container the name of the computer is only a number, and says nothing. */
@@ -315,7 +319,7 @@ export class Evoflock {
     if (!one || !/^[0-9a-f]{64}$/.test(String(one.sha256))) throw new NotDone('There is no such version of this agent.', 404)
     // the site's receipt says whose this version is and what its file must be: an answer that only looks like the site's has none
     if (this.keys.length && !this.receipted({ maker: ref.maker, agent: ref.agent, version, sha256: String(one.sha256), made: one.made, house: one.house === true }, one.receipt)) throw new NotDone(`${this.host} did not show that this version is its own, so it was not taken. Try again later.`, 502)
-    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, official: v.official === true, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
+    return { sha256: String(one.sha256), offer: { maker: ref.maker, agent: ref.agent, ...accountIn(v), official: v.official === true, name: line(v.name, 80) || ref.agent, tagline: line(v.tagline, 200), licence: line(v.licence, 40), stars: starsOf(v.rating), downloads: count(v.downloads), story: storyOf(v.story), tags: tagsOf(v.tags, 6), page: `${this.base}/@${ref.maker}/${ref.agent}`, latest, version, made: typeof one.made === 'number' ? one.made : 0, notes: line(one.notes, 500), look: bodyFrom(v.look), colour: colourOf(v.colour) } }
   }
   /** Whether the site signed these words about a version: the same words, in the same order, as it signs them. */
   private receipted(r: { maker: string; agent: string; version: number; sha256: string; made: unknown; house: boolean }, sig: unknown): boolean {
@@ -351,23 +355,31 @@ export class Evoflock {
     const v = await this.json(`/api/agents?${q}`)
     const agents = (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a): Listed[] => {
       const maker = line(a.maker, 60), agent = line(a.agent, 80)
-      return NAME.test(maker) && NAME.test(agent) ? [{ maker, agent, official: a.official === true, name: line(a.name, 80) || agent, tagline: line(a.tagline, 200), licence: line(a.licence, 40), stars: starsOf(a.rating), downloads: count(a.downloads), tags: tagsOf(a.tags, 6), latest: count(a.latest) || 1, look: bodyFrom(a.look), colour: colourOf(a.colour), odd: count(a.odd) }] : []
+      return NAME.test(maker) && NAME.test(agent) ? [{ maker, agent, ...accountIn(a), official: a.official === true, name: line(a.name, 80) || agent, tagline: line(a.tagline, 200), licence: line(a.licence, 40), stars: starsOf(a.rating), downloads: count(a.downloads), tags: tagsOf(a.tags, 6), latest: count(a.latest) || 1, look: bodyFrom(a.look), colour: colourOf(a.colour), odd: count(a.odd) }] : []
     }).slice(0, 100)
     return { agents, total: count(v.total), more: v.more === true, page, tags: tagsOf(v.tags, 12) }
   }
-  /** Of agents that were brought from there: those with a newer version, and which. The site hears only the names it is asked for. */
-  async newer(taken: Origin[]): Promise<{ maker: string; agent: string; latest: number }[]> {
-    const had = new Map<string, number>()
-    for (const t of taken) { const at = `@${t.maker}/${t.agent}`; had.set(at, Math.max(had.get(at) ?? 0, t.version)) }
-    if (!had.size) return []
+  /** Of agents that were brought from there: those with a newer version, and which. The site hears only the names it is asked for.
+   *  `learned`: whose those are that came before the site said it. One that came from an account gets a version only from that account. */
+  async newer(taken: Origin[]): Promise<{ agents: { maker: string; agent: string; account?: string; latest: number }[]; learned: { maker: string; agent: string; account: string }[] }> {
+    const had = Map.groupBy(taken, (t) => `@${t.maker}/${t.agent}`), agents: { maker: string; agent: string; account?: string; latest: number }[] = [], learned: { maker: string; agent: string; account: string }[] = []
+    if (!had.size) return { agents, learned }
     const v = await this.json(`/api/latest?${new URLSearchParams({ of: [...had.keys()].slice(0, 50).join(',') })}`)
-    return (Array.isArray(v.agents) ? v.agents : []).filter(isObj).flatMap((a) => { const at = line(a.at, 120), m = /^@([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(at), latest = count(a.latest); return m && latest > (had.get(at) ?? Infinity) ? [{ maker: m[1]!, agent: m[2]!, latest }] : [] })
+    for (const a of (Array.isArray(v.agents) ? v.agents : []).filter(isObj)) {
+      const l = had.get(line(a.at, 120)), latest = count(a.latest), { account } = accountIn(a)
+      if (!l) continue
+      const { maker, agent } = l[0]!, known = l.some((t) => t.account), its = known ? l.filter((t) => t.account === account) : l
+      if (!its.length || (known && !account)) continue
+      if (account && !known) learned.push({ maker, agent, account })
+      if (latest > Math.max(...its.map((t) => t.version))) agents.push({ maker, agent, ...(account ? { account } : {}), latest })
+    }
+    return { agents, learned }
   }
   async offer(typed: unknown): Promise<Offer> { return (await this.look(refFrom(typed, this.base))).offer }
   /** The file of a version, whole as the site says it is. */
   /** The file, and what its agent brings: each only when it is, by its checksum, what the signed list says. */
   async fetch(typed: unknown): Promise<{ from: Origin; genome: unknown; pieces: { sha256: string; data: Buffer }[] }> {
-    const ref = refFrom(typed, this.base), { offer: { maker, agent, version }, sha256 } = await this.look(ref)
+    const ref = refFrom(typed, this.base), { offer: { maker, agent, version, account }, sha256 } = await this.look(ref)
     const r = await this.surely(`/@${maker}/${agent}/v/${version}/file`, {}, MAX_GENOME + 64 * 1024)
     if (r.status !== 200) throw new NotDone(`${this.host} did not give the file. Try again later.`, 502)
     if (createHash('sha256').update(r.body).digest('hex') !== sha256) throw new NotDone('The file did not arrive as it should be, so it was not taken. Try again.', 502)
@@ -386,7 +398,7 @@ export class Evoflock {
         pieces.push({ sha256: f.sha256, data: p.body })
       }
     }))
-    return { from: { maker, agent, version }, genome, pieces }
+    return { from: { maker, agent, version, ...(account ? { account } : {}) }, genome, pieces }
   }
   /** Leaves a .genome file at the site, and gives the page where its owner reads and publishes it. `said` fills in the form there. */
   /** `piece`: gives the contents of a file that it brings. The site says which it has not got yet, and only those are sent. */
