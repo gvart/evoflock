@@ -323,3 +323,12 @@ test('a number of an extension names the extension and a part of its panel', () 
   for (const bad of ['extension:linear:', 'extension:../x:Issues', 'extension:linear', 'linear:Issues', `extension:linear:${'x'.repeat(61)}`, 'extension:linear:Issues ']) assert.throws(() => from([bad]), /of a connected extension/, bad)
   assert.throws(() => from(['extension:linear:Issues', 'extension:linear:Issues']), /different ones/)
 })
+
+test('a project takes tickets as long as fewer than fifty are open: what is done or left out does not count', () => {
+  const { all } = world(), p = all.create({ ...GUIDE, name: 'A long one' }).id
+  for (let i = 0; i < 47; i++) all.stepAdd(p, { title: `Ticket ${i + 1}`, who: null })
+  assert.throws(() => all.stepAdd(p, { title: 'One too many', who: null }), /50 open tickets already/)
+  const open = all.get(p).steps.filter((s) => s.state !== 'done' && s.state !== 'dropped')
+  all.stepDrop(p, open[0]!.id)
+  assert.equal(all.stepAdd(p, { title: 'Fits again', who: null }).steps.some((s) => s.title === 'Fits again'), true)
+})

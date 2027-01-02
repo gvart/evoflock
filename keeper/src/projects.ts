@@ -82,7 +82,7 @@ export type Stretch = { id: number; creature: number; from: number; to: number |
 
 /** What one is called with for a step of a project: with it goes, whole, what the steps before it brought. */
 export const MAX_CALL = 20_000
-const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, /* what a creature writes with project_step: the same number stands there */ MAX_TOLD = 2000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_HOURS = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_HOPE = 300, MAX_MINUTES = 30 * 24 * 60
+const MAX_PROJECTS = 50, MAX_TEAM = 20, MAX_STEPS = 50, MAX_ALL_STEPS = 500, MAX_NAME = 60, MAX_TITLE = 120, MAX_ABOUT = 2000, MAX_SAID = 1000, /* what a creature writes with project_step: the same number stands there */ MAX_TOLD = 2000, MAX_RESULT = 2000, MAX_MOST = 1000, MAX_HOURS = 1000, MAX_GIVES = 200, MAX_OPTIONS = 6, MAX_ASKED = 20, MAX_HOPE = 300, MAX_MINUTES = 30 * 24 * 60
 /** How often one step can be handed out without the owner, and how often it can be taken up: two creatures must not keep each other busy for ever. */
 const MAX_INVOLVE = 20, MAX_RULE = 300, MAX_DECIDED = 500, SHOWN_DECIDED = 50
 /* after something went out, each place it runs at is looked at this long after, in ms; two looks in a row without an answer count as broken */ const LOOKS = [60_000, 5 * 60_000, 15 * 60_000], LOOK_AGAIN = 60_000, LOOK_FAILS = 2, /* and between, where a team runs something for good */ SITE_EVERY = 10 * 60_000
@@ -877,7 +877,9 @@ export class Projects {
   }
   private addStep(p: Project, v: Row, by: Life, who: (x: unknown) => Life, /** before all others that are open */ first = false): Step {
     const all = this.steps(p)
-    if (all.filter((s) => !p.endless || !over(s)).length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `a project has up to ${MAX_STEPS} steps`, 409)
+    // what is done or left out does not count: a board that is worked on for months keeps taking tickets
+    if (all.filter((s) => !over(s)).length >= MAX_STEPS) throw new No(p.endless ? `there are ${MAX_STEPS} open ideas already: leave out what is not worth trying` : `there are ${MAX_STEPS} open tickets already: finish some, or leave out what is not wanted any more`, 409)
+    if (!p.endless && all.length >= MAX_ALL_STEPS) throw new No(`a project has up to ${MAX_ALL_STEPS} tickets in all`, 409)
     if (p.endless && (v.after as unknown[] | undefined)?.length) throw new No('here nothing rests on anything: they are tried in their order', 409)
     if (v.after !== undefined && !Array.isArray(v.after)) throw new No('after must be the numbers of the steps it rests on')
     const after = ((v.after as unknown[] | undefined) ?? []).map((n) => this.byNumber(p, n))
