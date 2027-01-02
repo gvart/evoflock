@@ -299,7 +299,9 @@ export class Chat {
       const name = oneLine(this.people.name(id)), l = this.people.life(id)
       if (here.has(id) || !name || !l || own.has(name)) return []
       const it = { creature: id, life: l.id }
-      if ((by && !this.met(by, it)) || readers.every((r) => this.met(r, it))) return []
+      // one that comes for a task is known to everyone who may call it
+      const knows = (r: Life) => this.met(r, it) || (this.people.comes?.(id)?.agents === true && !this.people.comes(r.creature))
+      if ((by && !knows(by)) || readers.every(knows)) return []
       return texts.some((t) => nameRe(name).test(t)) ? [name] : []
     })
   }
