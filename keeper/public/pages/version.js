@@ -7,6 +7,7 @@ import { forAll } from './draft-files.js'
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, nameOf } from '../lib/house.js'
+import { inTurn } from '../lib/in-turn.js'
 import { chip, empty, head, note, seg } from '../lib/parts.js'
 import { date } from '../lib/time.js'
 import { did, icon, pick, say } from '../lib/ui.js'
@@ -143,7 +144,7 @@ function train(cx, n, d, s) {
 function learned(cx, r, full) {
   if (r.state !== 'done' && !full?.lessons?.length) return html`${note('failed', r.state === 'failed' ? 'The practice could not go on.' : 'The practice stopped.', { more: r.why ?? '' })}<div class="nv-row"><button type="button" class="btn" onclick=${(_e, b) => begin(b, `/trials/${r.id}/more`, {}, 'Go on').then((x) => x && cx.reload())}>Go on</button><button type="button" class="btn qt" onclick=${() => did(() => post(`/trials/${r.id}/throw`), 'Thrown away.').then(() => cx.reload())}>Throw it away</button></div>`
   const l = full?.lessons ?? [], on = l.filter((x) => !x.off)
-  const flip = (x) => did(() => put(`/trials/${r.id}`, { off: l.filter((y) => (y.id === x.id ? !y.off : y.off)).map((y) => y.id) })).then(() => cx.reload())
+  const flip = (x) => did(() => inTurn(async () => put(`/trials/${r.id}`, { off: ((await get(`/trials/${r.id}`)).run?.lessons ?? l).filter((y) => (y.id === x.id ? !x.off : y.off)).map((y) => y.id) }))).then(() => cx.reload())
   const keepIt = () => did(() => post(`/trials/${r.id}/keep`), 'Kept. The new version has it now.').then((ok) => ok && cx.reload())
   return html`<p><b>${r.test}</b>: ${r.before ?? 0} of ${r.of ?? 10} right before, <b>${r.right ?? r.before ?? 0}</b> with its new habits.</p>
     ${l.length ? html`<div class="nv-habits" role="group" aria-label="Habits it picked up"><span class="k-lb">Habits it picked up. Keep the ones you like</span>${l.map((x) => html`<label key=${x.id}><input type="checkbox" ?checked=${!x.off} onchange=${() => flip(x)}><span class="k-vo">“${x.text}”</span>${x.up ? chip(`+${x.up} right`, 'ok') : chip('no change')}</label>`)}</div>` : html`<p class="sm">It picked up no habit that helped.</p>`}

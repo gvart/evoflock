@@ -1,7 +1,7 @@
 // Agents: everyone who lives here on one page. A few are cards (agents-cards.js). With more, the living crowd stands on top, each
 // group in its place, and below it the same ones as a list; also their days or their bodies (#/agents, /days, /bodies). Beside them stand the drafts that nobody woke yet (/drafts),
 // what is on evoflock.com (/published) and those whose life is over (/past, once /ended). A press opens a card.
-import { get, of, patch } from '../lib/api.js'
+import { get, of } from '../lib/api.js'
 import { askLine } from '../lib/caretaker.js'
 import { creature } from '../lib/creature.js'
 import { byId, takeDrafts, house, living, nameOf, stateOf, takesJobs } from '../lib/house.js'
@@ -18,7 +18,7 @@ import { draftsView, newestDrafts } from './drafts.js'
 import { askShared } from './draft-parts.js'
 import { heap } from './everyone-heap.js'
 import { bodyOf } from './evolution.js'
-import { groupBox } from './group-box.js'
+import { groupBox, saveGroup } from './group-box.js'
 import { many, rowsOf } from './home-needs.js'
 import { moreOf } from './lives.js'
 import { cameSo, comes, residents } from './on-task.js'
@@ -137,7 +137,7 @@ async function toGroup(cx, on) {
   const l = groupsOf(cx), first = on.map((c) => ({ id: c.id }))
   const g = l.length ? await dialog({ label: 'Put in a group', view: (close) => html`<h2 class="dlh">Into which group?</h2><div class="agp">${l.map((x) => html`<button type="button" class="btn" onclick=${() => close(x)}>${x.name}</button>`)}<button type="button" class="btn" onclick=${() => close('new')}>${icon('plus', 18)}New group</button></div><div class="dlb"><button type="button" class="btn" data-safe onclick=${() => close(null)}>Not now</button></div>` }) : 'new'
   if (!g) return
-  const ok = g === 'new' ? await groupBox(cx, null, first) : await did(() => patch(`/groups/${g.id}`, { members: [...new Set([...g.members.map((m) => m.id), ...first.map((m) => m.id)])] }), `They are in ${g.name} now.`)
+  const ok = g === 'new' ? await groupBox(cx, null, first) : await did(() => saveGroup(g.id, [], first.map((m) => m.id)), `They are in ${g.name} now.`)
   if (ok) { cx.state.ticks.clear(); cx.state.several = false; await cx.reload() }
 }
 

@@ -52,6 +52,18 @@ test('a quarter of an hour that was planned elsewhere stays, and little sleep is
   await expect.poll(() => day(page, 2)).toEqual(['00:00 sleep', '02:15 work', '12:00 rest', '13:00 work'])
 })
 
+test('an hour that another window changed meanwhile is kept', async ({ page }) => {
+  await enter(house, page, '#/c/1/day')
+  await expect(slot(page, 'Alba, 12:00, Work')).toBeVisible()
+  const { schedule } = (await api(page, '/c/1/settings')).settings
+  await api(page, '/many', { steps: [{ creature: 1, do: 'day', schedule: [{ start: '00:00', end: '20:00', kind: 'work' }, { start: '20:00', end: '00:00', kind: 'sleep' }], onCall: null }] })
+  await page.getByRole('button', { name: 'Rest', exact: true }).click()
+  await slot(page, 'Alba, 12:00, Work').click()
+  await expect.poll(() => day(page, 1)).toEqual(['00:00 work', '12:00 rest', '13:00 work', '20:00 sleep'])
+  await expect(slot(page, 'Alba, 21:00, Sleep')).toBeVisible()
+  await api(page, '/c/1/command', { do: 'settings', set: { schedule } })
+})
+
 test('on call keeps its hours, and may never change', async ({ page }) => {
   await enter(house, page, '#/c/2/day')
   const was = await day(page, 2)
