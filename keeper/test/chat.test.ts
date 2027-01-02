@@ -1,9 +1,11 @@
 import { NOBODY } from '../src/about-me.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { takeFile } from '../src/chat-serve.ts'
 import { Chat, fileName, HOUR_WORDS, No, typeOf, type Life } from '../src/chat.ts'
 
 const T0 = Date.UTC(2026, 11, 24)
@@ -436,4 +438,25 @@ test('what is sent again, as the answer to it was lost, is said once', () => {
   assert.notEqual(chat.sayAs(me(1), { room: 1, text: 'yes', answers: 2 }).n, n)
   now.t += 2 * 60_000
   assert.notEqual(chat.sayAs(me(1), { room: 1, text: 'yes', answers: 2 }).n, n)
+})
+
+test('a film that goes through several hands is on the disk once, and stays as long as one of them has it', async () => {
+  const { chat, now, me } = world(), film = Buffer.alloc(300_000, 'film'), other = Buffer.alloc(300_000, 'else')
+  const give = (by: Life | null, name: string, data: Buffer) => takeFile(chat, Readable.from([data.subarray(0, 100_000), data.subarray(100_000)]) as never, by, name)
+  const disk = (id: string) => statSync(chat.fileAt(id)), same = (a: string, b: string) => disk(a).ino === disk(b).ino
+  const cut = await give(me(1), 'cut.mp4', film), made = await give(me(2), 'tide.mp4', film), third = await give(me(2), 'tide.mp4', other)
+  assert.ok(same(cut.id, made.id)); assert.ok(!same(cut.id, third.id))
+  assert.deepEqual([disk(cut.id).nlink, disk(third.id).nlink], [2, 1])
+  assert.deepEqual([chat.file(cut.id, me(1))!.name, chat.file(made.id, me(2))!.name], ['cut.mp4', 'tide.mp4'])
+  assert.equal(chat.file(cut.id, me(2)), null, 'the same content opens nothing of another one')
+  // small ones are not looked at
+  const a = await give(me(1), 'a.txt', Buffer.from('x')), b = await give(me(1), 'b.txt', Buffer.from('x'))
+  assert.ok(!same(a.id, b.id))
+  // the first one was sent to nobody and goes; the second is in a message
+  chat.openRoom('films', [2]); chat.sayAs(me(2), { room: 1, text: 'here', files: [made.id] })
+  now.t += 31 * 86_400_000
+  const late = await give(me(3), 'again.mp4', film)
+  assert.equal(chat.file(cut.id, me(1)), null)
+  assert.ok(same(made.id, late.id)); assert.equal(disk(made.id).nlink, 2)
+  assert.deepEqual(readFileSync(chat.fileAt(made.id)), film)
 })

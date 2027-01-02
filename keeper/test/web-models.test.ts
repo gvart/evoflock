@@ -133,7 +133,7 @@ test('a creature on a paired computer gets a model of the house, at birth or lat
   let answer = (_method: string, _path: string): { status: number; body: unknown } => ({ status: 200, body: { ok: true, creatureId: 3 } })
   const fed = {
     hosts: { byId: (id: string) => (id === 'h1' ? { id } : undefined) },
-    fed: { creatures: () => [], hosts: () => [], request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); const a = answer(method, path); return { status: a.status, headers: {}, body: async () => Buffer.from(JSON.stringify(a.body)) } } },
+    fed: { creatures: () => [], hosts: () => [], ask: async () => {}, request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); const a = answer(method, path); return { status: a.status, headers: {}, body: async () => Buffer.from(JSON.stringify(a.body)) } } },
   } as unknown as WebOptions['federation']
   const { m, w, call, close } = await world(() => ({ federation: fed }))
   const born = { host: 'h1', runtime: 'container', lifespanDays: null, mode: 'with' }
@@ -238,7 +238,7 @@ test('a connection is given to a creature on a paired computer by its name there
   let answer: { status: number; body: unknown } = { status: 200, body: { ok: true, mark: 'b'.repeat(64) } }
   const fed = {
     hosts: { byId: (id: string) => (id === 'h1' ? { id } : undefined) },
-    fed: { creatures: () => [{ id: 'h1:3', host: 'h1', name: 'Far one', lifeId: 4, alive: true }], hosts: () => [], request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); return { status: answer.status, headers: {}, body: async () => Buffer.from(JSON.stringify(answer.body)) } } },
+    fed: { creatures: () => [{ id: 'h1:3', host: 'h1', name: 'Far one', lifeId: 4, alive: true }], hosts: () => [], ask: async () => {}, request: async (_h: string, method: string, path: string, _headers: unknown, body?: Buffer) => { asked.push({ method, path, body: body ? JSON.parse(body.toString()) : null }); return { status: answer.status, headers: {}, body: async () => Buffer.from(JSON.stringify(answer.body)) } } },
   } as unknown as WebOptions['federation']
   const { m, w, call, close } = await world(() => ({ federation: fed }))
   try {
