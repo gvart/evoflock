@@ -20,7 +20,7 @@ const things = () => rowsOf(house.needs).flatMap((r) => r.items.map((i) => ({ ..
 /** Which one is open: the one you opened, or else the first of all, or of the kind that the address names. Null: you closed it. */
 function openOf(cx, l) {
   const S = cx.state, at = cx.sub[0] ?? ''
-  if (S.at !== at) Object.assign(S, { at, open: l.find((e) => e.items.some((i) => wordOf(i).part === KINDS[BEFORE[at] ?? at]))?.key })
+  if (S.at !== at) Object.assign(S, { at, open: l.find((e) => e.items.some((i) => i.wait?.id === at || wordOf(i).part === KINDS[BEFORE[at] ?? at]))?.key })
   return S.open === null || l.some((e) => e.key === S.open) ? S.open : l[0]?.key
 }
 const count = (n) => (n === 1 ? '1 thing' : `${n} things`)

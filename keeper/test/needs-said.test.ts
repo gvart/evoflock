@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { gaveBy, saidTo } from '../src/web-needs.ts'
+import { gaveBy, ofRoom, saidTo } from '../src/web-needs.ts'
 
 test('what you answered is said in a few words, as it stands in the conversation', () => {
   const said = (from: string, what: string, b: Record<string, unknown>) => saidTo({ from, what } as Parameters<typeof saidTo>[0], b)
@@ -28,4 +28,12 @@ test('what you allowed is said whole, and can be taken back while it holds', () 
   // a yes to one project alone gives nothing that could be taken back
   assert.equal(gaveBy(w({ once: true }), { yes: true }, 5), null)
   assert.equal(gaveBy(w(), { yes: false }, 5), null)
+})
+
+test('an agent whose files take nearly all its room is told of once, until it has more', () => {
+  const GB = 1e9, of = (size: number, most: number | null = 5 * GB, creature: number | null = 2) => ofRoom([{ creature, files: 3, at: 7, size, most }])
+  assert.deepEqual([of(4 * GB), of(9 * GB, null), of(9 * GB, 5 * GB, null), of(4.5 * GB, 7.5 * GB)], [[], [], [], []])
+  const [w] = of(4.6 * GB)
+  assert.deepEqual([w!.id, w!.what, w!.at, w!.answer, w!.text, w!.why], ['f2-5000000000', 'tight', 7, 'look', 'There is room for 400 MB more of its files. Then it can’t send any.', 'They take 4.6 GB of 5.0 GB.'])
+  assert.deepEqual([of(4.7 * GB)[0]!.id, of(5 * GB)[0]!.what, of(6 * GB)[0]!.text], ['f2-5000000000', 'full', 'There is no room for more of its files: it can’t send any.'])
 })

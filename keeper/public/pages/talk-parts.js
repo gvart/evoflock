@@ -4,10 +4,12 @@ import { asText, chat, loadChat, openRooms, roomName, words } from '../lib/chat.
 import { foundIn, lastSaid, oneLine } from '../lib/chat-parts.js'
 import { creature } from '../lib/creature.js'
 import { byId, living as alive, nameOf } from '../lib/house.js'
+import { lost, seenOf, sort, srcOf } from '../lib/media.js'
 import { flat } from '../lib/rich.js'
 import { when } from '../lib/time.js'
 import { ask, dialog, did, icon, pick, say } from '../lib/ui.js'
 import { html, raw } from '../lib/view.js'
+import { asWritten, plain, wordsOf } from '../lib/words.js'
 
 const STARS = raw(Array.from({ length: 110 }, (_, i) => `<circle cx="${(i * 211 + 37) % 1440}" cy="${(i * 107 + ((i * i) % 23) + 10) % 480}" r="${(0.7 + (i % 4) * 0.35).toFixed(2)}" opacity="${(0.25 + (i % 5) * 0.13).toFixed(2)}"/>`).join(''))
 /** The night over the whole page. */
@@ -88,6 +90,14 @@ export async function passOn(m) {
 export const faces = (r, w) => (r.kind === 'one' ? creature(byId(r.creature) ?? { id: r.creature }, w) : html`<span class="fcs">${r.members.slice(0, 3).map((m) => creature(byId(m.creature) ?? { id: m.creature }, w))}</span>`)
 
 const KINDS = [['pictures', 'Pictures'], ['sounds', 'Sounds'], ['films', 'Films'], ['files', 'All files'], ['kept', 'Kept'], ['aside', 'Side talks'], ['only', 'Only to one']]
+const SORTS = { pictures: 'pic', sounds: 'snd', films: 'film' }
+/** What came with a found message: its pictures small, and the names of the rest where the line above is not made of them already.
+ *  Those whose name was looked for stand first. */
+function foundFiles(m, S, draw) {
+  const want = wordsOf(S.q).map(asWritten), named = (f) => want.length > 0 && want.every((w) => w(plain(f.name))), words = flat(m.text)
+  const l = m.files.filter((f) => !SORTS[S.kind] || sort(f) === SORTS[S.kind]).sort((a, b) => named(b) - named(a)), pics = l.filter((f) => sort(f) === 'pic' && !seenOf(f).bad), rest = words ? l.filter((f) => !pics.includes(f) || named(f)) : []
+  return html`${rest.length ? html`<span class="tfn el">${foundIn(rest.slice(0, 3).map((f) => f.name).join(', '), S.q)}${rest.length > 3 ? ` and ${rest.length - 3} more` : ''}</span>` : ''}${pics.length ? html`<span class="tfp">${pics.slice(0, 6).map((f) => html`<img key=${f.id} src=${srcOf(f)} alt="" loading="lazy" onerror=${() => void lost(f).then(draw)}>`)}${pics.length > 6 ? html`<span>+${pics.length - 6}</span>` : ''}</span>` : ''}`
+}
 /** Finds something that was said: in the chat that is open first, in every one when the person wants that. Resolves with the message, or null. */
 export function findDialog(here = null) {
   const S = { q: '', kind: '', here: Boolean(here), hits: null, more: false, busy: false, wrong: '' }
@@ -113,7 +123,7 @@ export function findDialog(here = null) {
     const where = (m) => { const r = chat.rooms.find((x) => x.id === m.room); return `${m.creature === null ? 'You' : m.name ?? 'Someone'}${!r ? '' : r.kind === 'room' ? ` in ${roomName(r)}` : m.creature === null ? `, to ${roomName(r)}` : ', to you'}, ${when(m.at)}` }
     return html`<div class="tfi"><div class="tfq">${icon('find', 22)}<label class="vh" for="fq">Find something somebody said</label><input id="fq" type="search" placeholder="Who said what?" autocomplete="off" value=${S.q} oninput=${(e, i) => { S.q = i.value; clearTimeout(timer); timer = setTimeout(() => void look(), 180); draw() }}><button type="button" class="rnd" aria-label="Close" onclick=${() => close()}>${icon('close')}</button></div>
 <div class="tg" role="group" aria-label="Only">${here ? html`<button type="button" class="ch" aria-pressed=${String(S.here)} onclick=${() => all_(!S.here)}>${here.kind === 'one' ? `With ${roomName(here)}` : 'In this chat'}</button>` : ''}${KINDS.map(([k, t]) => html`<button type="button" class="ch" aria-pressed=${String(S.kind === k)} onclick=${() => { S.kind = S.kind === k ? '' : k; draw(); void look() }}>${t}</button>`)}</div>
-<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? here && S.here && here.last ? html`<p>Or keep a copy of all that was said here.</p><button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void save()}>${S.busy ? 'Reading it …' : 'Save this chat as text'}</button>` : '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span><span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
+<div class="tfr" aria-live="polite">${S.wrong ? html`<p role="alert">${S.wrong}</p>` : !S.hits ? here && S.here && here.last ? html`<p>Or keep a copy of all that was said here.</p><button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void save()}>${S.busy ? 'Reading it …' : 'Save this chat as text'}</button>` : '' : S.hits.length ? html`<ul>${S.hits.map((m) => html`<li key=${m.id}><button type="button" class="rw" onclick=${() => close(m)}>${who(m.creature, 34)}<span><span class=${`el${m.creature === null ? '' : ' sf'}`}>${foundIn(oneLine(m), S.q)}</span>${m.files.length ? foundFiles(m, S, draw) : ''}<span class="sm">${where(m)}</span></span></button></li>`)}</ul>${S.more ? html`<button type="button" class="btn" ?disabled=${S.busy} onclick=${() => void look(true)}>Older ones</button>` : ''}` : html`<p>${S.q.trim() || S.kind === 'aside' ? (S.here ? 'Nobody said that here.' : 'Nobody said that.') : (S.here ? 'There is none here yet.' : 'There is none yet.')}</p>${S.here && !S.busy ? html`<button type="button" class="btn" onclick=${() => all_(false)}>Look in every chat</button>` : ''}`}</div></div>`
   } })
 }
 export const closedRoom = (m) => { const r = chat.rooms.find((x) => x.id === m.room); if (r?.closed) { say('That room is closed.'); return true } return false }

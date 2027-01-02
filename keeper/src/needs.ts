@@ -11,7 +11,7 @@ export type Kind = 'failed' | 'odd' | 'asks' | 'spends' | 'wrote'
 export const KINDS: readonly Kind[] = ['failed', 'odd', 'asks', 'spends', 'wrote']
 /** One thing that waits for an answer. answer: how, at POST /api/needs/<id>: yes: {yes, why}; words: {text}; done: {done, text}; look: not there, only
  *  where `see` leads. */
-export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body' | 'whiteboard' | 'talk' | 'temp'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
+export type Wait = { id: string; from: 'call' | 'role' | 'project' | 'job' | 'training' | 'body' | 'whiteboard' | 'talk' | 'temp' | 'files'; /** which of its kind */ what: string; /** 0: nobody lives who could stand for it */ creature: number; at: number; text: string
   answer: 'yes' | 'words' | 'done' | 'look'; /** to choose from; other words are an answer too */ options: string[]; /** the file that goes with each of them, where there is one */ files?: ({ id: string; name: string; type: string; size: number } | null)[]; /** a no needs a reason */ needsWhy?: true; /** it is kept as it is: a yes would be refused */ onlyNo?: true
   /** where all of it is */ see: string; /** why it asks, in its words */ why?: string | null; call?: AskView; project?: { id: number; name: string; step: { id: number; n: number; title: string } | null; /** the room of its team in Talk, where it is answered */ room?: number }; job?: { id: number; name: string }
   training?: { id: string; right?: number; before?: number; of?: number; goal?: number }; whiteboard?: { id: number; title: string; /** the thing on it that it is about */ item: number | null }
@@ -57,7 +57,7 @@ export type Row = { id: Id; name: string | null; host: string | null; level: Rea
 export type Later = { id: string; until: number }
 type Machine = { kind: string; level: string; at: number | null; text: string; creatures: Id[]; quiet?: true }
 /** `what`: not one of them, but one kind of question, of which nobody knows now whether any waits. */
-type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs' | 'whiteboards' | 'talk' | 'temporary'; why: 'unreadable' | 'unreachable' | 'old' }
+type Unseen = { id?: Id; host?: string; name: string | null; what?: 'calls' | 'asks' | 'training' | 'projects' | 'jobs' | 'whiteboards' | 'talk' | 'temporary' | 'files'; why: 'unreadable' | 'unreachable' | 'old' }
 /** What waits and belongs to none of the rows, as whoever it was about is dead or cannot be read. */
 type Loose = Shown & { creature: { id: Id; name: string | null } | null; host: string | null }
 export type Needs = { creatures: Row[]; others: Loose[]; /** what they wrote that asks nothing: in no row and no number */ news: { id: Id; name: string | null; reason: News }[]; /** how many need you: the one number for every page */ count: number; /** how many things wait for a yes or no */ yes: number; counts: Record<Kind, number>; /** all that live */ total: number; spentToday: number; machine: Machine[]; /** of whom nobody knows whether they need something */ unseen: Unseen[]; /** put off by the person, and until when; not in the list */ later: Later[]; at: number }

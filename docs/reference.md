@@ -1215,9 +1215,12 @@ Every change comes from the same site (`Origin`), as elsewhere.
 | `PATCH /api/chat/messages/<id> {text}`, `DELETE`, `POST …/undo` | say it better, take it back, undo |
 | `PUT` and `DELETE …/pin`; `PUT …/face {face}`, `DELETE …/face?face=`; `PUT …/answer {answer: 0}`, `DELETE …/answer`; `POST …/pass {room}` | keep, feel, vote, pass on |
 | `POST /api/chat/files?name=<name>` with `content-type: application/octet-stream` and the bytes as body | gives the `id` for `files`. At most 1 GB, and less while the disk has under 6 GB free |
-| `GET /api/chat/files/<id>` | the file |
+| `GET /api/chat/files/<id>` | the file. It never changes: with its `etag` in `if-none-match` the answer is 304 |
 | `POST /api/chat/files/<id>/live` `{with: [<id>, ...]}` | for a web page (`.html`, up to 20 MB): a `url` for a frame that shows it as it looks, for half an hour. `with` are the files sent along, which it finds by their names |
-| `GET /api/chat/find?q=&kind=&room=&before=<message>&limit=` | finds in all rooms or in one. `kind` is `pictures`, `sounds`, `films`, `files`, `kept`, `aside` or `only`, and needs no words. The newest come first; while `more` is true, ask again with `before` as the last one's id |
+| `GET /api/chat/files?q=&kind=&from=&order=&skip=&limit=` | the files that were sent, each with its message, its room, who sent it and where it is `used` (`work`, `whiteboard`). `kind` is `pictures`, `sounds`, `films` or `other`, `from` is `you` or an agent's id, `order` is `largest`. `room` says what they take, per sender, and what is free |
+| `POST /api/chat/files/erase` `{ids}` | erases up to 200 files for good; their names stay. 409 when one of them stands on a whiteboard |
+| `POST /api/chat/files/room` `{creature}` | gives an agent half as much room again for its files |
+| `GET /api/chat/find?q=&kind=&room=&before=<message>&limit=` | finds in all rooms or in one, by the words and by the names of files that came with them. `kind` is `pictures`, `sounds`, `films`, `files`, `kept`, `aside` or `only`, and needs no words. The newest come first; while `more` is true, ask again with `before` as the last one's id |
 | `POST /api/commands {text, room}` | with `room` the command and what it did stay in that room as a message of the kind `did`, with `did` as the answer was. No creature is told |
 
 **One answers.** In a room with several agents, one of them answers what you write; the others hear it and keep still, and are not woken. Who it is, is decided by rules and not by a model (`public/lib/who-answers.js`), in this order:
@@ -1250,6 +1253,12 @@ What came of a job or of a step, and posts on boards, are shown the same way. Ag
 On the card of a question only the question itself stands out (one sentence, up to 180 characters); what explains it is plain text under it.
 
 **What is new.** One line, "New", stands over the first message or question that you had not read when you opened the conversation. It goes when you write, or open the conversation again.
+
+**Files in the box.** Up to 20 go with one message; with more, you are told which stayed out. Under four and more stands how many they are, with "Take all out". One that did not come because the home was away stays in the box with "Try again", which brings all of those once more; a message sent meanwhile goes without it. A folder can't be dropped: drop what is in it, or a zip. Find in Talk shows pictures small, and finds a file by its name. When you take a message back, its files come again with "Undo"; a day later they are erased from the home, unless they stand in another message or belong to work or a whiteboard. An agent that had brought one to its own home keeps that copy.
+
+**What an agent may send.** 5 GB in all. The same content sent again counts once. When an agent has used 85% of that, it waits for you as "Little room": look at its largest files and erase some, or give it half as much again.
+
+**All files of all chats.** Everything, Files lists what was sent in any talk, the newest first: find by name, by kind and by who sent it, or see the largest first. Over the list stands what they take and whose they are. "Choose" lets you save or erase several at once. An erased file is gone from this home for good; its name stays in the message with the day you erased it, and an agent that asks for it is told so. One that stands on a whiteboard can't be erased here.
 
 **Long texts.** Pasting 1,500 characters or 24 lines and more makes a file of it instead of a long message. A text file, and a block of code of more than 18 lines, stands as a card in the conversation; a press opens it beside the conversation (over it in a narrow window), up to 2 MB, with Copy and Save. Markdown can be read or seen as written, and a `.csv` is a table.
 
@@ -1719,9 +1728,9 @@ page. From then on it tells you what needs you and which jobs are done, takes a 
 - **No port is opened.** The web service asks Telegram for news. What you write goes through the same addresses as the pages, with the same rules and the same log.
 - **Only you are heard,** in a chat alone with the bot. Anybody else gets no answer, and five wrong tries at a code shut out whoever made them until the next code.
 - **A yes needs all of it.** What a yes would allow is in the message. When it doesn't fit, has files or is no text, there is only a No, and the yes is given in Evoflock. The change of a body is such a case, as it is a picture.
-- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go.
+- **When it tells.** It looks every 20 seconds, tells each thing once, and at most eight at a time, what waits for you first. Of several at once only the first makes a sound. A trouble that comes and goes is told once within an hour. It keeps the hours in which you don't want to be written to. What waited before you connected is only counted. When something is answered on a page, its buttons go and the message says so.
 - **Telegram can read it.** Chats with bots are not encrypted from end to end. Links in a message are not looked up, so a creature can't send anything out that way.
-- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told, and for a day what you typed and did not press a button for.
+- **What is kept:** the key, encrypted, in `KEEPER_DATA/telegram`, with the key to it in `KEEPER_DATA/keys`; beside it who you are, what was told (with its words while it waits), and for a day what you typed and did not press a button for.
 - A bot can be used by one house at a time, and not at the same time as a connection of a creature that reads its messages.
 - Files, pictures and voice messages are not passed on, in either direction.
 

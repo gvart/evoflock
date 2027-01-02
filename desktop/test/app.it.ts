@@ -35,8 +35,8 @@ async function page(part: string): Promise<Page> {
   }
   throw new Error(`no window with ${part}: ${app.windows().map((x) => x.url()).join(', ')}`)
 }
-async function until(what: string, fn: () => unknown | Promise<unknown>) {
-  for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
+async function until(what: string, fn: () => unknown | Promise<unknown>, times = 100) {
+  for (let i = 0; i < times; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
   assert.fail(`never: ${what} (sent: ${JSON.stringify(sent2.map((c) => c.do))})`)
 }
 /** A picture for a person to look at. A window that has drawn nothing yet can't give one: that fails no test. */
@@ -216,6 +216,29 @@ test('with the window closed they look over the edge; a press there opens the on
   await shot(p, 'chat')
   await p.press('#text', 'Escape')
   await p.waitForSelector('#chat', { state: 'hidden' })
+})
+
+test('a message is told outside the window, once, and the notice goes when it was read elsewhere', async () => {
+  await app.evaluate(({ Notification }) => {
+    const g = globalThis as unknown as { told: string[] }
+    g.told = []
+    Object.assign(Notification, { isSupported: () => true })
+    const { close } = Notification.prototype
+    Notification.prototype.show = function () { g.told.push(this.title) }
+    Notification.prototype.close = function () { g.told.push(`gone: ${this.title}`); close.call(this); this.emit('close', {} as never) }
+  })
+  const told = () => app.evaluate(() => (globalThis as unknown as { told: string[] }).told)
+  const db = new (await import('node:sqlite')).DatabaseSync(brain2)
+  db.prepare("INSERT INTO messages (direction, text, at, read_at) VALUES ('out', 'The ferns are out.', ?, NULL)").run(Date.now())
+  db.close()
+  // it looks every twenty seconds
+  await until('it is told', async () => (await told()).length > 0, 300)
+  assert.deepEqual(await told(), ['Fern wrote to you'])
+  const login = await fetch(`${w.base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })
+  const r = await fetch(`${w.base}/api/reads`, { method: 'POST', headers: { 'content-type': 'application/json', origin: w.base, cookie: login.headers.get('set-cookie')!.split(';')[0]! }, body: JSON.stringify({ talk: 2 }) })
+  assert.equal(r.status, 200)
+  await until('it goes', async () => (await told()).length > 1, 300)
+  assert.deepEqual(await told(), ['Fern wrote to you', 'gone: Fern wrote to you'])
 })
 
 test('the app’s settings are kept; a key that would take a letter away is refused; the key is really there', async () => {

@@ -22,7 +22,7 @@ import { Publish } from './publish.ts'
 import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
-import { allPaused, creaturesOf, heading, heads, waiting, type Notice } from './words.ts'
+import { allPaused, askPlace, creaturesOf, heading, heads, stillSo, together, waiting, type Notice } from './words.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const UI = pathToFileURL(join(ROOT, 'ui')).href + '/'
@@ -85,6 +85,7 @@ function changed(): void {
   const c = choices(), key = JSON.stringify(c)
   if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('evoflock-app', c) }
   drawTray(s)
+  tidy()
   placeEdge()
   // the observatory is back: from the page that said it was gone to the real one
   if (main && isOwn(main) && (s.status === 'ok' || s.status === 'login') && main.webContents.getURL().endsWith('#gone')) openPage()
@@ -418,31 +419,38 @@ function drawTray(s: State): void {
 const pauseOrGo = () => (house.paused ? house.resumeAll() : house.pauseAll())
 /** Shows what waits, and puts it away where that is allowed. */
 function look(key: string): void {
+  if (key === 'all') return showMain('#/work')
   const w = waiting(creaturesOf(house.look), settings.now.away, asks(), signedOut()).find((x) => x.key === key)
   if (!w) return
   if (w.canPutAway) settings.set({ away: [...settings.now.away, w.key] })
   // an ended sign-in is mended on the page of its connection
-  showMain(w.key.startsWith('sign ') ? `#/connections/${w.key.slice(5)}` : placeOf(w.id))
+  showMain(w.key.startsWith('sign ') ? `#/connections/${w.key.slice(5)}` : w.key.startsWith('ask ') ? askPlace(w.key.slice(4)) : placeOf(w.id))
   changed()
 }
 
 // ---------------------------------------------------------------- telling
+/** by what they tell of */
+const open = new Map<string, Notification>()
 const shown = new Set<Notification>() // kept, or a press on one that was cleaned up does nothing
-function tell(title: string, body: string, press: (() => void) | null, stays = false): void {
+function tell(title: string, body: string, press: (() => void) | null, stays = false, key = ''): void {
   if (!Notification.isSupported()) return
   const n = new Notification({ title, body: body.length > 240 ? `${body.slice(0, 239)}…` : body, icon: ICON, ...(stays ? { timeoutType: 'never' as const } : {}) })
+  const gone = () => { shown.delete(n); if (open.get(key) === n) open.delete(key) }
   shown.add(n)
-  n.on('click', () => { shown.delete(n); (press ?? showMain)() })
-  n.on('close', () => shown.delete(n))
+  // the newest of one takes the place of the one before
+  if (key) { open.get(key)?.close(); open.set(key, n) }
+  n.on('click', () => { gone(); (press ?? showMain)() })
+  n.on('close', gone)
   n.show()
 }
 const TELLS = { wrote: 'tellWrote', needs: 'tellNeeds', asks: 'tellAsks', done: 'tellDone', drew: 'tellDrew' } as const
-function news(n: Notice): void {
-  if (!settings.now[TELLS[n.kind]]) return
+function news(l: Notice[]): void {
   // what is on the screen in front of the person need not be told
-  if (main?.isFocused() || (n.kind === 'wrote' && chat.open && chat.id === n.id && edge?.isFocused())) return
-  tell(n.title, n.body, n.kind === 'wrote' ? () => openChat(n.id) : () => showMain(n.to ?? (n.job !== undefined ? `#/jobs/${n.job}` : placeOf(n.id, n.kind === 'drew' ? 'canvas' : ''))), n.kind === 'asks')
+  if (main?.isFocused()) return
+  for (const n of together(l.filter((x) => settings.now[TELLS[x.kind]] && !(x.kind === 'wrote' && chat.open && chat.id === x.id && edge?.isFocused())))) tell(n.title, n.body, n.kind === 'wrote' && n.id ? () => openChat(n.id) : () => showMain(n.to ?? (n.job !== undefined ? `#/jobs/${n.job}` : placeOf(n.id, n.kind === 'drew' ? 'canvas' : ''))), n.kind === 'asks', n.key)
 }
+/** Takes away what was answered or read meanwhile, here or on another device. */
+function tidy(): void { const so = new Set(stillSo(house.look, [...open.keys()])); for (const [k, n] of open) if (!so.has(k)) n.close() }
 
 // ---------------------------------------------------------------- newer versions
 const DAY = 86_400_000

@@ -6,10 +6,12 @@ import { isPage, isText, openText } from './artifact.js'
 import { changed, fileUrl, onChat } from './chat.js'
 import { textCard } from './rich.js'
 import { ahead, had, whole, whyNot } from './sounds.js'
+import { date } from './time.js'
 import { dialog, icon, say, slider } from './ui.js'
 import { html } from './view.js'
 
-export const sort = (f) => (!f.type ? 'file' : f.type.startsWith('image/') ? 'pic' : f.type.startsWith('audio/') ? 'snd' : f.type.startsWith('video/') ? 'film' : 'file')
+/** One that the person erased is none of them any more: only its name is left. */
+export const sort = (f) => (!f.type || f.erased ? 'file' : f.type.startsWith('image/') ? 'pic' : f.type.startsWith('audio/') ? 'snd' : f.type.startsWith('video/') ? 'film' : 'file')
 export const weight = (b) => (b < 1000 ? `${b} bytes` : b < 1e6 ? `${Math.round(b / 1000)} kB` : `${(b / 1e6).toFixed(1)} MB`)
 
 /** file id -> what is known of a picture since it was drawn: `wide` and `tall`, or `bad` when it can't be shown; `n`: how often it was asked for again. */
@@ -95,9 +97,10 @@ function film(f) {
 /** What is known of a film since it was drawn: `long` in seconds, `wide` and `tall`; `bad` when it can't be played. */
 export const factsOf = (f) => films.get(f.id) ?? null
 /** Whether a file can be read, seen or heard here; any other can only be saved. */
-export const opens = (f) => sort(f) !== 'file' || isText(f.name)
+export const opens = (f) => !f.erased && (sort(f) !== 'file' || isText(f.name))
 /** Opens one over the page. `among`: the files it stands with, so that the arrows go on to the other pictures. */
 export async function openFile(f, among = [f]) {
+  if (f.erased) return void say(`${f.name} was erased.`)
   const kind = sort(f), pics = among.filter((x) => sort(x) === 'pic')
   if (kind === 'file') return openText({ name: f.name, url: fileUrl(f.id), live: liveOf(f, among) })
   if (kind === 'pic') return look(pics, pics.indexOf(f))
@@ -107,13 +110,15 @@ export async function openFile(f, among = [f]) {
   off?.()
 }
 /** A file by its name, to press: it opens here where it can, else it is saved. */
-export const fileLink = (f, inside, { among, cls = '' } = {}) => (opens(f) ? html`<button type="button" class=${`fop ${cls}`} aria-label=${`Open ${f.name}`} onclick=${() => void openFile(f, among)}>${inside}</button>` : html`<a class=${cls} href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}>${inside}</a>`)
+export const fileLink = (f, inside, { among, cls = '' } = {}) => (f.erased ? html`<span class=${cls} title="Erased">${inside}</span>` : opens(f) ? html`<button type="button" class=${`fop ${cls}`} aria-label=${`Open ${f.name}`} onclick=${() => void openFile(f, among)}>${inside}</button>` : html`<a class=${cls} href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}>${inside}</a>`)
 /** What it takes to run a web page that was sent: itself, and what came with it, which it may load. */
 const liveOf = (f, among) => (isPage(f.name) ? { id: f.id, with: among.filter((x) => x !== f).map((x) => x.id) } : null)
 /** One file that is neither seen nor heard. */
 const plain = (f, among = [], why = '') => (isText(f.name) ? textCard({ name: f.name, url: fileUrl(f.id), line: weight(f.size), live: liveOf(f, among) })
   : html`<a class="mcd" href=${fileUrl(f.id)} download=${f.name} aria-label=${`Save ${f.name}`}><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>${why || weight(f.size)}, Save it</small></span></a>`)
-const card = (f, among) => (isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f), among) : isLookFile(f) ? lookCard(f, plain(f)) : plain(f, among))
+/** One that was erased keeps its place. */
+const erased = (f) => html`<span class="mcd mcg"><span class="mci" aria-hidden="true">${icon('file', 22)}</span><span><b class="el">${f.name}</b><small>You erased it on ${date(f.erased)}, ${weight(f.size)}</small></span></span>`
+const card = (f, among) => (f.erased ? erased(f) : isAgentFile(f) ? agentCard(f, plain(f)) : isTeamFile(f) ? teamCard(f, plain(f), among) : isLookFile(f) ? lookCard(f, plain(f)) : plain(f, among))
 export function media(files) {
   if (!files.length) return ''
   // what can't be shown or played here is a file to save

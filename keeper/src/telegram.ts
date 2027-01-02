@@ -23,7 +23,7 @@ export type Person = { id: number; name: string; username: string | null; since:
 /** What a message was about, for the reply to it. */
 type About = { creature?: Id; /** where words to it go; closed with its life */ room?: number; need?: string; how?: Shown['answer']; /** the no is said; the reason is still to come */ why?: true; job?: { id: number; run: number } }
 /** key: what it told; '' for what is not told again. message: null when it was only counted. */
-type Told = { key: string; message: number | null; open: boolean; about: About; /** the last of its words that was passed on */ word?: number }
+type Told = { key: string; message: number | null; open: boolean; about: About; /** its words, for as long as it waits: what came of it is written under them */ text?: string; /** when a trouble was told */ at?: number; /** the last of its words that was passed on */ word?: number }
 /** Something typed that waits for a press. */
 type Draft = { id: string; text: string; at: number; about?: About }
 type State = { v: 1; offset: number; person: Person | null; jobs: boolean; /** null: at once */ at?: Times | null; /** when it last told, with times set */ last?: number; told: Told[]; drafts: Draft[] }
@@ -45,7 +45,7 @@ export type TelegramOptions = {
 export class Refusal extends Error { readonly status: number; constructor(message: string, status = 400) { super(message); this.status = status } }
 
 const EVERY = 20_000, CODE_MS = 10 * 60_000, DRAFT_MS = 86_400_000
-const MAX_TOLD = 500, MAX_DRAFTS = 30, AT_ONCE = 8, MAX_TRIES = 5
+const MAX_TOLD = 500, MAX_DRAFTS = 30, AT_ONCE = 8, AGAIN_MS = 3_600_000, MAX_TRIES = 5
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const HELP = 'I tell you here what needs you, and when a job is done.\n\n• Press a button to answer.\n• Reply to a message to answer it in your own words, or to write to whoever it is from.\n• Write anything else to give it to somebody as a job.\n\n/needs shows what needs you now, /jobs the jobs that are open.'
 const NO_YES = 'There is more to it than fits here. To say yes, look at it in Evoflock.'
@@ -59,7 +59,7 @@ const good = (r: { status: number; body: any }) => r.status === 200 && r.body?.o
 /** A button's word has to fit in 64 bytes. */
 const fits = (data: string) => Buffer.byteLength(data) <= 64
 /** Whether it may still wait, as nobody could look: by the kind of its id (web-needs.ts), or by whose it is. */
-const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/, talk: /^n:k/, temporary: /^n:[ne]/ }
+const KIND_OF = { calls: /^n:c/, asks: /^n:[rc]/, training: /^n:t/, projects: /^n:[pqm]/, jobs: /^n:j/, whiteboards: /^n:[sv]/, talk: /^n:k/, temporary: /^n:[ne]/, files: /^n:f/ }
 const hidden = (u: Needs['unseen'][number], t: Told): boolean => (u.what ? KIND_OF[u.what].test(t.key) : u.id !== undefined ? String(u.id) === String(t.about.creature) : u.host !== undefined && String(t.about.creature).startsWith(`${u.host}:`))
 const usd = (n: number) => `$${n.toFixed(2)}`
 const mayUse = (p: ProjectView): string => {
@@ -245,12 +245,14 @@ export class Telegram {
     const [n, done] = await Promise.all([this.needs(), this.doneJobs()])
     // what one wrote is passed on with all before it, so what asks something is not told apart from what it wrote after that
     const told = new Set(n.news.map((x) => String(x.id)))
+    const wrote: Item[] = n.news.map((x) => ({ ...this.ofReason(x.reason, x.id, x.name), ...(n.creatures.some((r) => String(r.id) === String(x.id) && r.reasons.some((y) => y.kind === 'wrote')) ? {} : { news: true as const }) }))
+    // what waits for you goes before what only tells something, as no more than some are told at once
     const items: Item[] = [
-      ...n.news.map((x) => ({ ...this.ofReason(x.reason, x.id, x.name), ...(n.creatures.some((r) => String(r.id) === String(x.id) && r.reasons.some((y) => y.kind === 'wrote')) ? {} : { news: true as const }) })),
       ...n.creatures.flatMap((r) => r.reasons.filter((x) => x.kind !== 'wrote' || !told.has(String(r.id))).flatMap((x) => (x.kind === 'asks' ? (x.waits ?? []).map((w) => this.ofWait(w, r.id, r.name)) : [this.ofReason(x, r.id, r.name)]))),
       ...n.others.map((w) => this.ofWait(w, w.creature?.id, w.creature?.name ?? w.project?.name ?? w.whiteboard?.title ?? 'Someone who is gone')),
       // a result that was seen on a page is no news
       ...done.filter((j) => this.state.jobs && j.run!.fresh).map((j) => this.ofJob(j)),
+      ...wrote,
     ]
     return { items, open: new Set([...items, ...done.map((j) => this.ofJob(j))].map((i) => i.key)), unseen: n.unseen, later: new Set((n.later ?? []).map((l) => `n:${l.id}`)) }
   }
@@ -261,11 +263,18 @@ export class Telegram {
     const { items, open, unseen, later } = await this.itemsNow()
     if (signal.aborted) return
     for (const t of this.state.told.filter((x) => x.open && !open.has(x.key) && !unseen.some((u) => hidden(u, x)))) {
+      const { text, message } = t, off = later.has(t.key), wrote = t.key.startsWith('n:w')
       t.open = false
-      // a trouble that comes back is told again, and what was put off when its time has come
-      if (t.key.startsWith('r:') || later.has(t.key)) t.key = ''
-      if (t.message !== null) await this.bot!.bare(p.id, t.message).catch(() => {})
+      delete t.text
+      // what was put off is told again when its time has come
+      if (off) t.key = ''
+      if (message === null) continue
+      // what asked for an answer says that it has one; what one wrote was only read
+      if (text && !wrote) await this.bot!.edit(p.id, message, { text: `${text}\n\n${off ? 'You put it off. I ask again then.' : t.key.startsWith('r:') ? 'This is over.' : 'This was seen to in Evoflock.'}` }).catch(() => {})
+      else await this.bot!.bare(p.id, message).catch(() => {})
     }
+    // a trouble that comes back is told again, but one that comes and goes not each time
+    for (const t of this.state.told) if (!t.open && t.key.startsWith('r:') && Date.now() - (t.at ?? 0) >= AGAIN_MS) t.key = ''
     const fresh = items.filter((i) => !this.state.told.some((t) => t.key === i.key))
     const { at, last = 0 } = this.state, due = !at || at.times.some((time) => nextTime({ days: [...DAYS], time, zone: at.zone }, last) <= Date.now())
     // an hour at which there was nothing to tell is over too
@@ -275,10 +284,10 @@ export class Telegram {
     // told when the quiet hours are over
     if (me.status === 200 && me.body.quiet) return this.save()
     let some = 0
-    for (const i of fresh.slice(0, AT_ONCE)) { if (signal.aborted) return; if (await this.send(i)) some++ }
+    for (const i of fresh.slice(0, AT_ONCE)) { if (signal.aborted) return; if (await this.send(i, some > 0)) some++ }
     const more = fresh.slice(AT_ONCE)
     if (more.length && some) {
-      await this.bot!.say(p.id, { text: `And ${more.length} more. /needs shows what needs you.` })
+      await this.bot!.say(p.id, { text: `And ${more.length} more. /needs shows what needs you.`, quiet: true })
       this.count(more)
     }
     this.state.last = Date.now()
@@ -287,19 +296,19 @@ export class Telegram {
   /** They are not told one by one. */
   private count(items: Item[]): void { for (const i of items) this.state.told.push({ key: i.key, message: null, open: true, about: i.about }) }
   /** False when it could not be made now: it is tried again with the next look. */
-  private async send(i: Item): Promise<boolean> {
+  private async send(i: Item, quiet = false): Promise<boolean> {
     let made: Awaited<ReturnType<Item['make']>>
     try { made = await i.make() } catch (err) { console.error('telegram: telling of', i.key, err); return false }
     let message: number | null = null
-    try { message = await this.bot!.say(this.state.person!.id, made.say) } catch (err) {
+    try { message = await this.bot!.say(this.state.person!.id, { ...made.say, quiet }) } catch (err) {
       // Telegram will not take this one, ever: the others still have to be told
       if (!(err instanceof BotError) || err.status !== 400) throw err
       console.error('telegram: telling of', i.key, err.message)
     }
     const room = i.about.creature === undefined ? undefined : await this.roomOf(i.about.creature).catch(() => undefined)
     const had = this.state.told.find((t) => t.key === i.key), word = made.word ?? had?.word
-    if (had) { if (had.message !== null) this.state.told.push({ ...had, key: '', open: false }); this.state.told.splice(this.state.told.indexOf(had), 1) }
-    this.state.told.push({ key: i.key, message, open: true, about: { ...i.about, ...(room === undefined ? {} : { room }) }, ...(word === undefined ? {} : { word }) })
+    if (had) { if (had.message !== null) this.state.told.push({ ...had, key: '', open: false, text: undefined }); this.state.told.splice(this.state.told.indexOf(had), 1) }
+    this.state.told.push({ key: i.key, message, open: true, text: made.say.text, ...(i.key.startsWith('r:') ? { at: Date.now() } : {}), about: { ...i.about, ...(room === undefined ? {} : { room }) }, ...(word === undefined ? {} : { word }) })
     this.save()
     return message !== null
   }
@@ -333,8 +342,12 @@ export class Telegram {
   private ofWait(w: Shown, id: Id | undefined, name: string | null): Item {
     const who = name ?? (id === undefined ? 'Evoflock' : `Number ${id}`), about: About = { ...(id === undefined ? {} : { creature: id }), need: w.id, how: w.answer }
     return { key: `n:${w.id}`, about, make: async () => {
-      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : w.whiteboard && w.whiteboard.title !== who ? `, whiteboard “${w.whiteboard.title}”` : ''}\n\n${w.answer === 'words' ? plain(w.text) : w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}`
+      const head = `${who}${w.project && w.project.name !== who ? `, project “${w.project.name}”` : w.job ? `, job “${w.job.name}”` : w.whiteboard && w.whiteboard.title !== who ? `, whiteboard “${w.whiteboard.title}”` : ''}\n\n${w.answer === 'words' ? plain(w.text) : w.text}${w.why ? `\n\nWhy: ${w.why}` : ''}${w.stops ? `\n\nWaits for it: ${w.stops}` : ''}${w.with?.length ? `\n\nFiles, which you find in Evoflock: ${w.with.map((f) => f.name).join(', ')}` : ''}`
       if (w.answer === 'look') return { say: { text: cut(`${head}\n\nSee to it in Evoflock.`, MAX_SAY) } }
+      // several at once: each stands here, and one answer takes them all
+      if (w.all) return { say: { text: `${cut([head, ...w.all.map((q, i) => `${i + 1}. ${plain(q.question)}${q.suggest ? `\n   It would take: ${q.suggest}` : ''}${q.choices?.length ? `\n   ${q.choices.join(', ')}` : ''}`)].join('\n\n'), MAX_SAY - 100)}\n\n${w.all.some((q) => q.file || q.connect) ? 'Some of it needs Evoflock. What you can say in words, say in a reply to this message.' : 'Reply to this message, and answer all of them in it.'}` } }
+      // pictures or films to choose from can't be chosen unseen
+      if (w.files?.some((f) => f)) return { say: { text: `${cut(head, MAX_SAY - 100)}\n\nWhat to choose from can’t be shown here. Look at it in Evoflock.` } }
       if (w.answer === 'words') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\n${w.options.length ? 'Press one, or reply to this message in your own words.' : 'Reply to this message with your answer.'}`, buttons: rows(w.options.flatMap((x, i) => (fits(`o${i}:${w.id}`) ? [button(x, `o${i}:${w.id}`)] : [])), 1) } }
       if (w.answer === 'done') return { say: { text: `${cut(head, MAX_SAY - 100)}\n\nReply to this message if there is something to say about it.`, buttons: [[button('It’s done', `d:${w.id}`)]] } }
       const { text, all } = await this.wholeOf(w), said = [head, text].filter(Boolean).join('\n\n'), whole = all && said.length <= MAX_SAY - 100
@@ -435,7 +448,13 @@ export class Telegram {
     else if (to.need && to.how !== 'look') { r = await this.answer(to.need, { ...(to.how === 'done' ? { done: true } : {}), text, ...more }); said = 'Your answer is on its way.' }
     else if (to.room !== undefined) { r = await this.o.call('POST', `/chat/rooms/${to.room}/messages`, { text, ...more }); said = 'Sent.' }
     else throw new Refusal('nobody lives there to write to')
-    if (good(r)) { await bot.say(chat, { text: said }); return }
+    if (good(r)) {
+      // it was answered here, so nothing is written under it later
+      const t = this.state.told.find((x) => x.about === to)
+      if (t && (to.need || to.job)) { t.open = false; delete t.text; if (t.message !== null) await bot.bare(chat, t.message).catch(() => {}); this.save() }
+      await bot.say(chat, { text: said })
+      return
+    }
     if (r.body?.needs !== 'names') throw new Refusal(r.body?.error ?? 'it failed')
     const d = this.draft(text, to)
     await bot.say(chat, { text: sentence(r.body.error), buttons: [[button('Yes, anyway', `s:${d.id}`), button('Never mind', `x:${d.id}`)]] })
@@ -486,7 +505,7 @@ export class Telegram {
     /** What came of it, under the words of the message; its buttons go. */
     const over = async (what: string) => {
       const t = m && this.state.told.find((x) => x.message === m.message_id)
-      if (t) { t.open = false; this.save() }
+      if (t) { t.open = false; delete t.text; this.save() }
       if (m?.text) await bot.edit(chat, m.message_id, { text: `${cut(m.text, MAX_SAY + 190 - what.length)}\n\n${what}` })
       else await bot.say(chat, { text: what })
     }

@@ -1,7 +1,7 @@
 import { kindOf } from './connection-kinds.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { askText, type Ask } from './asks.ts'
-import { No, type WordView } from './chat.ts'
+import { No, type FilesOf, type WordView } from './chat.ts'
 import type { Result } from './helper.ts'
 import type { JobWaiting } from './jobs.ts'
 import type { Needs, Wait } from './needs.ts'
@@ -52,6 +52,12 @@ export function ofTemp(w: TempWait, home: number): Wait {
     ...(w.what === 'keep' ? { text: `${name} is worth keeping. Shall it stay?`, why: w.why ?? null, options: [KEEP, TRAIN, LET_GO] } : { text: `${name} is erased within a week. Do you still need it?`, options: [KEEP, ERASE] }) }
 }
 
+/** An agent whose files take nearly all the room it has for them: it can soon send none any more. */
+const TIGHT = 0.85, MB = 1e6, size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / MB)} MB`)
+export const ofRoom = (l: FilesOf[]): Wait[] => l.flatMap((x) => (x.creature === null || x.most === null || x.size < x.most * TIGHT ? [] : [{
+  id: `f${x.creature}-${x.most}`, from: 'files' as const, what: x.size < x.most - MB ? 'tight' : 'full', creature: x.creature, at: x.at, answer: 'look' as const, options: [], see: '/api/chat/files?order=largest',
+  text: x.size < x.most - MB ? `There is room for ${size(x.most - x.size)} more of its files. Then it can’t send any.` : 'There is no room for more of its files: it can’t send any.', why: `They take ${size(x.size)} of ${size(x.most)}.` }]))
+
 const boardId = (w: Waits) => `${w.thread === null ? 's' : 'v'}${w.board}-${w.thread ?? w.item}-${w.at}`
 export const ofWhiteboard = (w: Waits): Wait => ({
   id: boardId(w), from: 'whiteboard', creature: w.creature ?? 0, at: w.at, options: [], see: `/api/whiteboards/${w.board}`, whiteboard: { id: w.board, title: w.title, item: w.item },
@@ -93,7 +99,7 @@ export const gaveBy = (w: Pick<Wait, 'id' | 'permit' | 'always'>, b: Record<stri
   (b.yes === true && b.for === 'always' && w.always && /^r\d{1,12}$/.test(w.id) ? { grant: `a${w.id}`, until: null } : b.yes === true && w.permit && /^g[0-9a-f]{12}$/.test(w.id) && (b.for === 'always' || !w.permit.once) ? { grant: `a${w.id}`, until: b.for === 'always' ? null : now + 86_400_000 } : null)
 
 // ---- answering
-const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([ne]\d{1,4}-\d{1,9}-\d{1,16})|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
+const ID = /^(?:(h\d{1,6}):)?(?:(r\d{1,12}|[cg][0-9a-f]{12})|t([0-9a-f]{12})|j(\d{1,12}-\d{1,16})|([pqm]\d{1,12}-\d{1,16})|b(\d{1,4})-(\d{1,16})|w(\d{1,4})-(\d{1,15})|k(\d{1,12})|([ne]\d{1,4}-\d{1,9}-\d{1,16})|f\d{1,4}-\d{1,16}|(u\d{1,4}-[a-z-]{1,12}-\d{1,16})|([sv]\d{1,12}-\d{1,12}-\d{1,16}))$/
 export type Answering = {
   /** the whole list as it is now */ list(): Promise<Needs>
   asks: ((id: string, b: Record<string, unknown>) => Promise<Said>) | undefined

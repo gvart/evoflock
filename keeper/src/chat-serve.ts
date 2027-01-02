@@ -79,8 +79,12 @@ export async function takeFile(chat: Chat, req: IncomingMessage, by: Life | null
 export function sendFile(chat: Chat, req: IncomingMessage, res: ServerResponse, f: FileRef): void {
   const path = chat.fileAt(f.id), { size } = statSync(path)
   const shown = f.type !== 'application/octet-stream'
+  // what is in a file that was sent never changes: a browser that has it asks only whether it may still show it, and a chat full
+  // of pictures is not brought anew each time it is opened
+  const etag = `"${f.id}"`, rules = { etag, 'cache-control': 'private, no-cache' }
+  if (!req.headers.range && req.headers['if-none-match']?.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) { res.writeHead(304, rules); res.end(); return }
   const head: Record<string, string> = {
-    'content-type': f.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes',
+    'content-type': f.type, ...rules, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes',
     'content-disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
   }
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
@@ -155,7 +159,7 @@ export async function chatForCreature(chat: Chat, id: number, req: IncomingMessa
     } else if (what === 'POST /files') { await need('files'); send(res, 200, await takeFile(chat, req, me, url.searchParams.get('name'))) }
     else if (what.startsWith('GET /files/')) {
       const f = chat.file(path.slice('/chat/files/'.length), me)
-      if (!f) throw new No('no such file', 404)
+      if (!f) throw chat.wasErased(path.slice('/chat/files/'.length)) ? new No('your person erased this file; ask for it again if you need it', 410) : new No('no such file', 404)
       sendFile(chat, req, res, f)
     } else if (what === 'POST /say') { const b = await readBody(req); await need('write', b.room); send(res, 200, chat.sayAs(me, b)) }
     else if (what === 'POST /face') { const b = await readBody(req); await need('write'); chat.faceAs(me, b.message, b.face); send(res, 200, { ok: true }) }

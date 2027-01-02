@@ -24,6 +24,7 @@ function partOf(it) {
   if (w.from === 'talk') return w.stops ? 'stops' : 'calm'
   // whether to keep one that is done: nobody waits for that
   if (w.from === 'temp') return 'calm'
+  if (w.from === 'files') return w.what === 'full' ? 'stops' : 'calm'
   if (w.from === 'whiteboard') return w.answer === 'yes' ? 'look' : 'calm'
   if (w.from === 'training' || (w.from === 'project' && w.what === 'result')) return 'look'
   return w.from === 'body' ? 'calm' : 'stops'
@@ -61,6 +62,7 @@ function tagOf(e) {
   if (n > 1) return asks(e) ? `${n} questions` : `${n} to look at`
   if (!w) return it.kind === 'wrote' ? 'Wrote to you' : it.kind === 'failed' ? 'Failed' : it.reason.level === 'danger' ? 'Look at it' : 'Nothing stopped'
   if (w.all) return `${w.all.length} questions`
+  if (w.from === 'files') return 'Little room'
   if (w.answer === 'look') return 'Stands still'
   if (w.answer === 'done') return 'Yours to do'
   if (w.answer === 'words') return w.what === 'cannot' || w.what === 'stuck' ? 'Can’t go on' : w.options.length ? 'Pick one' : 'Your answer'

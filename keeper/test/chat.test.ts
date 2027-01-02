@@ -1,7 +1,7 @@
 import { NOBODY } from '../src/about-me.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -413,6 +413,76 @@ test('a file may be as large as a film; what an agent sent in all has a limit, a
   chat.keep(chat.newFileId(), me(1), 'last.mp4', 50 * 1024 ** 2)
   assert.match(chat.roomFor(me(1)).why, /nothing is left of 5 GB/)
   assert.deepEqual(chat.roomFor(me(2)), all, 'only its own')
+})
+
+test('the same content sent again counts once against what an agent may send', () => {
+  const { chat, me } = world(), MB = 1024 ** 2, kept = (sum: string) => { const id = chat.newFileId(); writeFileSync(chat.fileAt(id), 'x'); chat.keep(id, me(1), 'cut.mp4', 1000 * MB); chat.once(id, sum) }
+  for (let i = 0; i < 8; i++) kept('the same')
+  assert.deepEqual(chat.roomFor(me(1)), chat.roomFor(null))
+  for (const s of ['b', 'c', 'd', 'e']) kept(s)
+  assert.match(chat.roomFor(me(1)).why, /120 MB is left of 5 GB/)
+})
+
+test('the files of a message that was taken back come again with it, and are gone for good a day later', () => {
+  const { chat, upload, now } = world(), r = chat.openRoom('kitchen', [1, 2]), f = upload(null, 'passwords.txt'), both = upload(null, 'list.txt')
+  const id = chat.say(r, { text: 'here', files: [f.id, both.id] }).id
+  chat.pass(id, chat.openRoom('attic', [3]))
+  const only = upload(null, 'only.txt'), alone = chat.say(r, { files: [only.id] }).id
+  chat.takeBack(id); chat.takeBack(alone)
+  chat.bringBack(alone)
+  assert.equal(chat.find('', { kind: 'files' })[0]!.files[0]!.name, 'only.txt')
+  chat.takeBack(alone)
+  now.t += 23 * 3_600_000; upload(null, 'a')
+  assert.ok(chat.file(only.id, null))
+  now.t += 2 * 3_600_000; upload(null, 'b')
+  assert.equal(chat.file(only.id, null), null)
+  assert.equal(existsSync(chat.fileAt(only.id)), false)
+  assert.ok(chat.file(f.id, null), 'it was passed on, and stands there')
+})
+
+test('Find finds a file by its name as well, where it is asked to', () => {
+  const { chat, upload } = world(), r = chat.openRoom('kitchen', [1, 2])
+  const a = chat.say(r, { text: 'look at this', files: [upload(null, 'Отчёт_heron.jpg').id] }).id, b = chat.say(r, { text: 'a heron came by' }).id
+  chat.say(r, { files: [upload(null, 'perch.jpg').id] })
+  const ids = (q: string, o: Parameters<typeof chat.find>[1] = {}) => chat.find(q, { names: true, ...o }).map((m) => m.id)
+  assert.deepEqual(ids('heron'), [b, a])
+  assert.deepEqual(ids('отчет', { kind: 'pictures' }), [a])
+  assert.deepEqual(ids('heron', { kind: 'pictures' }), [a])
+  assert.deepEqual(ids('heron', { limit: 1 }), [b])
+  assert.deepEqual(chat.find('heron').map((m) => m.id), [b])
+})
+
+test('all files of all chats: by kind, by whom, by name, the largest first; one is erased and its name stays', () => {
+  const { chat, me, upload, now } = world(), r = chat.openRoom('kitchen', [1, 2]), attic = chat.openRoom('attic', [2, 3])
+  const film = upload(me(1), 'cut.mp4', 'x'.repeat(900)), pic = upload(null, 'perch.png', 'xx'), zip = upload(null, 'footage.zip', 'x'.repeat(50))
+  upload(null, 'never sent.txt')
+  chat.sayAs(me(1), { room: 1, text: 'the cut', files: [film.id] })
+  const two = chat.say(r, { text: 'both', files: [pic.id, zip.id] }).id
+  chat.pass(two, attic)
+  const names = (q = '', o: Parameters<typeof chat.allFiles>[1] = {}) => chat.allFiles(q, o).files.map((f) => f.name)
+  assert.deepEqual(names(), ['perch.png', 'footage.zip', 'cut.mp4'])
+  assert.deepEqual(names('', { largest: true }), ['cut.mp4', 'footage.zip', 'perch.png'])
+  assert.deepEqual([names('', { kind: 'films' }), names('', { kind: 'other' }), names('', { from: 1 }), names('', { from: 0 }), names('foot')], [['cut.mp4'], ['footage.zip'], ['cut.mp4'], ['perch.png', 'footage.zip'], ['footage.zip']])
+  const first = chat.allFiles('', { limit: 2 }), next = chat.allFiles('', { limit: 2, skip: 2 })
+  assert.deepEqual([first.more, next.more, next.files.map((f) => f.name)], [true, false, ['cut.mp4']])
+  assert.deepEqual(chat.allFiles('cut').files[0], { ...film, at: T0, word: chat.find('cut')[0]!.id, room: r, creature: 1, by: 'Alba', used: [] })
+  chat.hold([film], 'run 7'); chat.hold([pic], 'whiteboard:3')
+  assert.deepEqual(chat.allFiles('cut').files[0]!.used, ['work'])
+  no(() => chat.eraseFiles([film.id, pic.id]), /perch\.png stands on a whiteboard/, 409)
+  assert.ok(chat.file(film.id, null), 'then none of them is erased')
+  no(() => chat.eraseFiles([]), /1 to 200/)
+  now.t += 1000
+  assert.deepEqual(chat.eraseFiles([film.id, film.id]), { erased: 1, freed: 900 })
+  assert.deepEqual(chat.eraseFiles([film.id]), { erased: 0, freed: 0 })
+  assert.equal(chat.file(film.id, null), null)
+  assert.ok(chat.wasErased(film.id))
+  assert.deepEqual(names(), ['perch.png', 'footage.zip'])
+  assert.deepEqual(chat.find('cut')[0]!.files, [{ ...film, erased: now.t }])
+  assert.deepEqual(chat.asNow({ job: 1, files: [film, zip] }), { job: 1, files: [{ ...film, erased: now.t }, zip] })
+  no(() => chat.say(r, { files: [film.id] }), /no such file/)
+  const room = chat.filesRoom()
+  assert.deepEqual([room.files, room.of.map((x) => [x.creature, x.files])], [3, [[null, 3]]])
+  assert.ok(room.free > 0)
 })
 
 test('a room that is named after something long ends after a whole word, and says that there was more', () => {
