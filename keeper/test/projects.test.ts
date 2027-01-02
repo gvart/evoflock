@@ -1581,3 +1581,35 @@ test('a ticket can have a day that cannot move, told to whoever is in charge thr
   // done, its day is told no more
   act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Signed.' })
 })
+
+test('a ticket that comes back is one ticket with counted rounds: done, it stands there again on its day with whoever did it, and the project is not over', () => {
+  const { all, act, news, now } = world()
+  const p = all.start(all.create({ name: 'Job search', team: [1, 2], lead: 1, most: 5, show: 'end', steps: [{ title: 'Look for new posts', who: 2, after: [] }] }).id)
+  const at = () => step(all, p.id, 1), day = (d: number) => { const t = new Date(now.t + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  assert.equal(at().again, null, 'a ticket is done once until somebody says otherwise')
+  assert.throws(() => all.stepChange(p.id, at().id, { again: { every: 'week', on: 9 } }), /0 to 6/)
+  const inThree = new Date(now.t + 3 * 86_400_000).getDay()
+  all.stepChange(p.id, at().id, { again: { every: 'week', on: inThree } })
+  assert.deepEqual(at().again, { every: 'week', on: inThree, round: 1, next: day(3), late: false, past: [] })
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Three new posts, one fits.' })
+  if (at().state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  assert.equal(at().state, 'done')
+  assert.equal(all.get(p.id).state, 'running', 'all it has is done, and it is not over: one of them comes back')
+  news(2); all.settle(); assert.equal(at().state, 'done', 'before its day it lies with what is done')
+  now.t += 3 * 86_400_000; all.settle()
+  assert.deepEqual([at().state === 'done', at().again!.round, at().again!.next, at().result], [false, 2, day(7), null], 'on its day the same ticket is there again, empty, at round 2')
+  assert.deepEqual(at().again!.past.map((r) => [r.round, r.result]), [[1, 'Three new posts, one fits.']], 'what the round gave is kept')
+  assert.ok(news(2).some((n) => n[0] === 'step'), 'whoever did it is told')
+  assert.ok(all.log(p.id).some((l) => l.what === 'round' && l.words === '2'))
+  // its next day comes while the round is open: still one ticket, and done then counts once
+  now.t += 8 * 86_400_000; all.settle()
+  assert.deepEqual([at().again!.late, at().again!.round], [true, 2])
+  act(2, 'take', { step: 1 }); act(2, 'hand_in', { step: 1, text: 'Nothing new.' })
+  if (at().state === 'shown') all.answer(all.waiting()[0]!.id, true, undefined)
+  all.settle()
+  assert.deepEqual([at().state, at().again!.round, at().again!.late], ['done', 2, false], 'it does not come back at once for the day that was missed')
+  // whoever is in charge says how often too, and that it is done once: then the project can end
+  assert.throws(() => act(2, 'ticket', { step: 1, again: null }), /in charge/)
+  act(1, 'ticket', { step: 1, again: { every: 'days', on: 2 } }); assert.equal(at().again!.next, day(2))
+  act(1, 'ticket', { step: 1, again: null }); assert.equal(at().again, null)
+})

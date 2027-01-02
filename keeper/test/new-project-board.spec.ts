@@ -555,3 +555,27 @@ test('a ticket shows the day it has to be done by and whom it waits for outside,
   await page.evaluate((h) => { location.hash = h }, `#/projects/${id}`)
   await expect(page.getByRole('list', { name: 'Days that cannot move' })).toContainText('2 days leftSign the contract')
 })
+
+test('a ticket comes back when its person says so: the choice is one quiet line until then, the ticket says its round, and the board marks it', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour job search', about: 'A job', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Look for new posts', who: 2, after: [] }, { title: 'Write the letter', who: 3, after: [] }] }).id
+  P.start(id)
+  const first = P.get(id).steps[0]!
+  await enter(house, page, `#/projects/${id}/board/${first.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Comes back')
+  await about.getByRole('button', { name: 'Let it come back' }).click()
+  await choose(page, 'Comes back', 'Every Monday')
+  await expect(about).toContainText('This is round 1. The next begins Mon')
+  expect(P.get(id).steps[0]!.again).toMatchObject({ every: 'week', on: 1, round: 1, late: false })
+  // on the board its card says the round; the other ticket says nothing of rounds
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbc').filter({ hasText: 'Look for new posts' })).toContainText('Round 1')
+  await expect(page.locator('.pbc').filter({ hasText: 'Write the letter' })).not.toContainText('Round')
+  // done once again, by the same choice
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board/${first.id}`)
+  await expect(async () => { await page.getByRole('combobox', { name: /^Comes back/ }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
+  await page.getByRole('option', { name: 'No, it is done once', exact: true }).click()
+  await expect.poll(() => P.get(id).steps[0]!.again).toBeNull()
+})

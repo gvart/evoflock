@@ -44,3 +44,4 @@
 .pbdw { display: block; color: var(--t2); font-size: var(--fs-1) }
 .pbdy { display: grid; gap: var(--sp-1) } .pbdy label { font-size: var(--fs-1); color: var(--t3) } .pbdy input { width: 100%; min-width: 0 } .pbdy .tg { margin-top: var(--sp-1) }
 .pbda { justify-self: start }
+.pbro { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3) } .pbro li { display: grid; gap: var(--sp-1) } .pbro .sm { color: var(--t3) }

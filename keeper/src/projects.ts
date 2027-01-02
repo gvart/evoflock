@@ -32,7 +32,7 @@ const MAX_HOW = 6000, MAX_PLACES = 5, MAX_LINE = 300
 export type Station = 'check' | 'out'
 /** What somebody wrote on a ticket. `who` null: its person. */
 export type Comment = { id: number; at: number; who: Who | null; text: string }
-export type StepView = { /** the day it has to be done by, that cannot move; left: whole days until then, below 0 when it is over */ due: { on: string; why: string | null; left: number } | null; /** put aside for somebody outside the project: who, since when, and when whoever does it looks again */ outside: { who: string; asked: number; look: number | null } | null;
+export type StepView = { /** one that comes back: how often, the round it is at, the day of the next, whether that day came while the round is open, and what the rounds before gave */ again: { every: 'week' | 'month' | 'days'; on: number; round: number; next: string | null; late: boolean; past: { round: number; at: number; result: string | null; by: string | null }[] } | null; /** the day it has to be done by, that cannot move; left: whole days until then, below 0 when it is over */ due: { on: string; why: string | null; left: number } | null; /** put aside for somebody outside the project: who, since when, and when whoever does it looks again */ outside: { who: string; asked: number; look: number | null } | null;
   /** as people name it: the letters of its project and its number, */ key: string; /** how soon, null for as it comes, */ priority: Priority | null; /** the column of the board it stands in, */ column: string; /** and what was written on it, the oldest first */ comments: Comment[]
   id: number; n: number; title: string; about: string; /** null: the owner */ who: Who | null; /** an agent that comes only for this step, called when it can begin; whoever does the step checks what it made and hands it in */ calls: Who | null; /** which of the project's files the one called gets; it gets no other of them */ takes: FileRef[]; /** how often it was called for it */ tries: number; state: StepState; /** it waits for the results of these drafts in the lab */ lab: string[] | null; /** whoever does it put it aside for now, and why */ aside: string | null; since: number; /** the numbers of the steps it rests on */ after: number[]
   result: string | null; files: FileRef[]; /** the last words about it: why it was sent back, or where it is stuck */ said: string | null; spent: number; /** of the plan's week, 0 to 1 */ week: number
@@ -162,12 +162,12 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   /* its person wants to be asked before one of the team arranges the Overview, and what one of them would like it to show */ ['projects', 'overview_asks', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'overview_want', 'TEXT'], ['projects', 'want_by', 'INTEGER'], ['projects', 'want_life', 'INTEGER'], ['projects', 'want_at', 'INTEGER'],
   ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   /* it looks whether a way back worked: who is told if not; null: whoever sent it out */ ['looks', 'back_by', 'INTEGER'], ['looks', 'back_life', 'INTEGER'], /* how often somebody was told that it does not answer */ ['looks', 'told', 'INTEGER NOT NULL DEFAULT 0'],
-  /* a day it has to be done by, that cannot move, and why; and how far that was told */ ['steps', 'due', 'TEXT'], ['steps', 'due_why', 'TEXT'], ['steps', 'due_told', 'INTEGER NOT NULL DEFAULT 0'], /* put aside for somebody outside the project: who */ ['steps', 'outside', 'TEXT'],
+  /* a day it has to be done by, that cannot move, and why; and how far that was told */ ['steps', 'due', 'TEXT'], /* one that comes back: how often, which round it is at, and the day of the next */ ['steps', 'again', 'TEXT'], ['steps', 'round', 'INTEGER NOT NULL DEFAULT 1'], ['steps', 'next_on', 'TEXT'], ['steps', 'due_why', 'TEXT'], ['steps', 'due_told', 'INTEGER NOT NULL DEFAULT 0'], /* put aside for somebody outside the project: who */ ['steps', 'outside', 'TEXT'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
 type Project = { checked_ok: number; queue_at: number | null; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
-type Step = { due: string | null; due_why: string | null; due_told: number; outside: string | null; priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
+type Step = { again: string | null; round: number; next_on: string | null; due: string | null; due_why: string | null; due_told: number; outside: string | null; priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_asked: number | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
 /** A step for which an agent that comes for a task is to be called now: by whom, with which words and files. */
@@ -201,6 +201,25 @@ const dayFrom = (v: unknown): string | null => {
 }
 /** Whole days from today until that day, in the home's own time: 0 is today, below 0 it is over. */
 const daysUntil = (day: string, now: number): number => { const t = new Date(now); return Math.round((Date.parse(`${day}T12:00:00`) - new Date(t.getFullYear(), t.getMonth(), t.getDate(), 12).getTime()) / DAY) }
+/** How often a step comes back: every week on a weekday (0 is Sunday), every month on a day (1 to 28), or so many days after it was done. */
+type Again = { every: 'week' | 'month' | 'days'; on: number }
+const againFrom = (v: unknown): Again | null => {
+  if (v === null) return null
+  const bad = () => new No('again is null, or every: week with on: 0 to 6 (0 is Sunday), every: month with on: 1 to 28, or every: days with on: 1 to 365')
+  if (!isObj(v) || !Number.isInteger(v.on)) throw bad()
+  const on = v.on as number
+  if (v.every === 'week' ? on < 0 || on > 6 : v.every === 'month' ? on < 1 || on > 28 : v.every === 'days' ? on < 1 || on > 365 : true) throw bad()
+  return { every: v.every as Again['every'], on }
+}
+const dayText = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** The next day after today on which it comes back, in the home's own time. */
+const nextOn = (a: Again, now: number): string => {
+  const t = new Date(now), d = new Date(t.getFullYear(), t.getMonth(), t.getDate(), 12)
+  if (a.every === 'days') d.setDate(d.getDate() + a.on)
+  else if (a.every === 'week') d.setDate(d.getDate() + (((a.on - d.getDay() + 6) % 7) + 1))
+  else { if (d.getDate() >= a.on) d.setMonth(d.getMonth() + 1, a.on); else d.setDate(a.on) }
+  return dayText(d)
+}
 /** So many days before its day whoever is in charge hears of it. */
 const DUE_SOON = 3
 const daysIn = (v: unknown): number | null => {
@@ -270,6 +289,7 @@ export class Projects {
     this.db.exec('CREATE TABLE IF NOT EXISTS decided (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL, by_life INTEGER NOT NULL, step INTEGER, text TEXT NOT NULL)')
     // what its person chose for all projects of the home: `overview` is the layout every project shows that has none of its own
     this.db.exec('CREATE TABLE IF NOT EXISTS home (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    this.db.exec('CREATE TABLE IF NOT EXISTS step_rounds (id INTEGER PRIMARY KEY, step INTEGER NOT NULL, round INTEGER NOT NULL, at INTEGER NOT NULL, result TEXT, by TEXT)')
     this.db.exec('CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, step INTEGER NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL, by_life INTEGER NOT NULL, text TEXT NOT NULL)')
     this.db.exec('CREATE INDEX IF NOT EXISTS comments_step ON comments(step)')
     // each project of the list is put together from these: in a home of some years nothing of it may be read from end to end
@@ -497,7 +517,7 @@ export class Projects {
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
       plan: p.plan, gives: p.gives, fresh: steps.filter((s) => this.isNew(p, s)).length, still: this.noPlan(p),
       endless: this.endlessOf(p), alone: this.alone(p), room: p.room, createdAt: p.created_at, startedAt: p.started_at, endedAt: p.ended_at, done: p.endless ? this.counts(p).tried : here.filter((s) => s.state === 'done').length, of: here.length,
-      steps: steps.map((s) => ({ key: `${code}-${s.n}`, due: this.dueOf(s), outside: s.aside !== null && s.outside !== null ? { who: s.outside, asked: s.since, look: s.look_at } : null, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, up: this.upNow(p, s), comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: after.get(s.id) ?? [], result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
+      steps: steps.map((s) => ({ key: `${code}-${s.n}`, again: this.againOf(s), due: this.dueOf(s), outside: s.aside !== null && s.outside !== null ? { who: s.outside, asked: s.since, look: s.look_at } : null, priority: s.priority, column: columnOf(cols, this.standing(s), s.col).id, up: this.upNow(p, s), comments: said.get(s.id) ?? [], id: s.id, n: s.n, title: s.title, about: s.about, who: this.whoIn(p, doer(s)), calls: s.calls === null ? null : { id: s.calls, name: this.people.name(s.calls) }, takes: this.taken(p, s), tries: s.calls === null ? 0 : (this.one('SELECT count(*) AS n FROM step_calls WHERE step = ?', s.id) as { n: number }).n, state: s.state, lab: labOf(s), aside: s.aside, since: s.since, after: after.get(s.id) ?? [], result: s.result, files: JSON.parse(s.files) as FileRef[], said: s.said, spent: cents(cost.get(s.id)?.usd ?? 0), week: Math.round((cost.get(s.id)?.week ?? 0) * 1000) / 1000, made: made.get(s.id) ?? null,
         minutes: s.minutes, worked: worked.get(s.id) ?? 0, progress: s.progress === null ? null : JSON.parse(s.progress) as Progress, question: s.state === 'asks' ? this.asks(s) : null, answers: answers.get(s.id) ?? [], hope: s.hope, helped: s.helped, learned: s.learned, lookAt: s.look_at, yours: s.by === PERSON, handedAt: s.handed_at, fresh: this.isNew(p, s), still: this.still(p, s), busyWith: busyWith(s), station: s.station, builtBy: s.built_by === null ? null : this.whoIn(p, builder(s)!), checkedBy: s.checked_by === null ? null : this.whoIn(p, { creature: s.checked_by, life: s.checked_life! }), sentBy: s.out_by === null ? null : this.whoIn(p, { creature: s.out_by, life: s.out_life! }), unchecked: unchecked.has(s.n) && s.built_by !== null && s.checked_by === null && ['done', 'shown'].includes(s.state), rounds: s.rounds, pull: s.pull, commit: s.commit_sha })),
     }
   }
@@ -600,7 +620,11 @@ export class Projects {
     this.run('INSERT INTO owed (creature, life, room, data) VALUES (?, ?, ?, ?)', to.creature, to.life, p.room,
       JSON.stringify({ what, project: n, name: p.name, ...(x.step ? { step: x.step.n, title: x.step.title } : {}), ...(p.endless ? { endless: true } : {}), ...(x.words ? { words: x.words } : {}), ...(by ? { by } : {}), ...(x.lead ? { lead: true } : {}), wakes: x.wakes === true }))
   }
-  private setStep(s: Step, state: StepState): void { if (state === 'done' || state === 'dropped') this.callOff(s, false); this.run('UPDATE steps SET state = ?, since = ?, lab = NULL, aside = NULL, outside = NULL WHERE id = ?', state, this.now(), s.id) }
+  private setStep(s: Step, state: StepState): void {
+    if (state === 'done' || state === 'dropped') this.callOff(s, false)
+    // one that comes back: so many days after it was done, or on its next day; a day that was missed meanwhile is left out, one doing counts once
+    if (state === 'done' && s.again !== null) { const a = JSON.parse(s.again) as Again; if (a.every === 'days' || s.next_on === null || daysUntil(s.next_on, this.now()) <= 0) this.run('UPDATE steps SET next_on = ? WHERE id = ?', nextOn(a, this.now()), s.id) }
+    this.run('UPDATE steps SET state = ?, since = ?, lab = NULL, aside = NULL, outside = NULL WHERE id = ?', state, this.now(), s.id) }
   private setState(p: Project, state: ProjectState, why: Project['why'] = null): void {
     this.run('UPDATE projects SET state = ?, why = ?, ended_at = ? WHERE id = ?', state, why, OPEN.includes(state) ? null : this.now(), p.id)
   }
@@ -620,6 +644,34 @@ export class Projects {
     if (v.due === undefined && v.dueWhy === undefined) return
     const due = v.due === undefined ? s.due : dayFrom(v.due), why = due === null ? null : v.dueWhy === undefined ? s.due_why : v.dueWhy === null || v.dueWhy === '' ? null : line(v.dueWhy, 'why the day cannot move', MAX_TITLE)
     this.run('UPDATE steps SET due = ?, due_why = ?, due_told = CASE WHEN due IS ? THEN due_told ELSE 0 END WHERE id = ?', due, why, due, s.id)
+  }
+  /** How a step comes back, which round it is at and what its rounds so far gave; null for one that is done once. */
+  private againOf(s: Step): { every: Again['every']; on: number; round: number; next: string | null; late: boolean; past: { round: number; at: number; result: string | null; by: string | null }[] } | null {
+    if (s.again === null) return null
+    const a = JSON.parse(s.again) as Again
+    return { ...a, round: s.round, next: s.next_on, late: s.state !== 'done' && s.next_on !== null && daysUntil(s.next_on, this.now()) <= 0,
+      past: this.all<{ round: number; at: number; result: string | null; by: string | null }>('SELECT round, at, result, by FROM step_rounds WHERE step = ? ORDER BY round DESC LIMIT 6', s.id) }
+  }
+  /** Says how often a step comes back, or with null that it is done once. */
+  private setAgain(p: Project, s: Step, v: unknown, by: Life | null): void {
+    const a = againFrom(v)
+    if (a !== null && p.endless) throw new No('in a project without an end nothing comes back: what is tried is tried once', 409)
+    if (a !== null && s.state === 'dropped') throw new No('that step was dropped', 409)
+    this.run('UPDATE steps SET again = ?, next_on = ? WHERE id = ?', a === null ? null : JSON.stringify(a), a === null || (a.every === 'days' && s.state !== 'done') ? null : nextOn(a, a.every === 'days' ? s.since : this.now()), s.id)
+    this.note(p, by, a === null ? 'once' : 'comes back', s, a === null ? null : a.every === 'days' ? `${a.on} day${a.on === 1 ? '' : 's'} after it was done` : a.every === 'week' ? `every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][a.on]}` : `on day ${a.on} of every month`)
+    // a project that was done only because this was done goes on; one that is done stays so
+  }
+  /** On its day a step that comes back and whose round is done stands there again: the same step, its next round, with whoever did it. What the round gave is kept. */
+  private comeBack(p: Project): void {
+    for (const s of this.steps(p)) {
+      if (s.again === null || s.state !== 'done' || s.next_on === null || daysUntil(s.next_on, this.now()) > 0) continue
+      const made = builder(s), to = made && (made.creature === PERSON || this.team(p).some((l) => same(l, made))) ? made : doer(s)
+      this.run('INSERT INTO step_rounds (step, round, at, result, by) VALUES (?, ?, ?, ?, ?)', s.id, s.round, s.since, s.result, this.nameIn(p, to))
+      this.run(`UPDATE steps SET state = 'waits', since = ?, round = round + 1, next_on = ?, who = ?, who_life = ?, station = NULL, result = NULL, result_by = NULL, files = '[]', built_by = NULL, built_life = NULL, checked_by = NULL, checked_life = NULL, out_by = NULL, out_life = NULL,
+        pull = NULL, commit_sha = NULL, said = NULL, said_by = NULL, rounds = 0, progress = NULL, handed_at = NULL, up = 0, due = NULL, due_why = NULL, due_told = 0 WHERE id = ?`, this.now(), nextOn(JSON.parse(s.again) as Again, this.now()), to.creature, to.life, s.id)
+      this.note(p, null, 'round', this.stepOf(p, s.id), String(s.round + 1))
+      this.advance(p.id, null)
+    }
   }
   /** A day that cannot move and comes close is said once to whoever is in charge, three days before. */
   private dueSoon(p: Project): void {
@@ -667,7 +719,7 @@ export class Projects {
     for (const s of this.steps(p)) if (s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)) this.hand(p, s, by, 'step', null, quiet)
     const all = this.steps(p)
     // what went out last is looked at for a while first: if it breaks, the team is still there to take it back
-    if (all.every(over) && all.some((s) => s.state === 'done') && !this.one('SELECT 1 AS y FROM looks WHERE project = ?', p.id)) {
+    if (all.every(over) && !all.some((s) => s.again !== null && s.state === 'done') && all.some((s) => s.state === 'done') && !this.one('SELECT 1 AS y FROM looks WHERE project = ?', p.id)) {
       this.setState(p, 'done')
       this.note(p, null, 'done')
       if (!quiet) for (const l of this.team(p)) this.tell(p, l, 'done', { /* who handed it over was asked nothing on the way, so somebody says that it is there */ wakes: p.hands_off === 1 && same(l, leadOf(p)) })
@@ -1445,16 +1497,18 @@ export class Projects {
   }
   stepChange(id: unknown, step: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['title', 'about', 'who', 'after', 'minutes', 'words', 'takes', 'hope', 'first', 'on', 'namesOk', 'joinOk', 'priority', 'column', 'due', 'dueWhy'])
+    only(v, ['title', 'about', 'who', 'after', 'minutes', 'words', 'takes', 'hope', 'first', 'on', 'namesOk', 'joinOk', 'priority', 'column', 'due', 'dueWhy', 'again'])
     if (v.on !== undefined && v.on !== true) throw new No('on is true, for one that was put aside')
     return this.tx(() => {
       const p = this.openOne(id)
       let s = this.stepOf(p, step)
+      // how often it comes back can be said between its rounds too, when it lies with what is done
+      if (v.again !== undefined) { this.setAgain(p, s, v.again, OWNER); if (Object.keys(v).length === 1) return this.get(p.id) }
       if (over(s)) throw new No('that step is over', 409)
       if (v.priority !== undefined) this.run('UPDATE steps SET priority = ? WHERE id = ?', priorityFrom(v.priority), s.id)
       if (v.dueWhy !== undefined && v.dueWhy !== null) this.checkNames([String(v.dueWhy)], this.team(p), OWNER, v.namesOk)
       this.setDue(s, v)
-      const QUIET = ['priority', 'due', 'dueWhy', 'namesOk']
+      const QUIET = ['priority', 'due', 'dueWhy', 'again', 'namesOk']
       // only where it stands, how soon or by when: nothing else of it changes, and nobody is told anew
       if (v.column !== undefined || (Object.keys(v).length > 0 && Object.keys(v).every((k) => QUIET.includes(k)) && Object.keys(v).some((k) => k !== 'namesOk'))) {
         if (v.column !== undefined) { if (Object.keys(v).some((k) => k !== 'column' && !QUIET.includes(k))) throw new No('move a ticket with nothing else but how soon'); this.move(p, s, v.column); this.advance(p.id, OWNER) }
@@ -1705,7 +1759,7 @@ export class Projects {
     const read = (t: string | null, by: number | null) => (t === null || by === PERSON || by === me.creature ? t : clean(t))
     return { project: n, name: p.name, about: p.about, ...(p.files === '[]' ? {} : { files: (JSON.parse(p.files) as FileRef[]).map(file) }), state: p.state, ...(p.why === 'money' ? { why: p.endless ? `what it may use in a week is used up; it goes on by itself ${iso(p.report_at)}` : 'what it may use is used up' } : {}), ...(p.endless ? { endless: this.endlessFor(p, me) } : {}), inCharge: name(leadOf(p)), ...(same(leadOf(p), me) && ['planning', 'planned'].includes(p.state) ? (() => { const l = this.needsOf(p).filter((n) => n.who.id !== me.creature).flatMap((n) => lackLines(n.who.name ?? 'an agent', n.lack)); return l.length ? { needs: l } : {} })() : {}), show: p.show, ...(() => { const g = this.pageOf(p); return g ? { page: { ...(g.repo ? { repo: g.repo } : {}), ...(g.how ? { how: read(g.how, g.by?.id ?? PERSON) } : {}), places: g.places.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, k === 'url' ? v : read(v, g.by?.id ?? PERSON)]))), ...(g.errors ? { errors: read(g.errors, g.by?.id ?? PERSON) } : {}) } } : {} })(), ...(p.hands_off ? { handsOff: true, involve: JSON.parse(p.involve) as string[] } : {}), ...(p.checked_ok === 1 && !p.hands_off ? { checkedOk: true } : {}), team: team.filter((l) => !same(l, me)).map(name), ...(() => { const r = this.roles(p); return r.length ? { ...(this.roleOf(p, me) ? { role: this.roleOf(p, me) } : {}), roles: Object.fromEntries(r.filter((x) => x.who.id !== me.creature).map((x) => [x.who.name ?? 'a newcomer', x.role])) } : {} })(),
       board: cols.map((c) => c.name), overview: this.layout(p),
-      steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, key: `${code}-${s.n}`, column: columnOf(cols, s, s.col).name, ...(s.priority === null ? {} : { priority: s.priority }), ...(s.due === null || s.state === 'done' ? {} : { due: s.due, ...(s.due_why ? { dueWhy: read(s.due_why, s.by) } : {}), daysLeft: daysUntil(s.due, this.now()) }), ...(s.aside !== null && s.outside !== null ? { waitsFor: s.outside } : {}), ...(() => { const c = talked.has(s.id) ? this.all<{ by: number; by_life: number; text: string }>('SELECT by, by_life, text FROM (SELECT * FROM comments WHERE step = ? ORDER BY id DESC LIMIT 10) ORDER BY id', s.id) : []; return c.length ? { comments: c.map((x) => ({ by: name({ creature: x.by, life: x.by_life }), text: read(x.text, x.by) })) } : {} })(), title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(() => { const x = pulls && s.pull === null && s.state !== 'done' ? this.one<{ pull: string }>('SELECT pull FROM passed WHERE step = ? ORDER BY at DESC LIMIT 1', s.id) : undefined; return x ? { undone: x.pull } : {} })(), ...(s.pull !== null && s.station === null && s.state !== 'done' && this.one('SELECT 1 AS y FROM passed WHERE step = ? AND pull = ?', s.id, s.pull) ? { passedBefore: true } : {}), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: after.get(s.id) ?? [], ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', ...(s.called === 0 ? { notThere: true } : {}), takes: this.taken(p, s).map((f) => clean(f.name)) }),
+      steps: (p.endless ? this.shownOf(p) : this.steps(p)).filter((s) => s.state !== 'dropped').map((s) => ({ step: s.n, key: `${code}-${s.n}`, column: columnOf(cols, s, s.col).name, ...(s.priority === null ? {} : { priority: s.priority }), ...(s.due === null || s.state === 'done' ? {} : { due: s.due, ...(s.due_why ? { dueWhy: read(s.due_why, s.by) } : {}), daysLeft: daysUntil(s.due, this.now()) }), ...(s.aside !== null && s.outside !== null ? { waitsFor: s.outside } : {}), ...(s.again === null ? {} : { round: s.round, comesBack: s.next_on }), ...(() => { const c = talked.has(s.id) ? this.all<{ by: number; by_life: number; text: string }>('SELECT by, by_life, text FROM (SELECT * FROM comments WHERE step = ? ORDER BY id DESC LIMIT 10) ORDER BY id', s.id) : []; return c.length ? { comments: c.map((x) => ({ by: name({ creature: x.by, life: x.by_life }), text: read(x.text, x.by) })) } : {} })(), title: read(s.title, s.by), about: read(s.about, s.by), who: name(doer(s)), state: s.state, ...(s.station === null ? {} : { station: s.station }), ...(() => { const x = pulls && s.pull === null && s.state !== 'done' ? this.one<{ pull: string }>('SELECT pull FROM passed WHERE step = ? ORDER BY at DESC LIMIT 1', s.id) : undefined; return x ? { undone: x.pull } : {} })(), ...(s.pull !== null && s.station === null && s.state !== 'done' && this.one('SELECT 1 AS y FROM passed WHERE step = ? AND pull = ?', s.id, s.pull) ? { passedBefore: true } : {}), ...(s.pull === null ? {} : { pullRequest: s.pull, ...(s.commit_sha === null ? {} : { checkedAt: s.commit_sha }) }), ...(s.built_by === null ? {} : { builtBy: name(builder(s)!), ...(s.rounds ? { rounds: s.rounds } : {}) }), after: after.get(s.id) ?? [], ...(s.aside === null ? {} : { aside: read(s.aside, s.who) }), ...(s.lab === null ? {} : { waitsForLab: labOf(s)!.map((d) => read(d, s.who)) }), ...(s.calls === null ? {} : { calls: this.people.name(s.calls) ?? 'an agent', ...(s.called === 0 ? { notThere: true } : {}), takes: this.taken(p, s).map((f) => clean(f.name)) }),
         ...(s.minutes === null ? {} : { minutes: s.minutes }), ...(p.endless ? { hope: read(s.hope, s.by), ...(s.state !== 'done' ? {} : { helped: s.helped ?? 'not known yet', learned: read(s.learned, s.who), lookAt: iso(s.look_at), due: s.look_at !== null && s.look_at <= this.now(), ...(s.look_at !== null && s.look_asked !== null && s.look_asked >= s.look_at && this.now() - s.look_asked < ASKED_LOOK && this.sender(p, s) ? { looks: name(this.sender(p, s)!) } : {}) }) } : {}), ...(() => { const a = answered.has(s.id) ? this.answers(s) : []; return a.length ? { asked: a.map((x) => ({ question: read(x.text, s.who), answer: x.answer })) } : {} })(),
         ...(s.result === null ? {} : { result: read(s.result, s.result_by) }), ...(() => { const x = this.sentOut(p, s); return x ? { out: read(x.words, x.by) } : {} })(), ...(s.files === '[]' ? {} : { files: (JSON.parse(s.files) as FileRef[]).map(file) }), ...(s.said === null ? {} : { said: read(s.said, s.said_by) }) })) }
   }
@@ -1930,8 +1984,9 @@ export class Projects {
         inCharge()
         if (!OPEN.includes(p.state)) throw new No('this project is over', 409)
         const s = this.byNumber(p, v.step)
+        if (v.again !== undefined) { this.setAgain(p, s, v.again, me); if (v.priority === undefined && v.column === undefined && v.due === undefined) return say('Kept.') }
         if (over(s)) throw new No('this step is over', 409)
-        if (v.priority === undefined && v.column === undefined && v.due === undefined) throw new No('say priority, column or due')
+        if (v.priority === undefined && v.column === undefined && v.due === undefined) throw new No('say priority, column, due or again')
         if (v.priority !== undefined) this.run('UPDATE steps SET priority = ? WHERE id = ?', priorityFrom(v.priority), s.id)
         if (v.due !== undefined) { if (typeof v.due_why === 'string') this.checkNames([v.due_why], this.team(p), me, false); this.setDue(s, { due: v.due, dueWhy: v.due_why }) }
         if (v.column !== undefined) {
@@ -2177,7 +2232,7 @@ export class Projects {
         if (lost.lead !== had.lead || lost.checker !== had.checker) this.run('UPDATE projects SET lost = ? WHERE id = ?', JSON.stringify(lost), p.id)
       })
     }
-    for (const p of this.all<Project>("SELECT * FROM projects WHERE state = 'running'")) { this.queue(p); this.dueSoon(p) }
+    for (const p of this.all<Project>("SELECT * FROM projects WHERE state = 'running'")) { this.queue(p); this.dueSoon(p); this.tx(() => this.comeBack(this.project(p.id))) }
     this.flush()
   }
   /** What is to be looked at again on a day: how something did that is out in the world by now, also when its project is done
