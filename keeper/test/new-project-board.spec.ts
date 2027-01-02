@@ -375,3 +375,16 @@ for (const theme of ['dark', 'light']) test(`the Overview, the board and a ticke
   await sound(page)
   expect(wrong).toEqual([])
 })
+
+test('a ticket that is ready while its doer is at another one says so on the board', async ({ page }) => {
+  const P = work.projects
+  const two = P.create({ name: 'Harbour map', about: 'A map', team: [1, 2, 3], lead: 1, most: 10, steps: [{ title: 'Measure the quay', who: 2, after: [] }, { title: 'Draw the quay', who: 2, after: [] }] }).id
+  P.start(two)
+  // whatever Moss was at before is handed over first, so that this one can be taken
+  const busy = (P.seenBy({ creature: 2, life: 1 })?.projects as { project: number; steps: { step: number; state: string }[] }[] | undefined)?.flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step }))) ?? []
+  for (const b of busy) { try { work.step(2, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  work.step(2, 'take', { project: two, step: 1 })
+  await enter(house, page, `#/projects/${two}/board`, { width: 1440, height: 900 })
+  await expect(page.getByRole('link', { name: /^HARB-2, Draw the quay/ })).toContainText('Moss is at “Measure the quay”')
+  await expect(page.getByRole('link', { name: /^HARB-1, Measure the quay/ })).not.toContainText('Moss is at')
+})

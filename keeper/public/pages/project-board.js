@@ -41,6 +41,8 @@ function restsAs(p, s) {
   if (s.rounds > 0 && !s.station && s.state !== 'waits') return s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`
   if (s.state === 'ready' && !s.station && s.said && s.result) return 'Came back'
   if (s.state === 'waits') { const l = here(p).filter((x) => s.after.includes(x.n) && x.state !== 'done'); if (l.length) return `After ${l[0].key}${l.length > 1 ? ` and ${l.length - 1} more` : ''}` }
+  // ready, and whoever does it is at something else: said, so that a ticket that stands still has a reason
+  if (s.busyWith && s.who) return s.busyWith.project ? `${nameIn(s.who)} is busy in ${short(s.busyWith.project, 28)}` : `${nameIn(s.who)} is at “${short(s.busyWith.title, 28)}”`
   return ''
 }
 /** How it stands, drawn: its parts when it counts them, else its newest picture. */
@@ -59,10 +61,11 @@ export function ticketCard(cx, p, s, { drag = null } = {}) {
 
 // ---- moving
 const putStep = (cx, p, s, body, words) => change(cx, (b) => patch(at(p, `/steps/${s.id}`), b), { body, words })
-const move = (cx, p, s, column) => (column === s.column ? null : putStep(cx, p, s, { column }, (v) => saysMoved(v.project, s.id)))
-function saysMoved(p, id) {
+// one that waited for others and is dragged into work begins without them: that is said, as it is the person's choice
+const move = (cx, p, s, column) => (column === s.column ? null : putStep(cx, p, s, { column }, (v) => saysMoved(v.project, s.id, s.state === 'waits' && s.after.length > 0)))
+function saysMoved(p, id, waited = false) {
   const s = p.steps.find((x) => x.id === id), c = p.columns.find((x) => x.id === s?.column)
-  return s && c ? (c.kind === 'doing' && s.who && ['ready', 'working'].includes(s.state) ? `${nameIn(s.who)} begins with “${short(s.title, 40)}” now.` : `“${short(s.title, 40)}” is in ${c.name}.`) : ''
+  return s && c ? (c.kind === 'doing' && s.who && ['ready', 'working'].includes(s.state) ? `${nameIn(s.who)} begins with “${short(s.title, 40)}” now${waited ? ', without waiting for what it rested on' : ''}.` : `“${short(s.title, 40)}” is in ${c.name}.`) : ''
 }
 function dragging(cx, p) {
   const st = cx.state

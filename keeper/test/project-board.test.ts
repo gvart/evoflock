@@ -354,3 +354,35 @@ test('a home that is updated keeps the keys of its tickets, also when a project 
   assert.equal(h.all.change(fresh.id, { code: null }).code, 'ANOT')
   assert.deepEqual(['The bakery’s month', 'A guide', 'An', 'The', 'Tide clock'].map(codeFor), ['BAKE', 'GUID', 'A', 'THE', 'TIDE'])
 })
+
+test('with several projects at once: a ready ticket says what its doer is at, and a goal changed halfway reaches the team', () => {
+  const { all, act, news } = world()
+  const guide = all.start(all.create(GUIDE).id), shop = all.start(all.create({ name: 'The shop page', team: [1, 2], lead: 1, steps: [{ title: 'Cart', who: 2, after: [] }, { title: 'Prices', who: 1, after: [] }] }).id)
+  const step = (id: number, n: number) => all.get(id).steps.find((s) => s.n === n)!
+  // Moss is at the shop's cart: its ticket in the guide is ready, and says why it does not move
+  all.act({ creature: 2, life: 1 }, { do: 'take', project: shop.id, step: 1 }, null)
+  assert.deepEqual(step(guide.id, 1).busyWith, { project: 'The shop page', title: 'Cart' })
+  // Alba is at one of her two tickets in the guide: the other names it, with no project
+  all.act({ creature: 1, life: 1 }, { do: 'take', project: guide.id, step: 2 }, null)
+  assert.deepEqual(step(shop.id, 2).busyWith, { project: 'Bird guide for the shop', title: 'Draw' })
+  assert.equal(step(guide.id, 2).busyWith, null)
+  assert.equal(step(shop.id, 1).busyWith, null)
+  news(1); news(2)
+  // the person changes what the shop is for while Moss is at it: whoever is in charge and whoever is at a step are woken with the new words
+  all.change(shop.id, { about: 'Bank transfer only, no cards.' })
+  assert.deepEqual(news(2).filter((e) => e[0] === 'goal'), [['goal', null, true]])
+  assert.deepEqual(news(1).filter((e) => e[0] === 'goal'), [['goal', null, true]])
+  // nothing of that kind for a change of its limit, or of a project that has not begun
+  all.change(shop.id, { most: 20 }); all.change(all.create({ ...GUIDE, name: 'Another guide' }).id, { about: 'Other birds.' })
+  assert.deepEqual([...news(1), ...news(2)].filter((e) => e[0] === 'goal'), [])
+  void act
+})
+
+test('a ticket that is taken out is told to whoever it was given to, also before they began', () => {
+  const { all, news } = world()
+  const p = all.start(all.create(GUIDE).id)
+  news(1); news(2)
+  // Moss was woken for "Record" and has not taken it yet
+  all.stepDrop(p.id, p.steps[0]!.id)
+  assert.deepEqual(news(2).filter((e) => e[0] === 'taken'), [['taken', 1, false]])
+})

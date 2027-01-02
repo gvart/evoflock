@@ -240,6 +240,7 @@ export function workNews(e: Record<string, unknown>): string | null {
     case "wants": return `In ${project} your person looked at ${step} and wants something changed.${words} Whoever did the step is told. You are in charge: if it is about another part of the work, give that part to who made it, or add a step, with project_lead.`;
     case "answer": return `In ${project} your person answered what you asked about ${step}.${words}`;
     case "changed": return `In ${project} your person changed ${step}.${words}`;
+    case "goal": return `Your person changed what ${project} is for.${typeof e.words === "string" ? ` It says now: ${quoted(e.words)}` : " It has a new name."} If you are at a step, see whether it still fits before you go on, and say on its ticket what no longer does. If you are in charge, see which steps still fit: change, add or take out steps with project_lead, and tell your person in the room of the project what changes.`;
     case "comment": return `In ${project} ${by === "Your person" ? "your person" : by ?? "someone"} wrote on ${step}.${words}${by === "Your person" ? " Take it into account in your work. Answer on the ticket with project_step, do comment, only if there is something to answer." : ""}`;
     case "stuck": return `In ${project} ${by ?? "someone"} is stuck with ${step}.${words} You are in charge: see how to help, with project_lead.`;
     case "numbers": return `It is time to look how ${step} did, which you sent out in ${project}.`;
