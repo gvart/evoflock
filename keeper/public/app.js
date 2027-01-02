@@ -162,7 +162,7 @@ const inLab = () => here?.route?.menu === 'lab'
 const FLASK = raw('<svg class="flk" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path class="flw" d="M7.200 15.200Q9.600 13.800 12 15.200T16.800 15.200L19 19.400Q19.400 21 18 21H6Q4.600 21 5 19.400Z"></path><circle class="fb1" cx="10" cy="17.600" r="1"></circle><circle class="fb2" cx="13.600" cy="18.800" r=".8"></circle><path d="M9 3h6M10 3v6L4.800 19.200Q4.400 21 6 21h12q1.600 0 1.200-1.800L14 9V3" stroke="currentColor" stroke-width="1.750"></path></svg>')
 function drawFlask() {
   const el = $('flask'), lab = inLab(), hide = bare() || !here || (!lab && !!hiddenBy('lab')), busy = house.training?.lines.some(atWork), n = house.labWaits
-  el.hidden = hide; roll()
+  el.hidden = hide; requestAnimationFrame(roll) // it asks how far the page is down, which costs a layout in the middle of drawing
   if (hide) return
   // on a phone a page inside another has its whole first line for itself
   el.classList.toggle('deep', isPhone() && !lab && !headHere() && (here.sub.length > 0 || here.route.menu === 'settings'))

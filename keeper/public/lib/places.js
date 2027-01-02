@@ -73,7 +73,16 @@ export function talks() {
 }
 
 /** What goes on and waits, as the page Work counts it. */
-const busy = (room) => { const all = { jobs: house.jobs, projects: { projects: house.projects ?? [], waiting: house.projectWaits }, starts: null }, p = partsOf(room === 'all' ? all : inPlace(all, room)); return p.you.length + p.way.length }
+let counted = { of: [], by: new Map() }
+/** Asked for the head, the menu and the flask at every drawing, so it is counted again only when something of it is new. */
+function busy(room) {
+  const of = [house.jobs, house.projects, house.projectWaits, chat.rooms, Math.floor(Date.now() / 60_000)]
+  if (of.some((x, i) => x !== counted.of[i])) counted = { of, by: new Map() }
+  const k = String(room)
+  if (!counted.by.has(k)) counted.by.set(k, count(room))
+  return counted.by.get(k)
+}
+const count = (room) => { const all = { jobs: house.jobs, projects: { projects: house.projects ?? [], waiting: house.projectWaits }, starts: null }, p = partsOf(room === 'all' ? all : inPlace(all, room)); return p.you.length + p.way.length }
 export function viewsOf(room) {
   const all = room === 'all', p = all ? null : placeOf(room), boards = (house.boards ?? []), out = []
   if (!all && (!p || p.kind === 'app')) return out
