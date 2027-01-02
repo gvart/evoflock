@@ -184,14 +184,16 @@ async function putAt(cx, kind, p, more = {}) {
   if (S.edit) focusEdit(cx, typed); else if (S.placing === typed) S.placing = null
 }
 const focusEdit = (cx, typed = null) => { const i = itemOf(cx, S.edit); S.began = i && { id: i.id, text: i.data[i.kind === 'section' ? 'title' : 'text'] ?? '' }; focusSoon(cx, typed) }
-const focusSoon = (cx, typed) => requestAnimationFrame(() => {
+/** At once where the words are drawn already: a key pressed before the focus is there is lost, and Delete would take the note away. */
+const focusSoon = (cx, typed) => { if (cx.el.querySelector('.wbed')) focusWords(cx, typed); else requestAnimationFrame(() => focusWords(cx, typed)) }
+const focusWords = (cx, typed) => {
   const t = cx.el.querySelector('.wbed')
   if (S.placing === typed) S.placing = null
   if (!t) return
   t.focus()
   if (typed?.text) { t.value = typed.text; t.setSelectionRange(t.value.length, t.value.length) } else t.select()
   if (typed?.end) void endEdit(cx, true)
-})
+}
 // ---- undo: what the person did here since they opened it, the newest last. What agents did is theirs; "As it was" has it
 const KEPT = 100
 function did(cx, step) { S.past.push(step); if (S.past.length > KEPT) S.past.shift(); S.ahead = []; cx.draw() }
