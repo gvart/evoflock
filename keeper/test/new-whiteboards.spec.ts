@@ -591,6 +591,17 @@ test('a room of Talk is one row; a changed level has a way back; an agent that a
   expect(wrong).toEqual([])
 })
 
+test('a copy of one opens, and is changed without the first', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Kitchen plan', team: [1] }, null).id; w.put(id, null, { kind: 'note', text: 'An oven' })
+  const wrong = await enter(house, page, `#/whiteboards/${id}`)
+  await page.getByRole('button', { name: 'More: Kitchen plan' }).click()
+  await page.getByRole('button', { name: /^Make a copy/ }).click()
+  await expect(page.getByRole('heading', { name: 'Copy of Kitchen plan' })).toBeVisible()
+  await expect(page.getByRole('group', { name: /Note: An oven/ })).toBeVisible()
+  expect(page.url()).not.toMatch(new RegExp(`/${id}$`))
+  expect(wrong).toEqual([])
+})
+
 test('archive and delete: from the list and from an open one; an archived one is only looked at', async ({ page }) => {
   const { w } = agents(), id = w.create({ title: 'Old harbour', team: [1] }, null).id, other = w.create({ title: 'Second harbour', team: [1] }, null).id
   w.put(id, null, { kind: 'note', text: 'A crane' })

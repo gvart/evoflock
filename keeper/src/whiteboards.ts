@@ -268,6 +268,28 @@ export class Whiteboards {
       return this.view(this.board(id), by)
     })
   }
+  /** A second one with everything that lies on this one, for the person: in the same room with the same people, or for the person
+   *  alone where there is no room. What was said on it and its earlier states stay with the first. */
+  copy(id: unknown): BoardView {
+    const b = this.board(id), from = b.id as number, room = b.own === null ? b.room as number | null : null, title = `Copy of ${b.title as string}`
+    const team = room === null ? [] : this.all('SELECT creature FROM members WHERE board_id = ? ORDER BY creature', from).map((m) => m.creature as number).filter((i) => this.me(i) !== null)
+    const made = this.create({ title: title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1).trimEnd()}…` : title, about: b.about, team, room }, null)
+    return this.tx(() => {
+      const to = new Map<number, number>()
+      const rows = this.all("SELECT * FROM items WHERE board_id = ? AND gone_at IS NULL ORDER BY kind = 'line', id", from)
+      for (const i of rows) {
+        const d = JSON.parse(i.data as string) as Record<string, unknown>
+        // an arrow goes between the new ones; that a part is ready is said of the first
+        if (i.kind === 'line') { const ends = [to.get(d.from as number), to.get(d.to as number)]; if (ends.includes(undefined)) continue; d.from = ends[0]; d.to = ends[1] }
+        delete d.ready
+        const n = Number(this.run('INSERT INTO items (id, board_id, kind, x, y, w, h, data, by, life, at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', this.next('items'), made.id, i.kind as string, i.x as number, i.y as number, i.w as number, i.h as number, JSON.stringify(d), i.by as number, i.life as number, i.at as number, i.changed_at as number, i.changed_by as number))
+        to.set(i.id as number, n)
+        this.run('INSERT INTO drafts (item_id, n, title, text, by, at) SELECT ?, n, title, text, by, at FROM drafts WHERE item_id = ?', n, i.id as number)
+        this.run('INSERT INTO app_states (item_id, state, rev, by, at) SELECT ?, state, rev, by, at FROM app_states WHERE item_id = ?', n, i.id as number)
+      }
+      return this.view(this.board(made.id), null)
+    })
+  }
   /** The whiteboard a creature has for itself, made when it is first asked for. Only it and the person see it. */
   ownOf(creature: number): BoardView | null {
     const l = this.me(creature)

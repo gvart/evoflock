@@ -72,7 +72,7 @@ const card = (cx, b) => html`<li key=${b.id}><article class=${`k-up${b.closed ? 
 ${!b.closed && (b.waiting || b.fresh) ? html`<div class="wbcs">${news(b)}</div>` : ''}
 <div class="wbcm">${faces(b)}<span>${whose(b)}</span></div>
 <div class="k-acts">${b.closed ? html`<button type="button" class="btn xs" aria-label=${`Bring back: ${b.title}`} onclick=${() => archive(b, false, () => cx.reload())}>Bring it back</button>` : ''}<a class="btn xs" href=${to(cx, b)} aria-label=${`Open: ${b.title}`}>Open</a>${b.closed || b.own !== null ? '' : html`<button type="button" class="btn xs" aria-label=${`Invite to ${b.title}`} onclick=${() => invite(cx, b)}>Invite</button>`}${canGo(b) ? html`<span></span>${dots(b, cx.state.more === b.id, () => cx.set({ more: cx.state.more === b.id ? null : b.id }), 'wbdo')}` : ''}</div></div></article>
-${canGo(b) && cx.state.more === b.id ? moreOf(b, () => cx.set({ more: null }), () => cx.reload(), () => cx.reload()) : ''}</li>`
+${canGo(b) && cx.state.more === b.id ? moreOf(b, () => cx.set({ more: null }), () => cx.reload(), () => cx.reload(), (v) => cx.go(to(cx, v))) : ''}</li>`
 /** One of many, on a line of its own. */
 const line = (cx, b) => html`<li key=${b.id}><a class="wbrl" href=${to(cx, b)}>${b.own !== null ? face(b.own, 26) : faces(b)}<b>${b.title}</b><span>${stands(b)}</span>${works(b)}${news(b)}${icon('next', 16)}</a></li>`
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { No, type Life } from '../src/chat.ts'
-import { Whiteboards } from '../src/whiteboards.ts'
+import { Whiteboards, type Item } from '../src/whiteboards.ts'
 
 const T0 = Date.UTC(2026, 11, 25), MIN = 60_000
 function world() {
@@ -322,6 +322,25 @@ test('an archived one is kept as it is and comes back; those on it are told, and
   w.all.change(b, { closed: false })
   assert.deepEqual(w.news(), [[1, false], [2, false]])
   assert.equal(w.all.list(w.me(1)).length, 1)
+})
+
+test('a copy has all that lies on the first, and nothing that was said on it; neither changes the other', () => {
+  const w = world(), b = w.all.create({ title: 'Plan', about: 'Spring', team: [1, 2] }, null).id
+  const n = w.all.put(b, w.me(1), { kind: 'note', text: 'A tide clock', x: 10, y: 20 }), m = w.all.put(b, null, { kind: 'note', text: 'A dial' }), doc = w.all.put(b, w.me(1), { kind: 'doc', title: 'Why', text: 'Because.' })
+  w.all.put(b, null, { kind: 'line', from: n.id, to: m.id, label: 'needs' }); const app = w.all.put(b, w.me(1), { kind: 'app', title: 'Counter', html: '<p>1</p>' }); w.all.setAppState(b, null, app.id, { n: 1 })
+  w.all.comment(b, w.me(1), { item: n.id, text: 'like this?', asks: true }); w.news()
+  const v = w.all.copy(b), c = w.all.get(v.id, null)!
+  assert.deepEqual([v.title, v.about, v.members.length, c.threads.length, w.news()], ['Copy of Plan', 'Spring', 0, 0, []])
+  const of = (kind: string) => c.items.filter((i) => i.kind === kind), [n2, m2] = of('note') as [Item, Item]
+  assert.deepEqual([n2.data.text, n2.x, n2.y, n2.by.creature, m2.by.creature], ['A tide clock', 10, 20, 1, null])
+  assert.deepEqual([of('line')[0]!.data.from, of('line')[0]!.data.to, of('line')[0]!.data.label], [n2.id, m2.id, 'needs'])
+  assert.equal(w.all.drafts(v.id, null, of('doc')[0]!.id)[0]!.text, 'Because.')
+  assert.match(w.all.appPage(v.id, null, of('app')[0]!.id)!.html, /<p>1<\/p>/); assert.equal(w.all.appState(v.id, null, of('app')[0]!.id).state, w.all.appState(b, null, app.id).state)
+  w.all.alter(v.id, null, n2.id, { text: 'A sun clock' }); w.all.drop(b)
+  assert.equal(w.all.get(v.id, null)!.items.length, 5)
+  // in a room of Talk the same people are on it, and a long name is cut
+  const r = w.all.create({ title: 'x'.repeat(80), team: [1, 2], room: 7 }, null).id, again = w.all.copy(r)
+  assert.deepEqual([again.room, again.members.map((x) => x.creature), again.title.length], [7, [1, 2], 80])
 })
 
 test('a deleted one is gone with all that was on it, and its numbers are not given again', () => {
