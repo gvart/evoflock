@@ -200,9 +200,10 @@ test('a chat that was read far back opens light the next time, has no gap, and s
   await back(290)
   await page.evaluate(() => { location.hash = '#/work' })
   await page.locator('#page > .body:not([inert]) h1').filter({ hasText: 'Work' }).waitFor({ state: 'attached' })
+  // the chat that was left fades out as a copy; until it is gone every word would be there twice
+  await expect(page.locator('#page > .body')).toHaveCount(1)
   await page.evaluate((id) => { location.hash = `#/talk/${id}` }, r.id)
   await expect(page.getByText('Word number 300', { exact: true })).toBeVisible()
-  await expect(page.locator('#page > .body')).toHaveCount(1)
   expect(await l.count()).toBeLessThan(200)
   await words(page).pressSequentially('Half a thought')
   v.say(1, r.id, 'Came while you wrote')
