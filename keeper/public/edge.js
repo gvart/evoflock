@@ -1,6 +1,6 @@
 // The heads at the bottom edge, on every page: press one and the chat comes up under it. On a phone there are none: there
 // the tab Talk opens the page. It shows the same rooms as the page Talk (lib/chat.js).
-import { answerTo, bringFiles, filesFrom, chat, draftOf, endEdit, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, watch, words } from './lib/chat.js'
+import { answerTo, bringFiles, filesFrom, chat, draftOf, endEdit, loadCommands, loadWords, onChat, openRooms, roomName, roomOf, roomWith, sendDraft, startChat, unsent, watch, words } from './lib/chat.js'
 import { chatState } from './lib/chat-state.js'
 import { suggestions } from './lib/suggest.js'
 import { answersLine } from './lib/whom.js'
@@ -18,6 +18,7 @@ import { clock, when } from './lib/time.js'
 import { stays } from './lib/stay.js'
 import { did, icon, isPhone, say } from './lib/ui.js'
 import { draw, html } from './lib/view.js'
+import { asWritten, plain, wordsOf } from './lib/words.js'
 import { menuFor } from './lib/menu.js'
 import { href } from './routes.js'
 
@@ -32,19 +33,21 @@ const id_ = (r) => String(r.id)
 const news = (r) => (S.closed.get(id_(r)) === 'away' ? 0 : r.unread ?? 0)
 const faces = (r, w) => (r.kind === 'one' ? creature(byId(r.creature), w) : html`<span class="two">${r.members.slice(0, 2).map((m) => creature(byId(m.creature) ?? { id: m.creature }, Math.round(w * 0.72)))}</span>`)
 
-/** The heads that stand at the edge: kept there, open now, wrote to you, talked to lately. They keep their places. */
+/** The heads that stand at the edge: kept there, open now, where you have words that you did not send, the last you talked to, who wrote to you, talked to lately. They keep their places. */
 function row() {
   const rooms = all(), has = new Set(rooms.map(id_)), most = rooms.length > 6 ? 5 : 6
   const open = S.open && !S.list && S.at ? [S.at] : []
-  const want = [...new Set([...S.pinned, ...open, ...rooms.filter(news).map(id_), ...S.recent, ...rooms.map(id_)])].filter((i) => has.has(i) && (S.pinned.has(i) || open.includes(i) || news(roomOf(i)) || !S.closed.has(i))).slice(0, most)
+  const want = [...new Set([...S.pinned, ...open, ...S.recent.filter((i) => left(i)), ...S.recent.slice(0, 1), ...rooms.filter(news).map(id_), ...S.recent, ...rooms.map(id_)])].filter((i) => has.has(i) && (S.pinned.has(i) || open.includes(i) || news(roomOf(i)) || !S.closed.has(i))).slice(0, most)
   return (S.row = [...want.filter((i) => !S.row.includes(i)), ...S.row.filter((i) => want.includes(i))])
 }
+/** Words in its box that were not sent, while it is not open. */
+const left = (i) => !(S.open && !S.list && S.at === i) && !!unsent(i)
 const cap = (n) => (n > 9 ? '9+' : n)
 function heads() {
-  const shown = row(), rest = all().filter((r) => !shown.includes(id_(r))), restNew = rest.reduce((n, r) => n + news(r), 0)
+  const shown = row(), /** while closed only those with a mark stand there, and the last you talked to */ lately = S.recent.find((i) => shown.includes(i)) ?? shown[0], rest = all().filter((r) => !shown.includes(id_(r))), restNew = rest.reduce((n, r) => n + news(r), 0)
   return html`${rest.length || S.list ? html`<span class="ldw" key="*"><button type="button" class="ldf lda" data-tip="Everyone else" aria-expanded=${String(S.open && S.list)} aria-label=${`Everyone else, ${rest.length}${restNew ? `, ${restNew} new` : ''}`} onclick=${() => (S.open && S.list ? shut() : openList())}>${rest.length ? `+${rest.length}` : 'All'}${restNew ? html`<span class="ldn" aria-hidden="true">${cap(restNew)}</span>` : ''}</button></span>` : ''}${shown.map((i) => {
     const r = roomOf(i), n = news(r), on = S.open && !S.list && S.at === i
-    return html`<span class="ldw" key=${i}><button type="button" class="ldf" data-cx="head" data-id=${i} data-tip=${roomName(r)} aria-expanded=${String(on)} aria-label=${`Talk to ${roomName(r)}${n ? `, ${n} new` : ''}`} onclick=${() => (on ? shut() : openHead(i))} onkeydown=${headKeys} onpointerdown=${pull}>${faces(r, 44)}${n ? html`<span class="ldn" aria-hidden="true">${cap(n)}</span>` : ''}</button><button type="button" class="ldz" tabindex="-1" aria-label=${`Close ${roomName(r)}`} onclick=${() => close(i)}>${icon('close', 14, 2.4)}</button></span>`
+    return html`<span class=${`ldw${i === lately ? ' lately' : ''}`} key=${i}><button type="button" class="ldf" data-cx="head" data-id=${i} data-tip=${roomName(r)} aria-expanded=${String(on)} aria-label=${`Talk to ${roomName(r)}${n ? `, ${n} new` : ''}${left(i) ? ', your words are not sent yet' : ''}`} onclick=${() => (on ? shut() : openHead(i))} onkeydown=${headKeys} onpointerdown=${pull}>${faces(r, 44)}${n ? html`<span class="ldn" aria-hidden="true">${cap(n)}</span>` : left(i) ? html`<span class="ldn mine" aria-hidden="true">${icon('pen', 14, 2)}</span>` : ''}</button><button type="button" class="ldz" tabindex="-1" aria-label=${`Close ${roomName(r)}`} onclick=${() => close(i)}>${icon('close', 14, 2.4)}</button></span>`
   })}`
 }
 function headKeys(e, b) {
@@ -79,8 +82,8 @@ function line(r) {
   return html`<div class="ldr" key=${r.id}><button type="button" class="go" onclick=${() => openHead(id_(r))}><span class="fc">${faces(r, 40)}</span><span><b>${n}</b><small>${lastSaid(r) || how(r)}</small></span>${r.unread ? html`<span class="ldn"><span class="vh">new: </span>${cap(r.unread)}</span>` : ''}</button><button type="button" class="pp" aria-pressed=${String(kept)} aria-label=${`Keep ${n} at the edge`} data-tip=${kept ? 'Let it go from the edge' : 'Keep it at the edge'} onclick=${() => pin(id_(r))}>${icon('pin', 18)}</button></div>`
 }
 function list() {
-  const q = S.find.trim().toLowerCase(), rooms = all().sort((a, b) => roomName(a).localeCompare(roomName(b))), part = (t, l) => (l.length ? html`<h3 key=${t}>${t}</h3>${l.map(line)}` : '')
-  if (q) { const hit = rooms.filter((r) => roomName(r).toLowerCase().includes(q)); return hit.length ? hit.map(line) : html`<p class="sm">Nobody has that name.</p>` }
+  const q = wordsOf(S.find).map(asWritten), rooms = all().sort((a, b) => roomName(a).localeCompare(roomName(b))), part = (t, l) => (l.length ? html`<h3 key=${t}>${t}</h3>${l.map(line)}` : '')
+  if (q.length) { const hit = rooms.filter((r) => { const n = plain(roomName(r)); return q.every((has) => has(n)) }); return hit.length ? hit.map(line) : html`<p class="sm">Nobody has that name.</p>` }
   return html`${part('Wrote to you', rooms.filter((r) => r.unread).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0)))}${part('Everyone', rooms.filter((r) => !r.unread))}`
 }
 
