@@ -68,5 +68,12 @@ export async function versionOf(origin: string, fetch: (url: string, init?: Requ
     return v && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v) ? v : null
   } catch { return undefined }
 }
+/** A house that is ahead of this app: the app's own page may then miss what the house has new. Gives what to remember so that
+ *  it is said once for that house, its version and this app's; null when there is nothing to say, or it was said. */
+export const aheadKey = (origin: string, house: string | null | undefined, app: string, told: string | null): string | null => {
+  if (!house || compare(house, app) <= 0) return null
+  const key = [origin, house, app].join(' ')
+  return key === told ? null : key
+}
 /** Whether the page of this app may ask for what that house does not know yet. */
 export const isOlder = (house: string | null, app: string): boolean => house === null || compare(house, app) < 0

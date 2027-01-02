@@ -14,6 +14,13 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const words = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {})
 const port = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 65_536
 
+export type OtherHome = { origin: string; name: string; /** what stands under the name: the address without "http://" */ at: string; here: boolean }
+/** The houses the app set up itself, but for the one it shows now: the one on this computer first, the others by name. */
+export function otherHomes(current: string | null, here: string | null, origins: string[]): OtherHome[] {
+  const at = (o: string) => o.replace(/^https?:\/\//, ''), name = (o: string) => { try { return new URL(o).hostname } catch { return at(o) } }
+  const others = [...new Set(origins)].filter((o) => o !== here && o !== current).sort().map((o): OtherHome => ({ origin: o, name: name(o), at: at(o), here: false }))
+  return [...(here !== null && here !== current ? [{ origin: here, name: 'This computer', at: at(here), here: true }] : []), ...others].slice(0, 6)
+}
 /** `houses.json` beside the app's settings. Only this account of the computer can read it, as the logins of a browser. */
 export class HouseFile {
   private value: File = { here: null, place: null, keys: {}, prints: {} }
@@ -138,6 +145,8 @@ export class Homes {
     if (!this.file.now.here) this.first = wish ?? (other && !await this.docker.hasHouse() ? other : 'docker')
     return this.here.up()
   }
+  /** The other houses this app knows, for the moment when the one it shows does not answer. */
+  known(current: string | null): OtherHome[] { return otherHomes(current, this.here.origin, Object.keys(this.file.now.keys)) }
   /** The key to a house that this app set up. */
   keyOf(origin: string): string | null { return origin === this.here.origin ? this.file.now.here!.key : this.file.now.keys[origin] ?? null }
   isHere(origin: string | null): boolean { return origin !== null && origin === this.here.origin }
