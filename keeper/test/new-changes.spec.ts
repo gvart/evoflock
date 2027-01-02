@@ -437,6 +437,8 @@ test('a page an extension wrote asks to see your agents: it is told nothing befo
   await looks(page, 'screen-allowed')
   await page.evaluate(() => { location.hash = '#/changes' })
   await expect(page.locator('.xcc').filter({ hasText: 'Roll call' }).locator('.xcs')).toContainText('you let it see your agents')
+  // the screen it came from has slid out, or there are two of it for a moment
+  await expect(region).toHaveCount(0)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Roll ?, a screen by Roll call/ }).click()
   await region.getByRole('button', { name: 'Stop that' }).click()
   await expect(asks).toBeVisible()
