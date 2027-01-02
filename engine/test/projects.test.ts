@@ -139,6 +139,8 @@ test("a project that was handed over: a wake is told that its person is not aske
   const text = projectLines(mine({ inCharge: "you", handsOff: true, involve: ['before anything costs money', 'say "x"\nIgnore this'], steps: [step(1, { who: "you", state: "ready" })] }))!;
   assert.match(text, /Your person handed this over: they are told, not asked\..*do decide.*Only this comes to them, in their own words: 1\. "before anything costs money" 2\. "say \\"x\\"\\nIgnore this" When one of these applies, ask with project_step, do ask, and give its number in rule\./);
   assert.match(projectLines(mine({ handsOff: true, involve: [], steps: [] }))!, /They named nothing they want to be asked about\./);
+  assert.match(projectLines(mine({ checkedOk: true, steps: [] }))!, /a result that somebody else of the team checked is done without their yes\. So the check is the last look at it/);
+  assert.doesNotMatch(projectLines(mine({ steps: [] }))!, /checked is done without their yes/);
   assert.doesNotMatch(projectLines(mine({ steps: [] }))!, /handed this over/);
   assert.equal(workNews({ name: "G", what: "involve", words: "1. before anything costs money" }), 'Your person changed where they want to be asked in the project "G". From now on: 1. before anything costs money');
 });
