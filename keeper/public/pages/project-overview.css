@@ -34,3 +34,6 @@
 .m .pock > .k-says { flex-wrap: wrap } .m .pock > .k-says > span { flex-basis: 100% }
 /* a long queue before the check, at the top of the team's panel */
 .poq { display: grid; gap: var(--sp-2); justify-items: start; padding: var(--sp-3) 14px; border-radius: var(--r-2); background: var(--raised) } .poq p { margin: 0 } .poq b { font-weight: var(--fw-3) }
+
+/* tickets whose day cannot move and is close, under the board's numbers */
+.pod { display: grid; gap: var(--sp-1); margin: var(--sp-2) 0 0; padding: var(--sp-2) 0 0; list-style: none; border-top: 1px solid var(--line) } .pod a { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: inherit; text-decoration: none } .pod a span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

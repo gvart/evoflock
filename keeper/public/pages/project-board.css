@@ -38,3 +38,9 @@
 .pbaf { display: block; }
 .pbaf + .pbaf { margin-top: 4px; }
 .pbaf span { margin-left: 6px; color: var(--t2); }
+
+/* the day a ticket has to be done by, and whom it waits for outside */
+.pbp.du.need { color: var(--need-t) } .pbp.du.bad { color: var(--danger-t) }
+.pbdw { display: block; color: var(--t2); font-size: var(--fs-1) }
+.pbdy { display: grid; gap: var(--sp-1) } .pbdy label { font-size: var(--fs-1); color: var(--t3) } .pbdy input { width: 100%; min-width: 0 } .pbdy .tg { margin-top: var(--sp-1) }
+.pbda { justify-self: start }

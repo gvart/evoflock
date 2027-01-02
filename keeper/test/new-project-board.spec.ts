@@ -519,3 +519,39 @@ test('a long queue before the check stands in the team panel with what whoever i
   const held = (who: number) => P.get(id).steps.filter((s) => s.station === 'check' && s.who?.id === who).length
   await expect.poll(() => [held(3), held(1)]).toEqual([5, 5])
 })
+
+test('a ticket shows the day it has to be done by and whom it waits for outside, only where it has them; its person sets the day', async ({ page }) => {
+  const P = work.projects
+  const id = P.create({ name: 'Harbour wedding', about: 'A wedding', team: [1, 2, 3], lead: 1, most: 10, show: 'end', steps: [{ title: 'Sign the contract', who: 2, after: [] }, { title: 'Book the office', who: 3, after: [] }, { title: 'Send the cards', who: 1, after: [0, 1] }] }).id
+  P.start(id)
+  const mine = (who: number) => (P.seenBy({ creature: who, life: 1 })!.projects as { project: number; name: string }[]).find((x) => x.name === 'Harbour wedding')!.project
+  for (const a of [2, 3]) for (const b of ((P.seenBy({ creature: a, life: 1 })?.projects ?? []) as { project: number; steps: { step: number; state: string }[] }[]).flatMap((p) => p.steps.filter((s) => s.state === 'working').map((s) => ({ project: p.project, step: s.step })))) { try { work.step(a, 'leave', { ...b, text: 'Later.' }) } catch { /* not one that can be left */ } }
+  work.step(3, 'take', { project: mine(3), step: 2 }); work.step(3, 'leave', { project: mine(3), step: 2, text: 'Asked by mail for 11:00.', outside: 'The registry office', look_in: 7 })
+  const steps = P.get(id).steps, day = (d: number) => { const t = new Date(Date.now() + d * 86_400_000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  // a ticket without either shows neither, only one quiet line that offers a day
+  await enter(house, page, `#/projects/${id}/board/${steps[0]!.id}`, { width: 1440, height: 900 })
+  const about = page.getByRole('complementary', { name: 'About this ticket' })
+  await expect(about).toContainText('Who does it')
+  await expect(about).not.toContainText('Has to be by')
+  await expect(about).not.toContainText('Waits for')
+  await about.getByRole('button', { name: 'Give it a day it has to be by' }).click()
+  await about.getByLabel('The day').fill(day(2))
+  await about.getByLabel('Why it cannot move').fill('The hall is free only until then')
+  await about.getByRole('button', { name: 'Keep it' }).click()
+  await expect(about).toContainText('Has to be by')
+  await expect(about).toContainText('2 days left')
+  await expect(about).toContainText('It cannot move: The hall is free only until then')
+  expect(P.get(id).steps[0]!.due).toEqual({ on: day(2), why: 'The hall is free only until then', left: 2 })
+  // the one that waits outside says for whom, since when, and when it is looked at again
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board/${steps[1]!.id}`)
+  await expect(about).toContainText('Waits for')
+  await expect(about).toContainText('The registry office')
+  await expect(about).toContainText('Looks again')
+  await expect(about).toContainText('Waits for somebody outside')
+  // on the board both are on their cards, and the Overview lists the close day
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}/board`)
+  await expect(page.locator('.pbt, li').filter({ hasText: 'Sign the contract' }).first()).toContainText('2 days left')
+  await expect(page.locator('li').filter({ hasText: 'Book the office' }).first()).toContainText('Waits outside')
+  await page.evaluate((h) => { location.hash = h }, `#/projects/${id}`)
+  await expect(page.getByRole('list', { name: 'Days that cannot move' })).toContainText('2 days leftSign the contract')
+})

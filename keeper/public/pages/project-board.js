@@ -9,7 +9,7 @@ import { sort } from '../lib/media.js'
 import { chip, live, segs, whose } from '../lib/parts.js'
 import { rich } from '../lib/rich.js'
 import { handedTicket } from '../lib/ticket-cards.js'
-import { ago, when } from '../lib/time.js'
+import { ago, date, weekday, when } from '../lib/time.js'
 import { icon, isPhone, pick } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { change, copy, files, nameIn, short } from './jobs-parts.js'
@@ -21,6 +21,15 @@ const YOU = 'you', OVER = ['done', 'ended'], BEFORE = ['planning', 'planned']
 export const boardTo = (cx, p, ...more) => cx.href('projects', { sub: [p.id, 'board', ...more] })
 const HOW_SOON = [{ value: 'high', label: 'Soon' }, { value: 'normal', label: 'As it comes' }, { value: 'low', label: 'Later' }]
 /** How soon it is wanted, in a word and a sign: nothing for as it comes. */
+/** A day as people say it: "Friday, 6 Mar". */
+const dayOf = (on) => { const ms = Date.parse(`${on}T12:00:00`); return `${weekday(ms)}, ${date(ms)}` }
+/** How close the day is that a ticket has to be done by: [words, tone]; null where it has none or is done. The tone is told in words too. */
+export const dueSays = (s) => {
+  if (!s.due || ['done', 'dropped'].includes(s.state)) return null
+  const n = s.due.left
+  return n < 0 ? [`${-n} ${n === -1 ? 'day' : 'days'} late`, 'bad'] : n === 0 ? ['Today', 'need'] : n <= 3 ? [`${n} ${n === 1 ? 'day' : 'days'} left`, 'need'] : [`By ${date(Date.parse(`${s.due.on}T12:00:00`))}`, '']
+}
+const dueMark = (s) => { const d = dueSays(s); return d ? html`<span class=${`pbp du ${d[1]}`}>${d[0]}</span>` : '' }
 export const soonMark = (s) => (s.priority === 'high' ? html`<span class="pbp hi">${icon('up', 13, 2.2)}Soon</span>` : s.priority === 'low' ? html`<span class="pbp">Later</span>` : '')
 const kindIn = (p, s) => p.columns.find((c) => c.id === s.column)?.kind ?? 'todo'
 /** Whether it waits for the person. One that is stuck goes to whoever is in charge, and to the person only where nobody is. */
@@ -37,7 +46,7 @@ function restsAs(p, s) {
   if (s.unchecked && s.state === 'done') return 'Nobody else checked it'
   if (s.state === 'done' || needs(p, s)) return ''
   if (s.state === 'stuck') return `Stuck, ${p.lead ? nameIn(p.lead) : 'whoever is in charge'} sees to it`
-  if (s.aside) return 'Put aside'
+  if (s.aside) return s.outside ? 'Waits outside' : 'Put aside'
   if (s.lab) return 'Waits for the Lab'
   if (s.rounds > 0 && !s.station && s.state !== 'waits') return s.rounds === 1 ? 'Sent back' : `Sent back ${s.rounds} times`
   if (s.state === 'ready' && !s.station && s.said && s.result) return 'Came back'
@@ -57,7 +66,7 @@ export function ticketCard(cx, p, s, { drag = null } = {}) {
   const n = s.comments.length, rests = restsAs(p, s)
   return html`<li key=${s.id} class=${`pbc${needs(p, s) ? ' nd' : ''}`} draggable=${drag ? 'true' : null} ondragstart=${drag ? (e, el) => drag.start(e, s, el) : null} ondragend=${drag ? () => drag.end() : null}>
 <a href=${boardTo(cx, p, s.id)} draggable="false" onkeydown=${drag ? (e, el) => drag.key(e, s, el) : null} aria-keyshortcuts=${drag ? 'Shift+ArrowLeft Shift+ArrowRight' : null} aria-label=${`${s.key}, ${s.title}, ${s.who ? nameIn(s.who) : 'you'}`}>${whose({ sign: who(s.who, 22), name: s.who ? nameIn(s.who) : 'You', right: nowOf(p, s) })}<b class="pbn">${s.title}</b>${drawn(s)}
-<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
+<span class="pbk"><span class="k-mono">${s.key}</span>${soonMark(s)}${dueMark(s)}${rests ? html`<span class="pbp el">${rests}</span>` : ''}<span class="gap"></span>${n ? html`<span class="pbm">${icon('talk', 14)}${n}<span class="vh"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : ''}</span></a></li>`
 }
 
 // ---- moving
@@ -181,6 +190,11 @@ function ticketView(cx, p, s, w) {
   const open = !OVER.includes(p.state) && s.state !== 'done', col = p.columns.find((c) => c.id === s.column), mine = w.filter((x) => x.step?.id === s.id && x.kind !== 'plan')
   const f = cx.state.edit, put = (body, words) => putStep(cx, p, s, body, words)
   const save = async (e) => { e.preventDefault(); if (f.title.trim() && await put({ title: f.title.trim(), about: f.about.trim() })) cx.set({ edit: null }) }
+  // the day it has to be done by: shown where it has one, and one quiet line offers it where it has none
+  const day = cx.state.day, ds = dueSays(s)
+  const saveDay = async (e) => { e.preventDefault(); if (day.on && await put({ due: day.on, dueWhy: day.why.trim() || null })) cx.set({ day: null }) }
+  const dayForm = () => html`<form class="pbdy" onsubmit=${saveDay}><label for="pbdo">The day</label><input id="pbdo" type="date" value=${day.on} oninput=${(e) => { day.on = e.target.value }} required><label for="pbdw">Why it cannot move</label><input id="pbdw" maxlength="120" value=${day.why} placeholder="The hall is free only until then" oninput=${(e) => { day.why = e.target.value }}><div class="tg"><button class="btn xs pri">Keep it</button>${s.due ? html`<button type="button" class="btn xs" onclick=${async () => { if (await put({ due: null })) cx.set({ day: null }) }}>No day</button>` : ''}<button type="button" class="btn xs qt" onclick=${() => cx.set({ day: null })}>Never mind</button></div></form>`
+  const setDay = () => cx.set({ day: { on: s.due?.on ?? '', why: s.due?.why ?? '' } })
   const can = open && ['waits', 'ready', 'working'].includes(s.state), g = s.progress
   const what = f ? html`<form class="pbu" onsubmit=${save}><label for="pbti">What is to do</label><input id="pbti" class="fd" maxlength="120" value=${f.title} oninput=${(_e, t) => { f.title = t.value; cx.draw() }}><label for="pbab">What matters in it</label><textarea id="pbab" class="fd" rows="6" maxlength="2000" value=${f.about} oninput=${(_e, t) => { f.about = t.value }}></textarea><div class="tg"><button type="submit" class="btn pri" ?disabled=${!f.title.trim()}>Keep it</button><button type="button" class="btn qt" onclick=${() => cx.set({ edit: null })}>Never mind</button></div></form>`
     : html`<h1>${s.title}</h1>${s.about ? html`<div class="pbd">${rich(s.about)}</div>` : html`<p class="sm">Nothing is written about it yet.</p>`}${can ? html`<div><button type="button" class="tx" onclick=${() => cx.set({ edit: { title: s.title, about: s.about } })}>${s.about ? 'Change the words' : 'Say what matters in it'}</button></div>` : ''}`
@@ -191,8 +205,10 @@ function ticketView(cx, p, s, w) {
 <aside class="k-card" aria-label="About this ticket"><dl class="pba">${fact('Where it stands', open && p.columns.length ? pick({ value: s.column, label: 'Column', options: p.columns.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => move(cx, p, s, v) }) : col?.name ?? '')}
 ${fact('Who does it', open && s.state !== 'shown' ? pick({ value: s.who?.id ?? YOU, label: 'Who does it', options: people(p), onchange: (v) => put({ who: idOr(v) }) }) : s.who ? nameIn(s.who) : 'You')}
 ${fact('How soon', open ? pick({ value: s.priority ?? 'normal', label: 'How soon', options: HOW_SOON, onchange: (v) => put({ priority: v }) }) : HOW_SOON.find((x) => x.value === (s.priority ?? 'normal')).label)}
-${fact('Now', s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a class="pbaf" href=${boardTo(cx, p, x.id)}>${x.key}<span>${x.title}</span></a>`)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
-${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
+${day ? fact('Has to be by', dayForm()) : s.due ? fact('Has to be by', html`<b>${dayOf(s.due.on)}</b>${ds ? html` ${chip(ds[0], ds[1])}` : ''}${s.due.why ? html`<span class="pbdw">It cannot move: ${s.due.why}</span>` : ''}${can ? html`<button type="button" class="tx" onclick=${setDay}>Change the day</button>` : ''}`) : ''}
+${s.outside ? html`${fact('Waits for', html`<b>${s.outside.who}</b>`)}${fact('Asked', when(s.outside.asked))}${s.outside.look ? fact('Looks again', html`${when(s.outside.look)}<span class="pbdw">${s.who ? nameIn(s.who) : 'You'} ${s.who ? 'is woken then' : 'look then'}</span>`) : ''}` : ''}
+${fact('Now', s.outside ? 'Waits for somebody outside' : s.aside ? 'Put aside for now' : s.lab ? 'Waits for the Lab' : s.station && ['ready', 'working'].includes(s.state) ? (s.station === 'check' ? 'Is being checked' : 'Is being sent out') : STATE[s.state] ?? '')}${s.after.length ? fact('Comes after', here(p).filter((x) => s.after.includes(x.n)).map((x) => html`<a class="pbaf" href=${boardTo(cx, p, x.id)}>${x.key}<span>${x.title}</span></a>`)) : ''}${fact(s.state === 'done' ? 'Done' : 'Like this since', when(s.state === 'done' ? s.handedAt ?? s.since : s.since))}</dl>
+${can && !s.due && !day ? html`<button type="button" class="tx pbda" onclick=${setDay}>Give it a day it has to be by</button>` : ''}${shareBox(cx, p, s)}${byId(s.who?.id)?.alive ? html`<button type="button" class="btn xs" onclick=${() => cx.talkTo({ creature: s.who.id, about: `${s.key} ${s.title}` })}>Talk with ${nameIn(s.who)} about it</button>` : ''}</aside></div></div>`
 }
 
 // ---- a new ticket
