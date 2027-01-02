@@ -257,6 +257,22 @@ test('what is moved and written while the home cannot be reached stays, and is s
   w.close()
 })
 
+test('the first keys after a double press are the note’s, however late the screen is drawn', async ({ page }) => {
+  const { w } = agents(), id = w.create({ title: 'Keys', team: [1] }, null).id, text = () => w.get(id, null)!.items.map((i) => i.data.text)
+  w.put(id, null, { kind: 'note', text: 'Sow', x: 0, y: 0 })
+  // the next picture of the screen comes late, as on a busy computer
+  await page.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => raf((t) => { setTimeout(() => f(t), 60) }) })
+  await enter(house, page, `#/whiteboards/${id}`)
+  await page.getByText('Sow', { exact: true }).dblclick()
+  await page.keyboard.press('End'); await page.keyboard.type(' beans'); await page.keyboard.press('Escape')
+  await expect.poll(text).toEqual(['Sow beans'])
+  // all of it is chosen first: typing writes it anew, and the note itself stays
+  await page.getByText('Sow beans', { exact: true }).dblclick()
+  await page.keyboard.press('Delete'); await page.keyboard.type('Rest'); await page.keyboard.press('Escape')
+  await expect.poll(text).toEqual(['Rest'])
+  w.close()
+})
+
 test('comments, asking, what is ready, a document with drafts, as it was, and a card in Talk', async ({ page }) => {
   const { w, me } = agents(), id = w.create({ title: 'Film', team: [1, 2] }, null).id
   const sec = w.put(id, me(2), { kind: 'section', title: 'Scenes', x: 0, y: 0, w: 700, h: 700 })
