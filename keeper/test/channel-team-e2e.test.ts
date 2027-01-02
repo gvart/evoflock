@@ -113,6 +113,7 @@ test('a team looks after a channel, and learns from its numbers', { timeout: 120
     Lena: () => lena.use('project_lead', { do: 'add', title: 'What is a neap tide?', who: 'Pia', hope: 'More than 1,204 views' }),
     Pia: async () => { await pia.use('project_step', { do: 'take', step: 3 }); await pia.use('project_step', { do: 'leave', step: 3, text: 'I wait for the spring tide.', look_in: 30 }) },
   })
+  assert.match(r.told.Pia!, /How the last ones did.*"Low tide in one minute": helped, "1,204 views\. A question as title works/, 'whoever makes the next one knows it, too')
   assert.match(r.told.Lena!, /"Otto" looked how step 1.*It helped\. 1,204 views\. A question as title works/)
   assert.deepEqual(r.idle, [])
   // nobody looked at the other one: then it is for who leads
