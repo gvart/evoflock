@@ -109,6 +109,18 @@ for (const [width, theme] of LOOKS) test(`an agent from the site is looked at by
     hub.how.marlow = 3
     await page.reload()
     await expect(page.getByRole('link', { name: 'Version 3 is there now. You have 2.' })).toHaveAttribute('href', '#/agent/%40ada-l/marlow')
+    // the site says whose it is, and later somebody else has that name: theirs is no newer version of this one
+    hub.how.account = 'a'.repeat(24)
+    await page.reload()
+    await expect(page.getByRole('link', { name: 'Version 3 is there now. You have 2.' })).toBeVisible()
+    hub.how.account = 'b'.repeat(24)
+    const asked = page.waitForResponse((r) => r.url().endsWith('/evoflock/newer'))
+    await page.reload(); await asked
+    await expect(page.getByRole('listitem').filter({ hasText: 'Marlow' })).toBeVisible()
+    await expect(page.getByText('is there now.')).toHaveCount(0)
+    await page.goto(`${house.base}/#/agent/@ada-l/marlow`)
+    await expect(page.getByRole('note')).toContainText('You have Marlow from here, version 2. It came from another account that had this name before')
+    await looks(page, 'agent-other', width)
     expect(wrong).toEqual([])
   } finally { await house.close(); await hub.close() }
 })

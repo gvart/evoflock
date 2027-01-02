@@ -6,6 +6,8 @@ import { html } from '../lib/view.js'
 import { cannot, usual } from './birth.js'
 import { count, list, openFirst, reader, runs, yesTo } from './draft-files.js'
 
+/** Whether two come from the same agent of evoflock.com. A name can be somebody else's one day, the account can't. */
+export const sameAgent = (a, b) => a.maker === b.maker && a.agent === b.agent && (!a.account || !b.account || a.account === b.account)
 /** Where waking somebody from a file leads: with files, to reading them first. */
 export const wakeFrom = (cx, g) => (g.files ? cx.href('brings', { sub: g.id }) : cx.href('mix', { sub: ['new', `genome@${g.id}`] }))
 
