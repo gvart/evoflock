@@ -143,6 +143,9 @@ test('whoever plans may give a short name to a project its person wrote as one s
   const own = all.create({ name: 'Our wedding', about: 'In June, eighty guests', team: [1, 2], lead: 3, most: 4 }).id
   act(3, 'plan', { project: own, steps: [{ title: 'Guests', who: 'Moss' }], name: 'Party' })
   assert.deepEqual([all.get(own).name, all.get(own).code], ['Our wedding', 'WEDD'])
+  // when its person renames it, its chat is renamed with it
+  all.change(own, { name: 'Wedding in June' })
+  assert.equal(chat.rooms().find((r) => r.id === all.get(own).room)?.name, 'Wedding in June')
   assert.throws(() => act(3, 'plan', { project: id, steps, name: 'x'.repeat(41) }), /name of the project/)
 })
 

@@ -594,6 +594,14 @@ export class Projects {
     this.run('UPDATE projects SET state = ?, why = ?, ended_at = ? WHERE id = ?', state, why, OPEN.includes(state) ? null : this.now(), p.id)
   }
   /** Whoever wants to start the plan has to have seen this. */
+  /** The project's chat is called like the project, as long as nobody gave the chat a name of its own. */
+  private nameRoom(p: Project, name: string): void {
+    const chat = this.chat()
+    if (chat.isBetweenTwo(p.room)) return
+    const now = chat.rooms().find((r) => r.id === p.room)?.name
+    if (now === undefined || now === null || now === name || !now.startsWith(p.name.slice(0, 20).trimEnd())) return
+    try { chat.changeRoom(p.room, { name }) } catch { /* another chat has that name: this one keeps its own */ }
+  }
   private replanned(p: Project, by: Life | null): void { if (p.state === 'planning' || p.state === 'planned') this.run('UPDATE projects SET plan = plan + 1, own = max(own, ?) WHERE id = ?', by?.creature === PERSON ? 1 : 0, p.id) }
   private unask(s: Step): void { this.run('DELETE FROM asked WHERE step = ? AND answer IS NULL', s.id) }
   /** Whoever was called for it stops, if it is still at it: main-board.ts sees to that. `again`: it is called anew once the step goes on. */
@@ -1321,6 +1329,7 @@ export class Projects {
       const files = v.files === undefined ? JSON.parse(p.files) as FileRef[] : this.chat().filesBy(v.files, null)
       if (fresh.length || name !== p.name || about !== p.about || v.files !== undefined) this.checkNames([name, about, ...files.map((f) => f.name), ...this.steps(p).flatMap((s) => [s.title, s.about])], team, OWNER, v.namesOk)
       this.run('UPDATE projects SET name = ?, about = ?, most = ?, most_week = ?, most_hours = ?, show = ?, lead = ?, lead_life = ? WHERE id = ?', name, about, ...limits, show, lead.creature, lead.life, p.id)
+      if (name !== p.name) this.nameRoom(p, name)
       if (v.files !== undefined) this.keepFiles(p.id, files)
       if (v.rhythm !== undefined) {
         if (!p.endless) throw new No('only a project without an end has a rhythm')
@@ -1979,7 +1988,7 @@ export class Projects {
         this.checkNames([gives, ...steps.flatMap((s) => [s.title, s.about, s.hope ?? ''])], this.team(p), me, false)
         // a short name for what its person wrote as one sentence: only while the name is still that sentence, and before anybody saw a ticket's letters
         const named = v.name === undefined || v.name === null || v.name === '' ? null : line(v.name, 'the name of the project', MAX_SHORT)
-        if (named && named !== p.name && p.name === short(p.about.trim().split('\n')[0]!, MAX_NAME)) { this.checkNames([named], this.team(p), me, false); this.run('UPDATE projects SET name = ?, code = ? WHERE id = ?', named, codeFor(named), p.id); this.note(p, me, 'named', null, named); if (!this.chat().isBetweenTwo(p.room)) try { this.chat().changeRoom(p.room, { name: named }) } catch { /* another chat has that name: this one keeps the sentence */ } }
+        if (named && named !== p.name && p.name === short(p.about.trim().split('\n')[0]!, MAX_NAME)) { this.checkNames([named], this.team(p), me, false); this.run('UPDATE projects SET name = ?, code = ? WHERE id = ?', named, codeFor(named), p.id); this.note(p, me, 'named', null, named); this.nameRoom(p, named) }
         if (p.endless) this.putIdeas(p, steps, me)
         else { this.clearSteps(p); this.putSteps(p, steps, me) }
         this.setState(p, 'planned')

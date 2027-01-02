@@ -11,7 +11,7 @@ import { ago, DAY, long, when } from '../lib/time.js'
 import { sinceSays } from '../lib/since.js'
 import { icon } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { pieceOf, rests, several, stepNow } from '../lib/work-card.js'
+import { pieceOf, rests, several, stepNow, unitOf } from '../lib/work-card.js'
 import { change, face, KINDS_OF, nameIn, short, soon } from './jobs-parts.js'
 import { kindsOf } from './projects.js'
 import { isTeam } from './projects-team.js'
@@ -62,7 +62,7 @@ function stands(p) {
   if (p.state === 'running' && isTeam(p)) { const s = ticket(p); if (s) return way(p, s) }
   const plan = BEFORE.includes(p.state), states = l.map((s) => (plan ? '' : pieceOf(s))), waits = states.filter((x) => x === 'nd').length
   if (l.length < 5 && l.reduce((n, s) => n + s.title.length, 0) <= names(l.length) && !waits) return steps(l.map((s, i) => ({ name: s.title, state: states[i] })))
-  const words = plan ? `${l.length} ${l.length === 1 ? 'step' : 'steps'} in the plan` : `${p.done} of ${p.of} steps done${waits ? `, ${waits} ${waits === 1 ? 'waits' : 'wait'} for you` : ''}`
+  const words = plan ? `${l.length} ${l.length === 1 ? 'step' : 'steps'} in the plan` : `${p.done} of ${p.of} ${unitOf(p)} done${waits ? `, ${waits} ${waits === 1 ? 'waits' : 'wait'} for you` : ''}`
   return html`<div class="pjd">${segs(states, words)}<p class="sm" aria-hidden="true">${words}</p></div>`
 }
 const USED = { money: 'spent', plan: 'week', time: 'hours' }, hours = (v) => String(Math.round(v * 10) / 10)
@@ -114,7 +114,7 @@ function picture(p) {
 }
 const team = (p) => (p.team.length ? html`<span class="pjw">${p.team.slice(0, 4).map((x) => face(x, 24, { awake: true }))}</span>` : '')
 const leads = (p) => (p.alone || (p.team.length === 1 && p.lead) ? `${nameIn(p.lead)} alone` : [p.lead ? `${nameIn(p.lead)} leads` : 'You are in charge', p.team.length > 4 ? `${p.team.length} in the team` : ''].filter(Boolean).join(', '))
-const first = (p, w) => (w.length > 1 ? 'See them' : { plan: p.endless ? 'See the list' : 'See the plan', question: 'Answer', result: 'Look at it', stuck: 'Help', yours: 'See your step' }[w[0]?.kind] ?? (p.state === 'done' ? 'Look at it' : 'Open'))
+const first = (p, w) => (w.length > 1 ? 'See them' : { plan: p.endless ? 'See the list' : 'See the plan', question: 'Answer', result: 'Look at it', stuck: 'Help', yours: 'See your ticket' }[w[0]?.kind] ?? (p.state === 'done' ? 'Look at it' : 'Open'))
 const act = (cx, p, word, words) => () => change(cx, (b) => post(`/team-projects/${p.id}/${word}`, b), { words })
 /** Pause it, or let it go on. */
 export const pauses = (cx, p, cls = 'btn xs') => (p.state === 'running' ? html`<button type="button" class=${cls} aria-label=${`Pause ${p.name}`} onclick=${act(cx, p, 'pause', 'It is on pause.')}>Pause</button>` : p.state === 'paused' && p.why !== 'money' ? html`<button type="button" class=${cls} aria-label=${`Go on with ${p.name}`} onclick=${act(cx, p, 'go', 'It goes on.')}>Go on</button>` : '')
