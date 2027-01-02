@@ -816,6 +816,21 @@ export function makeSteward(o: StewardOptions) {
     if (early && mine && earlyLogin()) o.one.mind!.writeEnv(envWithout(o.one.mind!.readEnv()))
     return { ...r, creatureId: created, ...(early && mine ? { signedIn: true as const } : {}) }
   }
+  /** A birth that failed is no longer spoken of. A place where nobody ever lived is in no list then; its number is not given
+   *  again, as a role or a right may have been meant for the one who did not come. */
+  function dropBirth(id: number): Result {
+    const env = envFor(id)
+    if (!env?.life) return { ok: false, status: 404, error: 'no such creature' }
+    if (readBirth(env.life.keeperData)?.state !== 'failed') return { ok: false, status: 409, error: 'its birth did not fail' }
+    try {
+      rmSync(join(env.life.keeperData, 'birth.json'), { force: true })
+      if (id === 1 || readLives(env.life.keeperData).length || inhabited(env) !== false) return { ok: true }
+      if (env.life.ops.active()) env.life.ops.stop()
+      env.mind?.writeEnv(envWithout(env.mind.readEnv()))
+      rmSync(join(env.creatureHome, 'engine'), { recursive: true, force: true })
+      return { ok: true }
+    } catch (err) { return failed('birth-drop', err) }
+  }
   /** Who lived before goes on, in the place it had, or in a new one when somebody else lives there now. */
   const coming = new Set<string>()
   async function bringBack(b: BackOf, n: Record<string, unknown>): Promise<Result> {
@@ -1622,6 +1637,7 @@ export function makeSteward(o: StewardOptions) {
       const r = await run(id, n, born(await asked(n.model, n.limit, env), id))
       return r.ok ? { ...r, creatureId: id } : r
     }
+    if (rest?.do === 'birth-drop') return inTurn(id, async () => dropBirth(id))
     let env = envFor(id)
     if (!env) return { ok: false, error: 'no such creature' }
     if (rest?.do === 'creature-model') env = await asked(rest.model, rest.limit, env)

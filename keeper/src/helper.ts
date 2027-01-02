@@ -57,7 +57,7 @@ export type Command =
   | { do: 'backup'; why?: 'night' | 'grew' } | { do: 'restore'; name: string }
   | { do: 'settings'; set: Patch } | { do: 'settings-get' }
   | { do: 'accounts-add'; account: Account } | { do: 'accounts-remove'; service: string; username: string } | { do: 'accounts-get' }
-  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from the helper itself, never from a page */ sure?: true; /** its work was done, and it leaves (temporary.ts) */ left?: true } | { do: 'life-check' }
+  | ({ do: 'creature-new' } & NewLife) | { do: 'creature-mode'; mode: 'alone' | 'with' } | { do: 'creature-end'; confirmName: string; /** only from the helper itself, never from a page */ sure?: true; /** its work was done, and it leaves (temporary.ts) */ left?: true } | { do: 'life-check' } | /** one whose birth failed: out of the list */ { do: 'birth-drop' }
   | { do: 'creature-model'; model: unknown; limit?: unknown } | { do: 'creature-model-get' }
   | { do: 'home-folders' } | { do: 'home-drafts' } | { do: 'home-projects'; projects: string[] } | { do: 'home-tree'; project: string } | { do: 'home-file'; project: string; path: string }
   | VersionCommand | GenesCommand | BodyCommand | LockCommand

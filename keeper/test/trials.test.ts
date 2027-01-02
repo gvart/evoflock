@@ -407,7 +407,7 @@ test('it can be stopped, and one that ran when the helper ended goes on from the
   // another helper opens the same file, as after a restart
   const second = makeTrials(join(w.roots.keeperData, 'trials.db'), { keeperData: w.roots.keeperData, clock: () => T, gone: new Set(), ids: () => [], envFor: () => null, inTurn: (_, fn) => fn(), side: () => { throw new Error('no') } } as TrialHost)
   const seen = (await second.handle({ do: 'trial-get', id })).trial!.run!
-  assert.deepEqual([seen.state, seen.why], ['stopped', 'the helper started again; let it go on'])
+  assert.deepEqual([seen.state, seen.why], ['stopped', 'Evoflock was started anew in the middle of it.'])
   await w.ok({ do: 'trial-stop', id })
   assert.deepEqual([(await w.end(id)).why], ['You stopped it.'])
   assert.deepEqual(readModels(w.models).length, 1)
