@@ -14,6 +14,7 @@ import { cut, daysIn, keysOf, newOwner, openStore, readBack, saveDay, stays, Tak
 import { s3, signature, sha, StoreTrouble, type Bucket, type Store } from '../src/s3.ts'
 import { addressHere, codeOf, fromCode, keepFor } from '../src/s3-serve.ts'
 import type { Head } from '../src/house-file.ts'
+import { placesHere } from '../src/moving.ts'
 
 const SECRET = 'a password for the copies', DAY = 86_400_000
 const tmp = () => mkdtempSync(join(tmpdir(), 'nightly-'))
@@ -248,6 +249,19 @@ test('it is saved at its hour, later when it was off, and an hour after a failur
 test('a night that is stopped by its person goes on the next night', async () => {
   const s: NightlyState = { place: { kind: 'home', address: 'http://x', bucket: 'copies', folder: '' }, hour: 4, last: null, failed: null, copies: [], stored: 0, since: 0, tried: 0 }
   assert.match(nightlyTrouble(s, 29 * 3_600_000 + 2 * 3_600_000)!.text, /more than a day\. See Backup/)
+})
+
+test('a copy that was on its way when the computer went off is said to be lost, once', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'way-')), places = placesHere(dir), left = join(dir, 'moving'), none = async () => { throw new Error('not here') }
+  const make = () => makeNightly({ places, clock: Date.now, save: none, empty: () => true, used: () => false, busy: () => false, came: () => {} })
+  mkdirSync(left)
+  for (const f of ['fetching', 'coming.evoflock.part']) writeFileSync(join(left, f), 'half')
+  assert.match((await make().handle({ do: 'nightly-state' })).nightly.lost!, /^It was cut off.*Get it once more\.$/)
+  assert.deepEqual(readdirSync(left), [])
+  // a file that is being brought by hand is no such thing, and stays
+  writeFileSync(join(left, 'coming.evoflock.part'), 'half')
+  assert.equal((await make().handle({ do: 'nightly-state' })).nightly.lost, null)
+  assert.deepEqual(readdirSync(left), ['coming.evoflock.part'])
 })
 
 // ---- two whole homes
