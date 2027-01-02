@@ -9,7 +9,7 @@ import { DAY, when } from '../lib/time.js'
 import { icon, isPhone, pick, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
 import { noteLater, noteWaiting } from './family-parts.js'
-import { childColours, childPattern, count, list, longDate } from './mix-parts.js'
+import { childColours, childPattern, count, LAST, list, longDate } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const LONGEST = 36_500, LENGTH = 2300, NO_END = 2430 // px on the tape
@@ -141,6 +141,7 @@ export default {
   },
   turn(cx) { if (cx.sub[0] === 'born' && String(cx.state.born) === cx.sub[1]) return; for (const k of Object.keys(cx.state)) delete cx.state[k]; cx.data = null; void cx.reload() },
   view(cx) {
+    if (cx.data?.none && cx.sub[0] === 'mix' && LAST.id === cx.sub[1]) return html`<div class="mainx"><h1 class="vh">Newborn</h1>${empty('Your home has forgotten this mix', 'It keeps one only until it restarts. What you answered is still here, so it can be made again.', html`<a class="btn pri" href=${cx.href('mix', { sub: [LAST.id, ...LAST.sides] })}>${icon('mix', 19)}Back to the mix</a>`)}</div>`
     if (cx.data?.none) return html`<div class="mainx"><h1 class="vh">Newborn</h1>${empty('There is nobody to wake here', 'A mix is kept for a day. This one is gone, or it was never made.', html`<a class="btn pri" href=${cx.href('mix')}>${icon('mix', 19)}Mix two</a>`)}</div>`
     return cx.state.born ? born(cx) : cx.data ? form(cx) : ''
   },

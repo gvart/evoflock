@@ -145,8 +145,37 @@ test('an answer that was not saved does not move on to the next question', async
 
 test('a mix that is not kept any more is begun again with the same two', async ({ page }) => {
   await enter(page, house.base, '#/mix/00000000deadbeef/1/2')
-  await expect(page.getByText('That mix was not kept any more.')).toBeVisible()
+  await expect(page.getByText('That mix was not kept any more, and what was answered in it is gone.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Mix two into one' })).toBeVisible()
+})
+
+test('when the home has forgotten the mix, it is begun again with all that was answered', async ({ page }) => {
+  await calm(page)
+  await enter(page, house.base, '#/mix/new/1/2')
+  await page.getByRole('button', { name: 'Nature: both' }).click()
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await page.getByRole('button', { name: 'Mornings: both' }).click()
+  await page.getByRole('button', { name: /Mornings are not good for repairs/ }).click()
+  await page.getByRole('button', { name: 'Skills: both' }).click()
+  await page.getByRole('button', { name: 'Choose single things' }).click()
+  await page.getByLabel('Record a night').press('Space')
+  await expect.poll(() => answerOf(page, 'skills')).toEqual({ a: ['skills-0', 'skills-1'], b: ['skills-1'] })
+  const was = page.url()
+  // a restart or an update of the home
+  await page.evaluate((id) => fetch(`/api/mix/${id}`, { method: 'DELETE' }), /#\/mix\/([0-9a-f]{16})/.exec(was)![1]!)
+  await page.getByRole('button', { name: 'Voice: Alba' }).click()
+  await page.getByRole('button', { name: /^Like Moss/ }).click()
+  await expect(page.getByText('it was begun again with your answers')).toBeVisible()
+  for (const name of ['Nature: Moss', 'Mornings: Moss', 'Voice: Moss']) await expect(page.getByRole('button', { name })).toBeVisible()
+  expect(page.url()).not.toBe(was)
+  expect(await answerOf(page, 'skills')).toEqual({ a: ['skills-0', 'skills-1'], b: ['skills-1'] })
+  expect(await answerOf(page, 'voice')).toBe('b')
+  // and when it is forgotten just before somebody is woken, the way leads back to the answers
+  await page.evaluate((id) => fetch(`/api/mix/${id}`, { method: 'DELETE' }), /#\/mix\/([0-9a-f]{16})/.exec(page.url())![1]!)
+  await page.getByRole('link', { name: 'Join them' }).click()
+  await page.getByRole('link', { name: 'Back to the mix' }).click()
+  await expect(page.getByRole('button', { name: 'Mornings: Moss' })).toBeVisible()
+  expect(await answerOf(page, 'voice')).toBe('b')
 })
 
 test('one of the two is changed, today is kept as a version, and it can be taken back', async ({ page }) => {

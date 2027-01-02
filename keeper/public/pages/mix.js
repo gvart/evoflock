@@ -9,7 +9,7 @@ import { band, empty } from '../lib/parts.js'
 import { clock, date } from '../lib/time.js'
 import { dialog, icon, isPhone, pick, say, still } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { cap, childColours, childPattern, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
+import { LAST, cap, childColours, childPattern, count, GENES, giftOf, givers, list, natureOf, sideFor, sideOf, thingOf, topicOf } from './mix-parts.js'
 
 const quiet = (p) => p.catch((err) => { if (err.status === 401 || err.name === 'AbortError') throw err; return null })
 const isDraft = (s) => /^[0-9a-f]{16}$/.test(s ?? '')
@@ -26,15 +26,24 @@ async function begin(cx, sides, first = (m) => m) {
   if (!cx.signal.aborted && /^#\/mix(\/|$)/.test(location.hash)) history.replaceState(null, '', cx.href('mix', { sub: [mix.id, ...sides] }))
   return mix
 }
+/** What somebody answered in `m`, for `n`, a new mix of the same two: the home keeps a mix only until it restarts. Single things are
+ *  found by what they say, as one of the two may have lived on meanwhile. */
+function answersFor(m, n) {
+  const there = (l, had, keys) => keys.map((k) => { const t = had.find((x) => x.key === k); return l.find((x) => x.key === k && x.text === t?.text) ?? l.find((x) => x.text === t?.text) }).filter(Boolean).map((x) => x.key)
+  const genes = Object.fromEntries(m.questions.filter((q) => !q.usual).map((q) => { const now = n.questions.find((x) => x.gene === q.gene); return [q.gene, typeof q.answer === 'string' ? q.answer : { a: there(now.a, q.a, q.answer.a), b: there(now.b, q.b, q.answer.b) }] }))
+  // words that an AI found for both are not in the new one
+  const clashes = Object.fromEntries(m.clashes.filter((c) => !c.usual && c.answer !== 'new').map((c) => [n.clashes.find((x) => x.texts.a === c.texts.a && x.texts.b === c.texts.b)?.id, c.answer]).filter(([id]) => id))
+  return { genes, clashes }
+}
 async function open(cx) {
   const s = cx.state, sub = cx.sub
   if (s.id || isDraft(sub[0])) {
     const id = s.id ?? sub[0], sides = s.id ? s.sides : sub.slice(1, 3)
     try { const { mix } = await get(`/mix/${id}`, cx.signal); s.id = id; s.sides = sides.length ? sides : [mix.a, mix.b].filter(Boolean).map((x) => (x.parent.creature === null ? 'genome@' : x.parent.version ? `${x.parent.creature}@${x.parent.version}` : sideFor(x.parent.creature))); return mix } catch (err) {
       if (err.status !== 404 || !sides.length) throw err
-      s.id = null
-      const mix = await begin(cx, sides)
-      say('That mix was not kept any more. This is a new one of the same two.')
+      const had = LAST.id === id ? LAST.mix : null
+      const mix = await begin(cx, sides, async (n) => { const l = had && answersFor(had, n); return l && Object.keys({ ...l.genes, ...l.clashes }).length ? (await put(`/mix/${n.id}`, l)).mix : n })
+      say(had ? 'Your home had forgotten this mix, so it was begun again with your answers.' : 'That mix was not kept any more, and what was answered in it is gone. This is a new one of the same two.')
       return mix
     }
   }
@@ -66,8 +75,10 @@ function change(cx, body) {
     if (typeof body === 'function') { if (cx.state.id !== id) return false; body = body(cx.data.mix) }
     try { const { mix } = await put(`/mix/${id}`, body); if (cx.state.id === id) { cx.data.mix = mix; cx.draw() } return true } catch (err) {
       if (err.status === 401) return false
-      say(err.status === 404 ? 'This mix is not kept any more, so it is begun again.' : err.message, { bad: true })
-      if (err.status === 404) void cx.reload()
+      if (err.status !== 404) { say(err.message, { bad: true }); return false }
+      // this answer goes along with the others into the mix that is begun again
+      const m = cx.state.id === id && LAST.id === id ? LAST.mix : null, take_ = (l, by, said = {}) => { for (const x of l) if (Object.hasOwn(said, x[by])) Object.assign(x, said[x[by]] === null ? { usual: true } : { answer: said[x[by]], usual: false }) }
+      if (m) { take_(m.questions, 'gene', body.genes); take_(m.clashes, 'id', body.clashes); await cx.reload() }
       return false
     }
   })
@@ -247,7 +258,7 @@ export default {
   },
   // another pair, from a link on a page that stays open, or back in the browser
   turn(cx) { if (cx.sub[0] === cx.state.id) return; clearTimeout(cx.state.t); Object.assign(cx.state, { id: null, at: 0, one: null, into: 'new', busy: false }); void cx.reload() },
-  drawn(cx) { if (cx.data?.mix && !cx.state.w) watch(cx) },
+  drawn(cx) { if (cx.data?.mix && cx.data.mix.id === cx.state.id) Object.assign(LAST, { id: cx.state.id, sides: cx.state.sides, mix: cx.data.mix }); if (cx.data?.mix && !cx.state.w) watch(cx) },
   leave(cx) { clearTimeout(cx.state.t); clearTimeout(cx.state.w) },
   view(cx) {
     const m = cx.data?.mix

@@ -90,3 +90,5 @@ export function givers(people = [], genomes = []) {
 const MONTHS = 'January February March April May June July August September October November December'.split(' ')
 /** "24 March 2027" */
 export const longDate = (ms) => { const [y, m, d] = dayKey(ms).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}` }
+/** The mix that was on the page last: {id, sides, mix}. The home may forget it before it is used, and then it is begun again from this. */
+export const LAST = { id: null, sides: [], mix: null }
