@@ -1284,6 +1284,27 @@ test('after something went out the home looks at where it runs: three good looks
   assert.equal(all.get(p.id).steps[1]!.state, 'ready')
 })
 
+test('a team goes on with the next thing while what is made waits only for the yes of the owner, and stops after three', () => {
+  const { all, act, chat, me } = world()
+  for (const id of [1, 2, 3, 4]) chat.knows(me(id), 'jobs only endless stations')
+  const p = all.create({ name: 'Videos', team: [1, 2, 3, 4], lead: 1, most: 5, endless: true, handsOff: true, rhythm: { days: ['mon'], time: '09:00', zone: 'UTC', report: 'mon' }, roles: { 2: 'builder', 3: 'checker', 4: 'operator' }, steps: [1, 2, 3, 4, 5].map((n) => ({ title: `Video ${n}`, who: 2, hope: 'more views' })) })
+  const at = () => all.get(p.id).steps.slice().sort((a, b) => a.n - b.n).map((s) => s.station ?? s.state), build = (n: number) => { act(2, 'hand_in', { step: n, text: 'The film.' }); act(3, 'pass', { step: n, text: 'I watched it.' }) }
+  if (all.get(p.id).state !== 'running') all.start(p.id)
+  all.waitFor(new Set())
+  assert.deepEqual(at(), ['ready', 'waits', 'waits', 'waits', 'waits'])
+  build(1)
+  // it can go out at once: then it goes out before anything else is begun
+  all.waitFor(new Set([2]))
+  assert.deepEqual(at(), ['out', 'waits', 'waits', 'waits', 'waits'])
+  for (const n of [2, 3]) { all.waitFor(new Set([4])); assert.equal(at()[n - 1], 'ready'); all.waitFor(new Set([4])); assert.equal(at()[n], 'waits', 'one is made at a time'); build(n) }
+  all.waitFor(new Set([4]))
+  assert.deepEqual(at(), ['out', 'out', 'out', 'waits', 'waits'])
+  // the yes has come for one, and it is out
+  act(4, 'pass', { step: 1, text: 'It is there.' })
+  all.waitFor(new Set([4]))
+  assert.deepEqual(at(), ['done', 'out', 'out', 'ready', 'waits'])
+})
+
 test('whoever sends things out is woken to look at how it runs, as often as a project without an end is taken up', () => {
   const { all, act, news, now } = world()
   const p = all.create({ name: 'Keep the shop running', team: [1, 2, 4], lead: 1, most: 5, endless: true, rhythm: { days: ['mon', 'thu'], time: '09:00', zone: 'UTC', report: 'mon' }, roles: { 2: 'builder', 4: 'operator' }, steps: [{ title: 'Faster cart', hope: 'fewer leave' }] })

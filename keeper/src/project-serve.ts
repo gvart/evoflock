@@ -112,7 +112,8 @@ export async function lookAtLab(projects: Projects, ask: Ask): Promise<void> {
   }
 }
 /** What is looked at every minute: who is gone, what is still owed, what the work costs. */
-export async function lookAfter(projects: Projects, ask: Ask, use?: Use): Promise<void> {
+export async function lookAfter(projects: Projects, ask: Ask, use?: Use, asking?: () => Promise<ReadonlySet<number>>): Promise<void> {
+  if (asking) projects.waitFor(await asking().catch(() => new Set<number>()))
   projects.settle()
   projects.turns()
   projects.again()

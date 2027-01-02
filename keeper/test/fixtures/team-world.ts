@@ -26,7 +26,7 @@ import { addCreature, pathsOf } from '../../src/creatures.ts'
 import { jobForCreature } from '../../src/job-serve.ts'
 import { Jobs } from '../../src/jobs.ts'
 import { localWeb } from '../../src/local-web.ts'
-import { keepOnTask } from '../../src/on-task.ts'
+import { keepOnTask, waitsForYou } from '../../src/on-task.ts'
 import { callForSteps, lookAfter, projectForCreature, tellDelivery } from '../../src/project-serve.ts'
 import { Projects } from '../../src/projects.ts'
 import { rightsForCreature } from '../../src/rights-serve.ts'
@@ -129,6 +129,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
   const who = Object.fromEntries((Object.entries(names) as [N, number][]).map(([name, id]) => [name, creature(id, name)])) as Record<N, One>, all = Object.values(who) as One[]
   // as main-board.ts does it: one that comes for a task runs only while there is one
   const here = (c: One) => !tasks.includes(c.id) || jobs.calls({ creature: c.id, life: 1 }).work
+  const whoWaits = waitsForYou(async () => (await ask({ do: 'ask-list' })).ask, () => now.t)
   /** A minute of the whole home; who woke, with what they were told. `does`: what each does if it wakes now. */
   async function minute(does: Partial<Record<string, () => Promise<void>>> = {}, ms = MINUTE): Promise<Record<string, string>> {
     tick(ms)
@@ -137,7 +138,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
     for (const c of all) if (here(c)) { const said = await c.minute(does[c.name]); if (said) woke[c.name] = said }
     jobs.settle()
     await o.also?.({ projects })
-    await lookAfter(projects, async (c, creature) => c.do === 'project-spent' ? { ok: true, workCosts: c.of.map((w) => ({ id: w.id, usd: 0.1, counted: true })) } : ask(c, creature))
+    await lookAfter(projects, async (c, creature) => c.do === 'project-spent' ? { ok: true, workCosts: c.of.map((w) => ({ id: w.id, usd: 0.1, counted: true })) } : ask(c, creature), undefined, whoWaits)
     return woke
   }
   /** What waits for the person, in one list. */
