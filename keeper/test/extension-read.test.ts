@@ -68,3 +68,9 @@ test('a list inside an item gets its own names, and only named fields count for 
   assert.deepEqual(news(a, [{ id: 'p', edited: '10:00', cover: 'https://x.example/a?sig=2' }], ['edited']).changed, [])
   assert.equal(news(a, [{ id: 'p', edited: '11:00', cover: 'https://x.example/a?sig=2' }], ['edited']).changed.length, 1)
 })
+
+test('entries that are no things, or have none of the fields asked for, are no items', () => {
+  const read = { items: 'all', pick: { id: 'id', title: 'title' } }
+  assert.deepEqual(shape(read, { all: [null, 'words', 7, ['a'], {}, { other: 1 }, { id: '8', title: 'Eight' }] }), { items: [{ id: '8', title: 'Eight' }], more: false })
+  assert.deepEqual(shape({ pick: { title: 'title' } }, 'not what was asked for'), { items: [], more: false })
+})

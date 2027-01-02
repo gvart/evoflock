@@ -221,6 +221,12 @@ also says why nothing new came, and a screen says what to do:
 
 After the person signed in again or changed the connection, it is asked at once.
 
+An answer that is not what a read asks for is not shown. An entry that is no thing with fields, or has none of the
+fields the read picks, is no item. A card also waits four seconds at most, and needs a word or a number from the
+service: without one the link stays a plain link, never an empty card. A field that holds a list or a thing where a
+block wants words is left out, and a link that does not begin with `https://` opens nothing. An answer over 5 MB is
+refused whole.
+
 A sign-in that ended, or a service that says no, is also said where the person mends it: in the list of extensions, at
 the top of the connection's page ("The sign-in has ended", with "Sign in again"), and in the settings beside Extensions
 ("Sign in to GitHub again"). It goes away with the first answer that comes again. The home

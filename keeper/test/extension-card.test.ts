@@ -8,7 +8,7 @@ import { plain, world } from './fixtures/tools-world.ts'
 const HOME = 'http://evoflock.local:8080'
 
 test('a link becomes the card of a signed-in service: asked where its key is, only by looking, and gone with the connection', async (t) => {
-  const s = await signIns()
+  const s = await signIns(); s.things = true
   t.after(() => { useExtensions(null); return s.close() })
   const x = await world(t, 'mcp', { address: `${s.at}/plain` })
   const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'notionapp' }); assert.ok(b.ok, b.error)

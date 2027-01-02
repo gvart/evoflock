@@ -25,7 +25,7 @@ export function cardOf(extensions: Extension[], link: string): { extension: Exte
 /** Everything a card shows, from its reads in their order: a later one may want what an earlier one picked, and never wipes
  *  it. A read that fails leaves the card with what the others gave; when the first one gives nothing at all, there is no
  *  card, and the link stays a plain link. `lists` puts the items of another read into one field. */
-export async function cardItem(reads: Reads, connection: string, extension: Extension, card: number, vars: Vars, o: { fresh?: boolean } = {}): Promise<{ item: Item; old: boolean; at: number } | null> {
+export async function cardItem(reads: Reads, connection: string, extension: Extension, card: number, vars: Vars, o: { fresh?: boolean; within?: number } = {}): Promise<{ item: Item; old: boolean; at: number } | null> {
   const c = extension.cards?.[card]
   if (!c) return null
   let item: Item = { ...vars }, old = false, at = 0, any = false
@@ -41,6 +41,8 @@ export async function cardItem(reads: Reads, connection: string, extension: Exte
     const field = /^\{([^{}]*)\}$/.exec(String((b as { checks?: unknown }).checks ?? ''))?.[1], l = field === undefined ? undefined : item[field]
     if (Array.isArray(l)) item[field!] = l.map((x) => (x && typeof x === 'object' && !('state' in x) && ('status' in x || 'conclusion' in x) ? { ...x, state: checkState(x as Item) } : x))
   }
+  // a card needs something to say: a word or a number that the service gave, beyond what the link itself told
+  if (!Object.entries(item).some(([k, v]) => !Object.hasOwn(vars, k) && ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number'))) return null
   return any ? { item, old, at } : null
 }
 
