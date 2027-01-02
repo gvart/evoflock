@@ -53,25 +53,31 @@ async function known(path, signal) {
   return now && now.at >= f.at ? JSON.parse(now.text) : undefined
 }
 
-async function call(method, path, body, signal) {
+async function call(method, path, body, signal, early) {
   const at = performance.now(), changes = method !== 'GET' && !QUIET.test(path)
   if (changes) forget()
-  try { return await send(method, path, body, signal, at) } finally { if (changes) forget() }
+  try { return await send(method, path, body, signal, at, early) } finally { if (changes) forget() }
 }
-async function send(method, path, body, signal, at) {
+async function send(method, path, body, signal, at, early) {
   let res
   try { res = await fetch(`/api${path}`, { method, signal, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }) } catch (err) {
     if (err.name === 'AbortError') throw err
     throw new Failed('Evoflock can’t be reached.', 0)
   }
-  if (res.status === 401) { forget(); lost(); throw new Failed('Please sign in again.', 401) }
+  if (res.status === 401) { if (!early) { forget(); lost() } throw new Failed('Please sign in again.', 401) }
   let data = null, text = ''
   try { text = await res.text(); data = JSON.parse(text) } catch (err) { if (err.name === 'AbortError') throw err /* else: not every answer has a body */ }
   if (!res.ok || data?.ok === false) throw new Failed(data?.error ?? `It didn’t work (${res.status}).`, res.status, data)
   if (method === 'GET' && data !== null) keep(path, text, at)
   return data
 }
-export const get = async (path, signal) => (await known(path, signal)) ?? call('GET', path, undefined, signal)
+const early = new Map()
+/** Asks for several at once at the start; whoever asks for one of them next, once, gets that answer. A home far away is then waited
+ *  for once, not for each answer that another one waits for. A refusal counts only when it is asked for again: a late one must not
+ *  send somebody back who has signed in meanwhile. */
+export function atOnce(paths) { early.clear(); for (const p of paths) { const a = call('GET', p, undefined, undefined, true); a.catch(() => {}); early.set(p, a) } }
+const took = (path) => { const a = early.get(path); early.delete(path); return a?.catch((err) => { if (err.status === 401) return undefined; throw err }) }
+export const get = async (path, signal) => (await known(path, signal)) ?? (await took(path)) ?? call('GET', path, undefined, signal)
 export const post = (path, body = {}) => call('POST', path, body)
 export const put = (path, body = {}) => call('PUT', path, body)
 export const patch = (path, body = {}) => call('PATCH', path, body)

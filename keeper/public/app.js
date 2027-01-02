@@ -1,6 +1,6 @@
 // Starts the app: signs in, draws the menu, and puts the page that the address names under it.
 import { loadAhead, watchLinks } from './lib/ahead.js'
-import { get, lookBack, onSignedOut } from './lib/api.js'
+import { atOnce, get, lookBack, onSignedOut } from './lib/api.js'
 import { chat, loadChat, onChat, roomOf, roomWith, startChat, stopChat } from './lib/chat.js'
 import { colourOf, creature, drafted } from './lib/creature.js'
 import { atWork, lineOf } from './lib/trainings.js'
@@ -378,13 +378,16 @@ async function show(p, instead, cover = null) {
 
 // ---- signing in and out
 let signedIn = false
+// who was in before asks for all of the first screen at once; who was not would only be refused as often
+const wasIn = () => { try { return localStorage.getItem('in') === '1' } catch { return false } }
+const noteIn = (on) => { try { if (on) localStorage.setItem('in', '1'); else localStorage.removeItem('in') } catch { /* private window */ } }
 function signIn(words = '') {
-  signedIn = false; stop(); stopChat()
+  signedIn = false; noteIn(false); stop(); stopChat()
   const box = $('in')
   $('pg').hidden = true; box.hidden = false
   const go = async (f) => {
     const b = f.querySelector('button'); b.disabled = true
-    try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; await enter() } catch (err) { signIn(err instanceof TypeError ? 'Evoflock can’t be reached.' : err.message) }
+    try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; noteIn(true); await enter() } catch (err) { signIn(err instanceof TypeError ? 'Evoflock can’t be reached.' : err.message) }
   }
   draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Evoflock</h1><p>Your agents at work, and what they grow into.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p></form>`)
   const b = box.querySelector('button'); b.disabled = false
@@ -394,9 +397,10 @@ let draftTimer = null
 async function enter() {
   // the page's code comes while the house is asked who lives here
   void read(location.hash)?.page?.load().catch(() => {})
+  if (wasIn()) atOnce(['/setup', '/creatures', '/society/evolution', '/needs', '/jobs', '/trials', '/chat', ...(house.chosen ? [`/c/${house.chosen}/now`] : [])])
   house.setup = await get('/setup')
   await start()
-  signedIn = true
+  signedIn = true; noteIn(true)
   $('pg').hidden = false; $('in').hidden = true
   void startChat()
   void askDrafts(); void askHome(); void askPlaces()
