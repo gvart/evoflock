@@ -1,6 +1,6 @@
 import { FORMATS } from './formats.ts'
 import { Refused } from './minds.ts'
-import { formatOf, type ModelEntry } from './models.ts'
+import { fixedBase, formatOf, type ModelEntry } from './models.ts'
 import { cost } from './money.ts'
 import { PAID, SAYS } from './relay.ts'
 
@@ -40,7 +40,7 @@ export async function askCounted(m: ModelEntry, q: Question, o: How): Promise<{ 
   if (!r.ok) {
     const e = json(raw).error, said = isObj(e) && typeof e.message === 'string' ? e.message : ''
     // the relay's own sentences are for a person; what the server said is not
-    const ours = said === SAYS.away ? 'the server of this model cannot be reached; check that it is running' : Object.values(PAID).find((s) => said === s)
+    const ours = said === SAYS.away ? (fixedBase(m.provider) ? 'the provider of this model cannot be reached; check that this computer is on the internet' : 'the server of this model cannot be reached; check that it is running') : Object.values(PAID).find((s) => said === s)
     console.error(`a question to model ${m.id} was not answered: ${r.status} ${said.slice(0, 300)}`)
     throw new Refused(r.status === 402 || r.status === 429 ? 409 : 502, ours ?? 'the model did not answer; test it on the page of the models')
   }

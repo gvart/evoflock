@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Owner } from './creature-fs.ts'
 import { Refused } from './minds.ts'
-import { formatOf, type Format, type ModelEntry } from './models.ts'
+import { fixedBase, formatOf, type Format, type ModelEntry } from './models.ts'
 import { THEIRS } from './format-common.ts'
 import { PAID, SAYS } from './relay.ts'
 
@@ -62,6 +62,11 @@ function whyNot(said: string, m: ModelEntry): string {
   if (status === 400 && /not support.*tool|tool.*not support/is.test(said)) return 'this model cannot use tools; choose one that can'
   if (status === 429) return 'the server is busy, or its limit is reached; try again later'
   // these two are the words of relay.ts
+  // one that a provider has on the internet: nobody here can start it or read its log
+  if (fixedBase(m.provider)) {
+    if (status === 502 && said.includes(SAYS.away)) return 'its provider cannot be reached; check that this computer is on the internet, and try again'
+    if (status >= 500) return 'its provider has trouble right now; try again in a few minutes'
+  }
   if (status === 502 && said.includes(SAYS.away)) return 'the server cannot be reached; check that it is running and that the address is right'
   if (status === 502 && said.includes(SAYS.strange)) return 'what answers at that address is no model server; check the address'
   if (status) return 'the server answered with an error; its own log may say why'
