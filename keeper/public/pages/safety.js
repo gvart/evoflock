@@ -1,4 +1,5 @@
 // Costs and safety: how to stop everything, what it costs, who reads what, what they know and what they may touch.
+import { amount } from '../lib/amount.js'
 import { get, of, post, put } from '../lib/api.js'
 import { creature } from '../lib/creature.js'
 import { byId, house, living, nameOf, refresh, stateOf } from '../lib/house.js'
@@ -68,7 +69,7 @@ const setJar = async (cx, v) => { if (await did(() => put('/lab', { day: v }), `
 /** An amount of the person's own. */
 async function ownJar(cx, now) {
   let text = String(now)
-  const v = () => { const n = Number(text.trim().replace(',', '.').replace(/^\$/, '')); return text.trim() && Number.isFinite(n) && n >= 0 && n <= 1000 ? Math.round(n * 100) / 100 : null }
+  const v = () => { const n = amount(text, { whole: true }); return n !== null && n <= 1000 ? Math.round(n * 100) / 100 : null }
   const r = await dialog({ label: 'How much may the lab use a day?', view: (close, redraw) => html`<h2 class="dlh">How much may the lab use a day?</h2><form onsubmit=${(e) => { e.preventDefault(); if (v() !== null) close(v()) }}><label class="lab" for="jar">Dollars a day</label><input id="jar" class="fd" inputmode="decimal" autocomplete="off" value=${text} oninput=${(_e, i) => { text = i.value; redraw() }}><p class="sm" role="status">${v() === null ? 'A number from 0 to 1000.' : v() === 0 ? 'With 0 nothing that costs money starts.' : ''}</p><div class="dlb"><button type="button" class="btn" onclick=${() => close()}>Not now</button><button type="submit" class="btn pri" ?disabled=${v() === null}>Set it</button></div></form>` })
   if (typeof r === 'number') await setJar(cx, r)
 }

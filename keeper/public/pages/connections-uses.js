@@ -1,12 +1,13 @@
 // What one connection may cost in a day, and what was made with it. No service tells its price in the same way, so the
 // person says what about one use costs, and that is counted.
+import { amount } from '../lib/amount.js'
 import { get, patch } from '../lib/api.js'
 import { byId, nameOf } from '../lib/house.js'
 import { bar } from '../lib/parts.js'
 import { clock, DAY, date, dayKey } from '../lib/time.js'
 import { did, dialog, say } from '../lib/ui.js'
 import { html } from '../lib/view.js'
-import { amount, field, rate, sentence, usd } from './connections-forms.js'
+import { field, rate, sentence, usd } from './connections-forms.js'
 import { placeOf } from './wake.js'
 
 /** 'today at 14:31', 'yesterday at 9:02', '3 Dec' */
@@ -20,7 +21,7 @@ async function limit(cx, x) {
     const send = async (e) => {
       e.preventDefault()
       if (s.busy) return
-      const each = amount(s.each), most = amount(s.day), wrong = { ...(each ? {} : { each: 'Say about what one use costs, such as 0.12.' }), ...(most ? {} : { day: 'Enter an amount in dollars, such as 2.00.' }) }
+      const each = amount(s.each), most = amount(s.day, { whole: true }), wrong = { ...(each ? {} : { each: 'Say about what one use costs, such as 0.12.' }), ...(most ? {} : { day: 'Enter an amount in dollars, such as 2.00.' }) }
       if (Object.keys(wrong).length) return set({ wrong, fail: '' })
       set({ busy: true, wrong: {}, fail: '' })
       try { await patch(`/connections/${x.id}`, { money: { each, day: most } }); close(true) } catch (err) { const w = err.body?.wrong; set({ busy: false, ...(w ? { wrong: w } : { fail: sentence(err.message) }) }) }

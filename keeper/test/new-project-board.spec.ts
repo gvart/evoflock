@@ -591,7 +591,7 @@ test('what a ticket costs its person is one quiet line until it costs something;
   await expect(about).toContainText('Who does it')
   await expect(about).not.toContainText('Costs you')
   await about.getByRole('button', { name: 'Say what it costs you' }).click()
-  await about.getByLabel('What it costs you').fill('1200')
+  await about.getByLabel('What it costs you').fill('$1,200')
   await about.getByRole('button', { name: 'Keep it' }).click()
   await expect(about).toContainText('$1,200')
   await expect(about).toContainText('Promised')
@@ -604,7 +604,7 @@ test('what a ticket costs its person is one quiet line until it costs something;
   const money = page.locator('.pom')
   await expect(money).toContainText('$300 paid, $1,200 promised')
   await expect(async () => { await money.getByRole('button', { name: 'Say what it may cost you' }).click({ timeout: 1_000 }) }).toPass({ timeout: 15_000 })
-  await money.getByLabel('What it may cost you').fill('2000')
+  await money.getByLabel('What it may cost you').fill('2.000')
   await money.getByRole('button', { name: 'Keep it' }).click()
   await expect(money).toContainText('$300 paid, $1,200 promised, $500 left of $2,000')
   // as a panel of its own it stands once, not under the board's numbers too

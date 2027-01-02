@@ -1,6 +1,7 @@
 // Waking one more, in a few questions: who, its job, its life, its mind, its place, a first word. Then it wakes. #/birth/3 is the
 // third question. Who is asked when evoflock.com has official agents; one of them knows its job already. On the left is what it
 // will read first, from your answers.
+import { amount } from '../lib/amount.js'
 import { get, of, post, put } from '../lib/api.js'
 import { environments, inOrder, titleOf, whatOf } from '../lib/environments.js'
 import { creature } from '../lib/creature.js'
@@ -71,7 +72,7 @@ export const startAs = (comes) => { s = blank(); s.comes = comes }
 function missing(d) {
   const m = model(d)
   if (s.at === 'mind' && !m) return 'Connect something for it to think with first.'
-  if (s.at === 'mind' && m.money && s.share && !(Number(s.day.replace(',', '.')) > 0)) return 'Say how many dollars a day it may use.'
+  if (s.at === 'mind' && m.money && s.share && !(amount(s.day, { whole: true }) > 0)) return 'Say how many dollars a day it may use.'
   return ''
 }
 async function wake(cx) {
@@ -79,7 +80,7 @@ async function wake(cx) {
   const d = cx.data, m = model(d), p = placeNow(), t = task(), end = ended(d)
   const body = { lifespanDays: s.comes ? null : s.days, mode: s.comes ? 'with' : s.mode, runtime: p.runtime, boards: s.board, ...(p.host ? { host: p.host } : {}), ...(s.agent ? fromFile(s.agent, s.taken, s) : {}), ...(t ? { task: t } : {}), ...(s.first.trim() ? { firstMessage: s.first.trim() } : {}), ...(s.name.trim() ? { name: s.name.trim() } : {}), ...(s.note && end ? { lastNoteFrom: end.lifeId } : {}) }
   // Claude is what it gets anyway
-  if (m.id !== 'claude') Object.assign(body, { model: m.id, limit: m.money ? { kind: 'money', day: s.share ? Number(s.day.replace(',', '.')) : null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
+  if (m.id !== 'claude') Object.assign(body, { model: m.id, limit: m.money ? { kind: 'money', day: s.share ? amount(s.day, { whole: true }) : null, week: null } : { kind: 'time', minutesPerDay: s.minutes } })
   s.busy = true; s.wrong = ''; cx.draw()
   let r
   try {
