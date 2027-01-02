@@ -227,6 +227,7 @@ function contextOf(p) {
     get creature() { return p.route.creature ? house.creatures.find((c) => String(c.id) === String(p.id)) ?? null : chosen() },
     get sub() { return p.sub }, route: p.route, id: p.id, state: {}, data: null, error: null, el: p.el, signal: p.stop.signal, house,
     set(o) { Object.assign(cx.state, o); paint(p) }, draw: () => paint(p),
+    /** To where one was at this address, unless one has moved on since. */ stand() { if (here === p && !p.mod.finds && p.el.scrollTop === 0) p.el.scrollTop = scrolled.get(p.hash) ?? 0 },
     reload: () => fetchFor(p), go: (name, o) => { location.hash = typeof name === 'string' && name.startsWith('#') ? name : href(name, o) }, href, talkTo,
   }
   return cx
@@ -321,8 +322,11 @@ async function open() {
   }
   if (here && here.route === to.page && here.id === to.id) { // the same page, deeper
     if (here.sub.join('/') !== to.sub.join('/')) {
-      here.place = undefined; here.sub = to.sub
-      if (here.mod.turn) here.mod.turn(here.cx); else { here.el.scrollTop = 0; void fetchFor(here) }
+      // how far down one was is kept for each address, so that going back leads to where one was
+      const p = here, at = location.hash
+      if (p.hash) scrolled.set(p.hash, p.el.scrollTop)
+      p.hash = at; p.place = undefined; p.sub = to.sub
+      if (p.mod.turn) p.mod.turn(p.cx); else { p.el.scrollTop = 0; void fetchFor(p).then(p.cx.stand) }
     }
     paint(here); return
   }

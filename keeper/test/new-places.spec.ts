@@ -146,6 +146,28 @@ test('the Lab opens out of its flask, the cross stands where that was, and leads
   expect(wrong).toEqual([])
 })
 
+test('going back within a project leads to where one was on its page, and the Lab’s cross to the page one left', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
+  await enter(house, page, `#/projects/${project}`)
+  await page.setViewportSize({ width: 390, height: 500 })
+  const top = () => page.locator('#page > .body').last().evaluate((e) => Math.round(e.scrollTop)), l = views(page, 'Birds on the balcony')
+  await expect(page.getByRole('link', { name: 'Open the board' })).toBeAttached()
+  await page.locator('#page > .body').evaluate((e) => { e.scrollTop = 180 })
+  await expect.poll(top).toBe(180)
+  await l.nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}/board$`))
+  await expect.poll(top).toBe(0)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}$`))
+  await expect.poll(top).toBe(180)
+  await l.nth(1).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}/board$`))
+  await flask(page).click()
+  await expect(page).toHaveURL(/#\/lab-now/)
+  await page.getByRole('link', { name: 'Close the Lab' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${project}/board$`))
+})
+
 test('on a phone the name of a place is read, also beside the buttons of its talk', async ({ page }) => {
   const wrong = await enter(house, page, `#/talk/${room}`, { width: 390, height: 844 })
   const name = page.locator('.plc .pl2')

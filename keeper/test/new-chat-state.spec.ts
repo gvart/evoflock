@@ -123,7 +123,7 @@ test('words that were written and not sent are seen in the menu and the lists, u
   await expect(page.getByRole('list', { name: 'Your chats' }).getByRole('link', { name: /^Alba/ })).toContainText('Not sent yet: Ask about the ladder')
   await page.setViewportSize({ width: 1440, height: 900 }); await page.evaluate((r) => { location.hash = `#/talk/${r}` }, room)
   await box.fill(''); await page.evaluate(() => { location.hash = '#/talks' })
-  await expect(page.getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
+  await expect(page.locator('.body:not([inert])').getByRole('heading', { name: 'Talks', level: 1 })).toBeVisible()
   await expect(alba).not.toContainText('Not sent yet')
 })
 

@@ -303,7 +303,7 @@ export default {
     } catch (err) { if (err.status === 404) return { id, project: null }; throw err }
   },
   enter(cx) { if (Number(cx.sub[1])) cx.set({ sel: Number(cx.sub[1]) }) },
-  turn(cx) { seen(cx); Object.assign(cx.state, { sel: Number(cx.sub[1]) || null, form: null, words: {}, no: null, log: false, arr: null, edit: null, note: '', cols: null }); cx.el.scrollTop = 0; void cx.reload() },
+  turn(cx) { seen(cx); Object.assign(cx.state, { sel: Number(cx.sub[1]) || null, form: null, words: {}, no: null, log: false, arr: null, edit: null, note: '', cols: null }); cx.el.scrollTop = 0; void cx.reload().then(cx.stand) },
   leave: seen,
   view(cx) {
     const d = cx.data, id = idOf(cx)
