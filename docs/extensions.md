@@ -43,7 +43,7 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    `docs/examples/greenhouse/` adds what a service with several teams or places needs: a choice the person makes once
    (`choose`), a tile that counts and a project's board, both only of what was chosen.
    In a home such an extension works with the tool server that the person connected under Services by signing in, at
-   exactly the address in `connect.at`. `starts` are checked but not used yet: the check says so. `news` is checked and handed to no agent; the tile on Home says by itself how many of its things are new.
+   exactly the address in `connect.at`. `starts` of such an extension are off until its person switches each one on: see "What it can start". `news` is checked and handed to no agent; the tile on Home says by itself how many of its things are new.
    `docs/examples/harbour-weather/` is one for a service that has no sign-in, only a key: it reads by path, and its
    `answers.json` names paths in place of tools ("A service with a key" below).
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
@@ -76,7 +76,7 @@ until the person adds it again and says yes to its sheet.
 | `mentions` | what @ in the chat box offers: a read that takes `{q}` (two letters or more) and picks a `title` and an https `link` for each item. Taking one writes its link into the message, where it becomes the card. Where somebody in the room has that name, people come first |
 | `panel` | the strip a project gets: `list`, `board`, `numbers` or `curve` |
 | `widget` | the tile on Home and in the Mac's menu: `number`, `count`, `list` or `curve` |
-| `starts` | what starts a job: a read that got a `new` item, or one that `changed` |
+| `starts` | what starts a job: a read that got a `new` item, or one that `changed`. In an extension from a repository each one is off until its person switches it on: see "What it can start" |
 | `news` | checked, and handed to nobody: what an extension reads with your sign-in is for your own screen, never for an agent. What is new since you last looked at Home stands on the tile as "2 new" |
 | `first` | what the page shows right after the sign-in, and up to three things to try |
 | `leave` | the page at the service where a person removes Evoflock |
@@ -327,6 +327,32 @@ work with such a service, for reading only:
 - A newer version keeps the key only while `base`, `how` and `header` are the same. One that names another address
   asks the person for the key again.
 - The key goes when the person takes it away or removes the extension.
+
+## What it can start
+
+An extension from a repository can name `starts`, and none of them does anything by itself. Jobs make agents work and use
+their person's plan, so each start is a line with a switch on the extension's row (Extensions, Find more), and all are off.
+
+```json
+"reads": { "gales": { "get": "/warnings", "items": "warnings", "pick": { "id": "id", "title": "title", "link": "link", "level": "level" }, "every": "5m" } },
+"starts": [
+  { "id": "gale", "name": "Gale warnings", "read": "gales", "when": "new" },
+  { "id": "worse", "name": "Warnings that grew", "read": "gales", "when": "changed", "of": ["level"] }
+]
+```
+
+- The line is written by the app around your `name`: "When something new appears in “Gale warnings”". Pick a name that reads
+  well there.
+- Switching one on asks once: what should be done (the person's own words, which become the job), who does it, and how many
+  jobs in 24 hours at most. What is over that waits and is not lost.
+- Only what comes after the yes starts a job. `new`: an item whose `id` was not there. `changed`: an item that was there and
+  whose fields in `of` differ; without `of` every picked field counts, so name them. `before`: so many `minutes` before the
+  time in the field `at`.
+- The agent is told the person's words, and of the item only its `title` (120 letters) and its `link` (https). They are
+  marked as coming from outside, never as the person's words. Nothing else of the item is handed on.
+- The read is asked as often as its `every` says, never more often than once a minute.
+- An update that changes a start, its read, or where the extension connects switches that start off, and its row says
+  so. One that the update leaves alone stays on. Removing the extension ends its starts.
 
 ## After it is removed
 

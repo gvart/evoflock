@@ -26,12 +26,13 @@ const KINDS = {
   labels: ['When a label is put on', 'M3 9V3h6l8 8-6 6zM6.500 6.500v.1', 'Fix what the issue describes, and open a pull request', 'Issues for Robin'],
   builds: ['When a build fails', `${CIRCLE}M7.500 7.500l5 5M12.500 7.500l-5 5`, 'Find out why it failed, and open a pull request that repairs it', 'Failed builds'],
   site: ['When a website stops answering', `${CIRCLE}M3 10h14M10 3c3 3 3 11 0 14M10 3c-3 3-3 11 0 14`, 'Find out why it is down and write me what to do', 'My website'],
+  extension: ['When an extension finds something', 'M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM13.500 11v5M11 13.500h5', 'Look at what is new and tell me what matters', 'From an extension'],
   files: ['When a file is new', 'M5 3h7l3 3v11H5zM12 3v3h3M10 9v5M8 12l2 2 2-2', 'Read the invoice and add it to the list', 'New invoices'],
 }
 const AFTER = [2, 5, 15, 60]
 const MOST = [1, 5, 10, 25, 50, 100, 200, 500]
 const siteName = (url) => { const u = URL.parse(url); return u ? `${u.host}${u.pathname === '/' ? '' : u.pathname}` : url }
-const whatOf = (s) => ({ mail: () => `When an e-mail comes from ${s.anyone ? 'anybody' : s.from.length === 1 ? s.from[0] : `one of ${s.from.length} senders`}`, issues: () => `When an issue is opened in ${s.repo}`, pulls: () => `When a pull request is opened in ${s.repo}`, labels: () => `When the label ${s.label} is put on in ${s.repo}`, builds: () => `When a build fails in ${s.repo}${s.branch && s.branch !== '*' ? ` on ${s.branch}` : ''}`, site: () => `When ${siteName(s.url)} stops answering`, files: () => `When a file is new or changed${s.folder ? ` in ${s.folder}` : ''}` }[s.kind]?.() ?? KINDS.call[0])
+const whatOf = (s) => ({ mail: () => `When an e-mail comes from ${s.anyone ? 'anybody' : s.from.length === 1 ? s.from[0] : `one of ${s.from.length} senders`}`, issues: () => `When an issue is opened in ${s.repo}`, pulls: () => `When a pull request is opened in ${s.repo}`, labels: () => `When the label ${s.label} is put on in ${s.repo}`, builds: () => `When a build fails in ${s.repo}${s.branch && s.branch !== '*' ? ` on ${s.branch}` : ''}`, site: () => `When ${siteName(s.url)} stops answering`, files: () => `When a file is new or changed${s.folder ? ` in ${s.folder}` : ''}`, extension: () => `When the extension’s start “${short(s.name, 60)}” finds something` }[s.kind]?.() ?? KINDS.call[0])
 const whoOf = (s) => (s.who === 'fit' ? 'whoever fits best' : s.gone ? 'nobody' : nameOf(byId(s.who)))
 const address = (id) => `${location.origin}/api/call/${id}`
 const row = (key, title, line, right = '') => html`<div class="asr" key=${key}><span><b>${title}</b>${line ? html`<span class="sm">${line}</span>` : ''}</span>${right}</div>`
@@ -82,7 +83,7 @@ async function save(cx, s) {
 }
 /** What is asked for each kind. */
 function where(cx, f, set, s) {
-  if (f.kind === 'call') return ''
+  if (f.kind === 'call' || f.kind === 'extension') return ''
   const l = through(cx, f.kind), by = l.length > 1 ? row('hub', 'Through', '', pick({ value: f.connection ?? l[0].id, label: 'Through', options: l.map((c) => ({ value: c.id, label: c.name })), onchange: (v) => set({ connection: v }) })) : ''
   if (f.kind === 'mail') {
     if (!l.length) return html`<p class="ain">Connect a mailbox first. <a class="tx" href=${cx.href('connections')}>Open Extensions</a></p>`

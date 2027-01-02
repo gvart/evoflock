@@ -62,6 +62,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   /** what a link shows as a card of a connection's extension (docs/extensions.md); `fresh`: ask the service now */
   | { do: 'connection-card'; link: string; fresh?: boolean }
   /** what the widgets of connected extensions show on Home */
+  | /** what a start of an extension from a repository would begin now: the items of its read, each with a key that says whether it is the same as before */ { do: 'connection-start-look'; extension: unknown; start: unknown }
   | { do: 'connection-tiles' } | /** what @ in the chat box offers for these letters: searched in every connected extension that names mentions */ { do: 'connection-mentions'; q: unknown }
   /** what a person chooses once for a connection (an organization, a team), with what its service offers; and their choice */
   | { do: 'connection-choices'; id: string; project?: number } | { do: 'connection-choose'; id: string; name: string; value: string; project?: number }
@@ -93,7 +94,11 @@ export type StripView = { extension: string; name: string; connection: { id: str
 /** What a connection's page shows of the person's own things at the service, with sentences to try on an agent. */
 export type FirstView = { extension: string; name: string; show: 'list' | 'gallery'; items: Record<string, unknown>[]; more: boolean; old: boolean; why?: Why; try: string[] }
 /** An extension as the page lists it. `from`: the repository it was taken from, null for one that comes with the app. `connected`: how many connections it works with now. */
-export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[]; /** its service only has a key: where it is sent, whether one is here, its last letters, and what the extension says about where to find one */ key?: { at: string; set: boolean; end: string | null; hint: string | null; /** the service said no to the key at the last read */ refused?: true }; /** it was taken in, and this version of the app can no longer read its file: why. It shows and does nothing until it is updated or removed */ broken?: string }
+/** A start that an extension from a repository names. `what` changes whenever an update changes the start or what it reads. */
+export type StartPart = { id: string; name: string; when: 'new' | 'changed' | 'before'; minutes?: number; what: string }
+/** What such a start sees now. `items`: for "before" only those whose time is near. */
+export type StartLook = { what: string; extension: string; name: string; when: StartPart['when']; service: string; items: { id: string; key: string; title: string; link: string | null }[] }
+export type ExtensionView = { /** it connects to nothing and only changes the app itself */ home?: true; /** what can start a job for an agent, each off until its person switches it on */ starts?: StartPart[]; id: string; name: string; version: string; maker: string; about: string | null; from: Installed['from'] | null; at: number | null; reaches: string[]; connected: number; adds: string[]; /** its service only has a key: where it is sent, whether one is here, its last letters, and what the extension says about where to find one */ key?: { at: string; set: boolean; end: string | null; hint: string | null; /** the service said no to the key at the last read */ refused?: true }; /** it was taken in, and this version of the app can no longer read its file: why. It shows and does nothing until it is updated or removed */ broken?: string }
 /** Before one from a repository is taken in. `no`: it can't be, and why. `update`: one of this id and this repository is here, and what the new one reaches more. */
 export type FitView = { no?: string; update?: { version: string; commit: string; more: string[] } }
 /** What the reads of a card call the values of their fields, and in which colour: the card shows it, the values stay as they are. */
@@ -103,7 +108,7 @@ export function wordsOf(e: Extension, card: number): { words?: Record<string, Re
   return Object.keys(words).length ? { words } : {}
 }
 export type CardView = { /** what a value of a field is called on the card, and its colour */ words?: Record<string, Record<string, string | [string, string]>>; /** it is from a repository and not checked by Evoflock: a button's question names the tool it uses */ stranger?: true; extension: string; name: string; card: number; /** what the extension's card draws: its blocks and buttons */ show: unknown[]; buttons: unknown[]; connection: { id: string; name: string; icon: string }; item: Record<string, unknown>; old: boolean; at: number }
-export type ConnectionAnswer = { /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; mentions?: MentionView[]; /** no connected extension offers anything after @ */ noMentions?: true; choices?: ChoiceView[]; strips?: StripView[]; fit?: FitView; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
+export type ConnectionAnswer = { startLook?: StartLook; /** null: the link belongs to no card of anything that is connected, or the service gave nothing */ card?: CardView | null; tiles?: TileView[]; mentions?: MentionView[]; /** no connected extension offers anything after @ */ noMentions?: true; choices?: ChoiceView[]; strips?: StripView[]; fit?: FitView; extensions?: ExtensionView[]; /** a program of an extension runs here, in its closed box */ programs?: boolean; /** they are off because the box was never tried in this kind of home */ untried?: true; /** null: its extension shows nothing at first, something is still to choose, or the service is silent */ first?: FirstView | null; /** what came of a press on a card: in words, and a link to show as a card if it made something */ pressed?: { says: string; link: string | null }; projects?: ProjectView[]; /** what Evoflock is called at GitHub; null: it can't work under its own name now */ bot?: string | null; /** of a sign-in with one press */ state?: string; direct?: boolean; made?: string | null; told?: string; connections?: ConnectionView[]; kinds?: KindView[]; kind?: KindView
   /** `old`: its engine does not know connections yet. `asks`: it asks before it changes something, whatever a connection allows */
   creatures?: { creature: number; asks: boolean; old?: true }[]
   /** those of paired computers that do not ask first */ farFree?: number[]
@@ -371,7 +376,8 @@ function installedOf(s: Store): Extension[] {
 }
 /** In words, what an extension adds to the app: only what a home really does with it. `mentions`, `starts` and `news` are
  *  checked and kept, and used nowhere yet, so they are not promised; one with a key fits no connection yet, so it adds nothing. */
-export const addsOf = (p: Extension): string[] => ([p.cards?.some((c) => c.link) && 'cards for links in chats', p.mentions?.length && 'things to name after @ in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page'].filter((x): x is string => typeof x === 'string'))
+/** `strange`: it is one from a repository, whose starts its person switches on one by one. */
+export const addsOf = (p: Extension, strange = false): string[] => ([p.cards?.some((c) => c.link) && 'cards for links in chats', p.mentions?.length && 'things to name after @ in chats', p.widget && 'a tile on Home', p.panel && 'a card on a project’s page', p.first && 'your own things on its page', strange && p.starts?.some((y) => 'read' in y) && 'jobs it can start for an agent, each off until you switch it on'].filter((x): x is string => typeof x === 'string'))
 /** Other extensions than those that come with the app: for a test now, and for those from a repository later. null: the app's own again. */
 export const useExtensions = (list: Extension[] | null): void => { extensions = list; readers.clear() }
 const readers = new Map<string, { reads: Reads; relay?: AtRelay }>()
@@ -385,6 +391,8 @@ let looseKeys: { self?: boolean; plain?: boolean; to?: string } = {}
 export const useLooseKeys = (o: { self?: boolean; plain?: boolean; to?: string }): void => { looseKeys = o }
 /** How long @ waits for a service: longer than this and it offers what the others found. */
 const MENTION_MS = 3000
+/** How long a start waits for its service: nobody looks on, and it is asked again a minute later. */
+const START_MS = 20_000
 let untried = false
 /** Programs are off here because the box was never tried in this kind of home. */
 export const programsUntried = (v: boolean): void => { untried = v }
@@ -410,6 +418,9 @@ async function inBox(dir: string, s: Store, id: string, tool: string, input: unk
     throw new Refused(502, look || /^the program refused|not the ones that were looked at|runs with node/.test(said) ? said : `${said}. ${UNSURE}`)
   }
 }
+let readClock: () => number = Date.now
+/** For tests: the clock by which a read's answer grows old. */
+export function useReadClock(now: (() => number) | null): void { readClock = now ?? Date.now }
 function readerOf(dir: string, relay: AtRelay | undefined) {
   let r = readers.get(dir)
   if (!r) {
@@ -430,7 +441,7 @@ function readerOf(dir: string, relay: AtRelay | undefined) {
         if (!(err instanceof Refused && err.status === 404)) console.error(`an extension could not read from ${x.kind}:`, err.message)
         throw err
       })
-    } }) }
+    }, now: () => readClock() }) }
     readers.set(dir, r = mine)
   }
   r.relay = relay
@@ -445,6 +456,10 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
     // the app's own come first: where two fit one connection, a stranger's never stands in for the app's
     const extensionsHere = (): Extension[] => { const own = ownExtensions(); return [...own, ...installedOf(s).filter((e) => !own.some((o) => o.id === e.id))] }
     const stranger = (p: Extension) => !ownExtensions().includes(p)
+    /** The starts of an extension that read something: the only ones one from a repository can name. */
+    const startsOf = (p: Extension) => (p.starts ?? []).flatMap((y) => ('read' in y ? [y] : []))
+    /** Changes with the start itself, with what it reads and with where that is asked: then its person is asked again. */
+    const startWhat = (p: Extension, st: ReturnType<typeof startsOf>[number]) => createHash('sha256').update(JSON.stringify([st, p.reads?.[st.read] ?? null, p.connect])).digest('hex').slice(0, 24)
     /** Why one from a repository can't be taken in beside what is here: its id or its name is another one's. Two of one name
      *  could not be told apart on a card or a tile, and a stranger's could pass for the app's own. Null: it can. */
     const clash = (e: Extension, from: { owner: string; repo: string }): string | null => {
@@ -607,6 +622,26 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         }
         return yes({ card: null })
       }
+      case 'connection-start-look': {
+        const p = extensionsHere().find((e) => stranger(e) && e.id === c.extension), st = p && startsOf(p).find((y) => y.id === c.start)
+        if (!p || !st) throw new Refused(404, 'this extension names no such start any more')
+        const x = places().find((y) => fits(p, y))
+        if (!x) throw new Refused(409, `${p.name.slice(0, 40)} is not connected`)
+        const got = await readerOf(dir, relay).get(x.id, p, st.read, await chosenFor(x, p), { within: START_MS }).catch(() => null)
+        // what it showed before says nothing of now: a start only goes by a fresh answer
+        if (!got || got.old) throw new Refused(503, `${x.name.slice(0, 40)} does not answer right now`)
+        const t = now(), short = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\s+/g, ' ').trim().slice(0, n) : '')
+        const items = got.items.slice(0, 100).flatMap((i) => {
+          const id = short(i.id, 200)
+          if (!id) return []
+          let key = 'n'
+          if (st.when === 'changed') key = createHash('sha256').update(JSON.stringify((st.of ?? Object.keys(i).filter((k) => k !== 'id').sort()).map((k) => [k, i[k] ?? null]))).digest('hex').slice(0, 24)
+          if (st.when === 'before') { const at = typeof i[st.at!] === 'string' || typeof i[st.at!] === 'number' ? new Date(i[st.at!] as string | number).getTime() : NaN; if (!(t >= at - st.minutes! * 60_000 && t < at)) return []; key = String(at) }
+          const link = typeof i.link === 'string' && /^https:\/\//.test(i.link) && i.link.length <= 2000 ? i.link : null
+          return [{ id, key, title: short(i.title, 120), link }]
+        })
+        return yes({ startLook: { what: startWhat(p, st), extension: p.name, name: st.name, when: st.when, service: x.name, items } })
+      }
       case 'connection-tiles': {
         // each asked by itself and at once: one service that is slow or silent keeps no other tile from Home
         const all = places().flatMap((x) => extensionsHere().filter((p) => p.widget && fits(p, x)).map((p) => ({ x, p })))
@@ -663,7 +698,7 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({ about: about(x) })
       }
       case 'connection-extensions': {
-        const view = (p: Extension, i: Installed | null): ExtensionView => ({ id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: places().filter((x) => fits(p, x)).length, adds: addsOf(p), ...(p.connect.sign === 'key' && i ? { key: { at: new URL(p.connect.base).host, set: i.key?.for === keyFor(p.connect), end: i.key?.for === keyFor(p.connect) && i.key.value.length >= 12 ? i.key.value.slice(-4) : null, hint: p.connect.hint ?? null, ...(readers.get(dir)?.reads.wants(keyedId(p.id)) === 'refused' ? { refused: true as const } : {}) } } : {}), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
+        const view = (p: Extension, i: Installed | null): ExtensionView => ({ ...(i && startsOf(p).length ? { starts: startsOf(p).map((y) => ({ id: y.id, name: y.name, when: y.when, ...(y.when === 'before' ? { minutes: y.minutes! } : {}), what: startWhat(p, y) })) } : {}), id: p.id, name: p.name, version: p.version, maker: p.maker, about: p.about ?? null, from: i?.from ?? null, at: i?.at ?? null, reaches: [...(p.reaches ?? [])].sort(), connected: places().filter((x) => fits(p, x)).length, adds: addsOf(p, !!i), ...(p.connect.sign === 'key' && i ? { key: { at: new URL(p.connect.base).host, set: i.key?.for === keyFor(p.connect), end: i.key?.for === keyFor(p.connect) && i.key.value.length >= 12 ? i.key.value.slice(-4) : null, hint: p.connect.hint ?? null, ...(readers.get(dir)?.reads.wants(keyedId(p.id)) === 'refused' ? { refused: true as const } : {}) } } : {}), ...(p.connect.sign === 'home' ? { home: true as const } : {}) })
         // one that this version of the app can no longer read stays in the list, with why: else it would be gone without a word
         const broken = (s.installed ?? []).filter((i) => !installedOf(s).some((e) => e.id === i.id)).map((i): ExtensionView => {
           const got = readExtension(i.file, 'repository'), raw = (() => { try { return JSON.parse(i.file) as Record<string, unknown> } catch { return {} } })(), word = (v: unknown, or: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : or)
