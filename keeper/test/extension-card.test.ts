@@ -15,14 +15,14 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
   const id = made.connect!.about!.id
   const extension = { extension: 1, id: 'pages', name: 'Pages', version: '1.0.0', maker: 'A test', connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname], guide: 'Pages of a stand-in.',
-    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } }, all: { tool: 'search', input: { q: 'all' }, pick: { title: 'title' }, every: '5m' } }, first: { read: 'all', try: ['Sum up my pages'] }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }] }] } as unknown as Extension
+    reads: { page: { tool: 'search', input: { q: '{id}' }, pick: { title: 'title', gone: 'gone' } }, all: { tool: 'search', input: { q: 'all' }, pick: { title: 'title' }, every: '5m' } }, first: { read: 'all', try: ['Sum up my pages'] }, widget: { name: 'Pages', read: 'all', show: 'list', empty: 'No pages yet.' }, cards: [{ link: 'https://pages.example/p/{id}', read: 'page', show: [{ title: '{title}' }], buttons: [{ name: 'Archive', tool: 'run_model', input: { q: 'archive {id}' } }, { name: 'Open', open: '{link}' }, { name: 'Gone', tool: 'run_model', input: {}, if: 'gone' }, { name: 'Put away', tool: 'put_away', input: { q: 'archive {id}' } }] }] } as unknown as Extension
   // a stand-in lives at http, which a real extension may not name: everything else of it holds
   assert.deepEqual(problems(extension).map((p) => p.at).filter((at) => !/^connect|^reaches/.test(at)), [])
   useExtensions([extension])
   const card = async (link: string, fresh = false) => { const r = await x.send({ do: 'connection-card', link, ...(fresh ? { fresh } : {}) }); assert.ok(r.ok, r.error); plain(r); return r.connect!.card }
   const got = (await card('https://pages.example/p/tide-clock'))!
   assert.deepEqual([got.extension, got.name, got.card, got.connection.id, got.connection.name, got.item.id, got.item.link, got.old], ['pages', 'Pages', 0, id, 'Notion', 'tide-clock', 'https://pages.example/p/tide-clock', false])
-  assert.equal(got.buttons.length, 3)
+  assert.equal(got.buttons.length, 4)
   // the person presses a button: done where the key is, with the input the home fills itself from what the service says now
   const press = (button: unknown, seen: unknown, link = 'https://pages.example/p/tide-clock') => x.send({ do: 'connection-press', link, button, seen } as any)
   const before = s.calls.filter((m) => m === 'tools/call').length
@@ -34,6 +34,27 @@ test('a link becomes the card of a signed-in service: asked where its key is, on
   assert.equal((await press(0, { q: 'archive another-page' })).status, 409)
   assert.equal((await press(0, { q: 'archive tide-clock', also: 'this' })).status, 409)
   assert.equal(s.calls.filter((m) => m === 'tools/call').length, after + 1, 'it only looked again, since a press forgets what was held')
+  // pressed in two windows at once while the service is slow: done once, and the second is told so
+  const acts: string[] = [], open: (() => void)[] = []
+  s.act = (q) => { acts.push(q); return new Promise<void>((yes) => { open.push(yes) }) }
+  const one = press(0, { q: 'archive tide-clock' })
+  while (!acts.length) await new Promise((r) => setTimeout(r, 10))
+  const second = await press(0, { q: 'archive tide-clock' })
+  assert.equal(second.status, 409); assert.match(second.error!, /being done right now/)
+  open[0]!(); assert.ok((await one).ok); assert.deepEqual(acts, ['archive tide-clock'])
+  // the tool says itself that it failed: never shown as done, and it can be pressed again
+  s.act = () => 'that page is locked'
+  const locked = await press(0, { q: 'archive tide-clock' })
+  assert.equal(locked.ok, false); assert.match(locked.error!, /that page is locked/); assert.doesNotMatch(locked.error!, /may have been done/)
+  s.act = null
+  assert.ok((await press(0, { q: 'archive tide-clock' })).ok, 'after a failure the same button works again')
+  // the service took it and the line broke before it answered: nobody knows, and that is what is said
+  s.act = () => { throw new Error('gone') }
+  const lost = await press(3, { q: 'archive tide-clock' })
+  assert.equal(lost.ok, false); assert.match(lost.error!, /may have been done, or not: look before you do it again/)
+  // the same with a tool that only looks: nothing could have been done, so nothing of the kind is said
+  assert.doesNotMatch((await press(0, { q: 'archive tide-clock' })).error!, /may have been done/)
+  s.act = null
   // a button that opens something, one that does not exist, one whose condition does not hold, a link of nothing connected
   assert.equal((await press(1, {})).status, 400); assert.equal((await press(9, {})).status, 400); assert.equal((await press('0', {})).status, 400)
   assert.equal((await press(2, {})).status, 409)
@@ -204,6 +225,9 @@ test('an extension that is only a program: its files are kept as named, its tool
   const card = (await x.send({ do: 'connection-card', link: 'https://tides.example/day/friday' })).connect!.card!
   assert.deepEqual([card.stranger, card.connection.id, card.item.title], [true, 'x-tides', 'friday'])
   const pressed = await x.send({ do: 'connection-press', link: 'https://tides.example/day/friday', button: 0, seen: { name: 'friday' } }); assert.ok(pressed.ok, pressed.error)
+  // its tool says itself that it failed: the press is not shown as done
+  const failed = await x.send({ do: 'connection-press', link: 'https://tides.example/day/monday', button: 0, seen: { name: 'monday' } })
+  assert.equal(failed.ok, false); assert.match(failed.error!, /the program says it did not work: no harbour is open on a monday/)
   // a read never uses a tool that the program does not mark as reading
   const strips = (await x.send({ do: 'connection-strips', project: 1 })).connect!.strips!
   assert.deepEqual(strips.map((v) => [v.connection.id, v.parts.map((p) => [p.items, p.old])]), [['x-tides', [[[], true]]]], 'the read that would change something got no answer')

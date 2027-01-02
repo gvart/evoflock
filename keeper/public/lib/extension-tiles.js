@@ -66,16 +66,21 @@ export function tileOf(t, { sign = null, now = Date.now() } = {}) {
 }
 
 let held = [], raw_ = [], at = 0, asking = false
+const out = new Map()
+/** Connections whose sign-in has ended, by name, as far as this window saw: on Home's tiles and in the list of extensions. */
+export const signedOut = () => [...out.values()]
+/** Notes of each {id, name, ended} whether its sign-in has ended. `all`: these are all there are, so others are forgotten. */
+export const noteSignIns = (list, all = false) => { if (all) out.clear(); for (const x of list) { if (x.ended) out.set(x.id, x.name); else out.delete(x.id) } }
 /** The tiles as they are known now. Asks the home again when they are older than a minute and calls `again` when they changed. */
 export function tilesNow(again, { sign = null, ask = () => get('/extension-tiles') } = {}) {
   if (!asking && Date.now() - at > 60_000) {
     asking = true
-    Promise.resolve().then(ask).then((r) => r?.tiles ?? [], () => raw_).then((raw) => { const changed = JSON.stringify(raw) !== JSON.stringify(raw_); held = raw.map((t) => tileOf(t, { sign })).filter(Boolean); raw_ = raw; at = Date.now(); asking = false; if (changed) again?.() })
+    Promise.resolve().then(ask).then((r) => r?.tiles ?? [], () => raw_).then((raw) => { const changed = JSON.stringify(raw) !== JSON.stringify(raw_); held = raw.map((t) => tileOf(t, { sign })).filter(Boolean); noteSignIns(raw.map((t) => ({ id: t.connection.id, name: t.connection.name, ended: t.old && t.why === 'ended' }))); raw_ = raw; at = Date.now(); asking = false; if (changed) again?.() })
   }
   return held
 }
 /** For a test: nothing is known any more. */
-export const forgetTiles = () => { held = []; raw_ = []; at = 0; asking = false }
+export const forgetTiles = () => { held = []; raw_ = []; at = 0; asking = false; out.clear() }
 
 /** What leaves the app with it: what its extension showed. */
 export const goesToo = (x) => { const a = x.adds, l = a ? [a.cards && 'its links in chats are plain links again', a.tile && `the tile “${a.tile}” leaves Home`].filter(Boolean) : []; return l.length ? `${l.join(', and ').replace(/^./, (c) => c.toUpperCase())}. What it showed is deleted here. ` : '' }

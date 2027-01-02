@@ -42,7 +42,7 @@ test('a button that changes something asks first, is done once after a yes, and 
     buttons: [{ name: 'Merge', tool: 'merge', input: { project: '{owner}/{project}', number: '{number}', commit: '{sha}' }, if: 'can_merge' }, { name: 'Explain it to me', job: 'Explain {link}' }, { name: 'Open in GitHub', open: '{link}' }] }
   const sent: any[] = [], jobs: string[] = []
   let fail = false
-  const o = { ask: async () => ({ card: pull }), send: async (b: unknown) => { sent.push(b); if (fail) throw new Error('its checks still run: build'); return { says: 'Merged pull request 48 of gvart/tide-clock', link: null } }, job: (w: string) => jobs.push(w) }
+  const o: { ask: () => Promise<unknown>; send: (b: unknown) => Promise<unknown>; job: ((w: string) => unknown) | null } = { ask: async () => ({ card: pull }), send: async (b: unknown) => { sent.push(b); if (fail) throw new Error('its checks still run: build'); return { says: 'Merged pull request 48 of gvart/tide-clock', link: null } }, job: (w: string) => jobs.push(w) }
   const draw = () => linkCards(`See ${LINK}`, () => {}, o)
   /** presses the button with this name in what is drawn now */
   const press = (name: string) => {
@@ -64,6 +64,24 @@ test('a button that changes something asks first, is done once after a yes, and 
   // refused by the home or the service: said under the card in its own words
   fail = true; await tick(); press('Merge'); await press('Yes, merge'); await tick()
   assert.match(text(draw()), /<p class="k-yes bad" role="status"><span>Not done: its checks still run: build<\/span>/)
+  // sent, but the answer never came: the line does not claim that it was not done
+  o.send = async (b: unknown) => { sent.push(b as any); throw new Error('it took too long to answer. It may have been done, or not: look before you do it again') }
+  await tick(); press('Merge'); await press('Yes, merge'); await tick()
+  assert.match(text(draw()), /<p class="k-yes bad" role="status"><span><b>Not known whether it was done\.<\/b> It took too long to answer\. It may have been done, or not: look before you do it again<\/span>/)
+  assert.doesNotMatch(text(draw()), /Not done:/)
+  // "Yes" pressed twice before the page drew again: sent once
+  const open: (() => void)[] = [], before = sent.length
+  o.send = (b: unknown) => { sent.push(b as any); return new Promise((yes) => { open.push(() => yes({ says: 'Merged', link: null })) }) }
+  press('Merge')
+  const found: (() => unknown)[] = []
+  const walk = (v: any) => { if (Array.isArray(v)) return v.forEach(walk); if (!v || typeof v !== 'object') return; const [strings, values] = Object.values(v) as [string[], unknown[]]; if (!Array.isArray(strings) || !Array.isArray(values)) return; values.forEach((x, n) => { if (typeof x === 'function' && /onclick=$/.test(strings[n]!) && text(v).includes('>Yes, merge<')) found.push(x as () => unknown); else walk(x) }) }
+  walk(draw())
+  const twice = [found[0]!(), found[0]!()]
+  await tick(); assert.equal(sent.length, before + 1, 'the second press sent nothing')
+  // while it is on its way the button can't be pressed again
+  assert.match(text(draw()), /role="status"><span class="k-live">/)
+  open[0]!(); await Promise.all(twice); await tick()
+  assert.match(text(draw()), /<p class="k-yes ok" role="status"><span>Merged<\/span>/)
   // without a page that takes work, a button that gives work is not shown
   assert.doesNotMatch(text(linkCards(`See ${LINK}`, () => {}, { ...o, job: null })), /Explain it to me/)
 })

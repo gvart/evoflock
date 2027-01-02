@@ -75,7 +75,7 @@ export type ConnectionCommand = { do: 'connection-list' } | { do: 'connection-ki
   | { do: 'connection-kind-add'; set: unknown } | { do: 'connection-kind-change'; id: string; set: unknown } | { do: 'connection-kind-remove'; id: string }
 /** How a value is shown: a secret only by its end, and a short one not even by that. */
 export type Shown = Value | { set: true; end: string | null; kind?: string }
-export type ConnectionView = { /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null; /** something is chosen once for it, such as an organization */ chooses: boolean; /** it shows the person's own things on its page */ first: boolean }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
+export type ConnectionView = { /** what it needs from the person, as its reads told: its sign-in ended, or the service says no */ silent?: 'ended' | 'refused'; /** what its extension adds to the app now, so that removing can say what goes: the widget's name, whether links become cards, and where one removes Evoflock at the service */ adds?: { name: string; cards: boolean; tile: string | null; leave: string | null; /** something is chosen once for it, such as an organization */ chooses: boolean; /** it shows the person's own things on its page */ first: boolean }; id: string; name: string; kind: string; kindName: string; icon: string; fields: Field[]; guide: string; may: May; usable: boolean; signs?: Kind['signs']; always?: true; values: Record<string, Shown>
   who: number[]; test: { at: number; ok: boolean; say: string } | null; money: Money | null; /** null: the relay does not say */ today: Today | null }
 export type KindView = Omit<Kind, 'use' | 'test'> & { usable: boolean; own: boolean; /** how the secret of one's own kind is sent, as it is given when it is made */ use?: { how: string; header?: string } | null }
 export type ProjectView = { id: number; name: string; private: boolean; link: string; write: boolean; may: May; /** as whom agents work there: as the app Evoflock, or in the person's name */ by: By }
@@ -114,6 +114,10 @@ const TYPES = ['text', 'web', 'email', 'secret', 'key', 'money', 'number', 'yesn
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 const MAX_GUIDE = 6000, MAX_OWN_KINDS = 50, MAX_CONNECTIONS = 200
 const TEST_MS = 20_000
+/** Said when a press was sent and its answer never came: the page then does not say "not done". As connection-call.ts says it. */
+const UNSURE = 'It may have been done, or not: look before you do it again'
+/** Presses that are being done now, by connection, link and button: the same one is never sent twice at once. */
+const pressing = new Set<string>()
 /** How long a screen waits for a service before it shows what stood there before. The asking goes on for its next look. */
 const SCREEN_MS = 4000
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -324,11 +328,11 @@ export type Tried = { ok: boolean; say: string; field?: string; warn?: string }
 const sentenceOf = (m: string) => `${m[0]!.toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`
 /** What a service says, asked by the relay: the key of a sign-in is renewed again and again, and only one can hold the newest. */
 const atGithub = (relay: AtRelay | undefined, x: Connection, what: string) => byRelay(relay, `github/${x.id}/${what}`, 'GitHub cannot be asked right now')
-async function byRelay(relay: AtRelay | undefined, what: string, silent: string, send?: unknown): Promise<Obj> {
+async function byRelay(relay: AtRelay | undefined, what: string, silent: string, send?: unknown, ms = TEST_MS + 5000): Promise<Obj> {
   let r: Response, v: Obj
   try {
     if (!relay) throw new Error('there is none')
-    r = await fetch(`http://127.0.0.1:${relay.port}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(TEST_MS + 5000), headers: { authorization: `Bearer ${readDesk(relay.models).ask}`, ...(send === undefined ? {} : { 'content-type': 'application/json' }) }, ...(send === undefined ? {} : { method: 'POST', body: JSON.stringify(send) }) })
+    r = await fetch(`http://127.0.0.1:${relay.port}/${what}`, { redirect: 'error', signal: AbortSignal.timeout(ms), headers: { authorization: `Bearer ${readDesk(relay.models).ask}`, ...(send === undefined ? {} : { 'content-type': 'application/json' }) }, ...(send === undefined ? {} : { method: 'POST', body: JSON.stringify(send) }) })
     v = await r.json() as Obj
   } catch { throw new Refused(503, silent) }
   if (!r.ok) throw new Refused(r.status === 401 ? 503 : r.status, typeof v.error?.message === 'string' ? v.error.message : silent)
@@ -384,8 +388,16 @@ async function inBox(dir: string, s: Store, id: string, tool: string, input: unk
   if (e.program.packages?.npm?.length || e.program.packages?.python?.length) throw new Refused(409, 'its program needs packages, which are not fetched for programs yet')
   try {
     if (look && !(await boxes.tools(i.id, at, e.program)).some((t) => t.name === tool && t.reads)) throw new Refused(403, `its program does not say that ${tool} only reads`)
-    return answerOf(await boxes.use(i.id, at, e.program, tool, input))
-  } catch (err) { if (err instanceof Refused) throw err; throw new Refused(502, (err as Error).message.slice(0, 300)) }
+    const r = await boxes.use(i.id, at, e.program, tool, input)
+    // a tool that says itself that it failed did not do it: never shown as done
+    if ((r as { isError?: unknown } | null)?.isError === true) { const said = answerOf(r); throw new Refused(502, `the program says it did not work${typeof said === 'string' && said.trim() ? `: ${said.trim().slice(0, 200)}` : ''}`) }
+    return answerOf(r)
+  } catch (err) {
+    if (err instanceof Refused) throw err
+    // a press whose answer never came may have been done: only the program's own refusal says that it was not
+    const said = (err as Error).message.slice(0, 300)
+    throw new Refused(502, look || /^the program refused|not the ones that were looked at|runs with node/.test(said) ? said : `${said}. ${UNSURE}`)
+  }
 }
 function readerOf(dir: string, relay: AtRelay | undefined) {
   let r = readers.get(dir)
@@ -464,8 +476,8 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
         return yes({
           connections: s.connections.map((x) => {
             const k = kindFor(x)
-            const p = extensionsHere().find((e) => fits(e, x))
-            return { ...about(x), ...(p && (p.cards?.length || p.widget || p.first || choosable(p).length) ? { adds: { first: !!p.first, name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
+            const p = extensionsHere().find((e) => fits(e, x)), silent = readers.get(dir)?.reads.wants(x.id)
+            return { ...about(x), ...(silent ? { silent } : {}), ...(p && (p.cards?.length || p.widget || p.first || choosable(p).length) ? { adds: { first: !!p.first, name: p.name, cards: !!p.cards?.some((c) => c.link), tile: p.widget?.name ?? null, leave: p.leave?.page ?? null, chooses: choosable(p).length > 0 } } : {}), kindName: k?.name ?? x.kind, icon: k?.icon ?? 'spark', fields: k?.fields ?? [], guide: x.guide, may: x.may, usable: !!k?.use, ...(k?.signs ? { signs: k.signs } : {}), ...(k?.always ? { always: true as const } : {}),
               values: Object.fromEntries((k?.fields ?? []).flatMap((f) => (x.values[f.id] === undefined ? [] : [[f.id, shown(f, x.values[f.id]!)]]))), who: [...here.filter((p) => givenTo(x, p)).map((p) => p.id), ...x.given.filter((g) => g.creature >= FAR_BASE).map((g) => g.creature)], test: x.test ?? null, money: x.money ?? null, today: today && (today[x.id] ?? { uses: 0, cost: 0 }) }
           }),
           creatures: here.map((p) => ({ creature: p.id, asks: !s.free?.some((f) => f.creature === p.id && (p.life === null || f.life === p.life)), ...(knows(p) ? {} : { old: true as const }) })),
@@ -696,9 +708,15 @@ export async function handleConnections(dir: string, living: () => Home[], c: Re
           const input = fill(b.input ?? {}, got.item as Parameters<typeof fill>[1])
           // what was pushed, moved or changed since the person looked is never acted on unseen
           if (JSON.stringify(input) !== JSON.stringify(c.seen)) throw new Refused(409, 'it changed since you looked. Look at it again, then press')
-          const signs = kindFor(x)?.signs, send = { tool: b.tool, input }
-          const r = (x.kind === BOXED ? { says: '', answer: await inBox(dir, s, x.id, b.tool, input, false) } : signs === 'service' || signs === 'github' ? await byRelay(relay, `press/${x.id}`, 'it cannot be done right now', send) : await pressFor(x, send)) as Pressed
-          readerOf(dir, relay).erase(x.id)
+          const signs = kindFor(x)?.signs, send = { tool: b.tool, input }, mine = `${dir} ${x.id} ${c.link} ${c.button}`
+          // two windows, or a second press while the first is on its way: done once
+          if (pressing.has(mine)) throw new Refused(409, 'this is being done right now. Wait for what comes of it')
+          pressing.add(mine)
+          let r: Pressed
+          try {
+            // the relay waits 30 seconds for the service, so it is given longer than that; when the relay itself falls silent after it was sent, nobody knows whether it was done
+            r = (x.kind === BOXED ? { says: '', answer: await inBox(dir, s, x.id, b.tool, input, false) } : signs === 'service' || signs === 'github' ? (relay ? await byRelay(relay, `press/${x.id}`, `it did not say what came of it. ${UNSURE}`, send, 45_000) : await byRelay(relay, `press/${x.id}`, 'it cannot be done right now', send)) : await pressFor(x, send)) as Pressed
+          } finally { pressing.delete(mine); /* whatever came of it, what the card shows is asked anew */ readerOf(dir, relay).erase(x.id) }
           const made = (r.answer as { link?: unknown } | null)?.link
           return yes({ pressed: { says: typeof r.says === 'string' ? r.says.slice(0, 300) : '', link: typeof made === 'string' && /^https:\/\//.test(made) ? made.slice(0, 2000) : null } })
         }
