@@ -9,12 +9,12 @@ RUN apt-get update \
  && npm cache clean --force \
  && rm -rf /root/.npm
 
-# for sound and film: cutting and joining, a voice under pictures, subtitles, other sizes and formats. It is large (about
+# for sound and film: cutting and joining, a voice under pictures, subtitles in a clear font, other sizes and formats. It is large (about
 # 470 MB with what it needs); MEDIA=no leaves it out
 ARG MEDIA=yes
 RUN if [ "$MEDIA" = yes ]; then \
       apt-get update \
-      && apt-get install -y --no-install-recommends ffmpeg \
+      && apt-get install -y --no-install-recommends ffmpeg fonts-inter \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 

@@ -120,7 +120,8 @@ export function lines(text: string, most: number): string {
   const first = cuts.filter((c) => c[0].length <= most).at(-1);
   return first ? `${first[0]}\n${lines(first[1], most)}` : text;
 }
-export function srtOf(l: Caption[], line: number): { srt: string; notes: string[] } {
+/** The subtitles in order, cut into lines, and what is wrong with them. */
+function inLines(l: Caption[], line: number): { all: Caption[]; notes: string[] } {
   const all = l.map((c) => ({ ...c, text: c.text.split(/\r?\n/).map((t) => t.trim()).filter(Boolean).join("\n") })).sort((a, b) => a.at - b.at), notes: string[] = [], fast: number[] = [], big: number[] = [];
   all.forEach((c, i) => {
     if (!c.text) throw new Error(`the subtitle at ${sec(c.at)} is empty`);
@@ -133,7 +134,19 @@ export function srtOf(l: Caption[], line: number): { srt: string; notes: string[
   const where = (n: number[]) => `${n.slice(0, 5).map(sec).join(", ")}${n.length > 5 ? ` and ${n.length - 5} more` : ""}`;
   if (fast.length) notes.push(`Subtitles too fast to read, over 21 letters a second, at ${where(fast)}: say it in fewer words.`);
   if (big.length) notes.push(`Subtitles of more than two lines of ${line} letters at ${where(big)}: split them.`);
+  return { all, notes };
+}
+export function srtOf(l: Caption[], line: number): { srt: string; notes: string[] } {
+  const { all, notes } = inLines(l, line);
   return { srt: all.map((c, i) => `${i + 1}\n${clock(c.at)} --> ${clock(c.to)}\n${c.text}\n`).join("\n"), notes };
+}
+/** The same as they are laid into the picture: one dark box behind the lines, of a size that is read on a phone, clear of the edge, and in an upright film above what apps put over its lower part. */
+export function assOf(l: Caption[], line: number, w: number, h: number): { ass: string; notes: string[] } {
+  const { all, notes } = inLines(l, line), up = h > w, size = Math.round(up ? w * 0.056 : h * 0.046), at = (n: number) => { const c = Math.round(n * 100); return `${Math.floor(c / 360_000)}:${String(Math.floor(c / 6000) % 60).padStart(2, "0")}:${String(Math.floor(c / 100) % 60).padStart(2, "0")}.${String(c % 100).padStart(2, "0")}`; };
+  const style = ["Box", "Inter", size, "&H00FFFFFF", "&H00FFFFFF", "&H00000000", "&H40100C08", -1, 0, 0, 0, 100, 100, 0, 0, 4, 0, Math.round(size * 0.32), 2, Math.round(w * 0.06), Math.round(w * 0.06), Math.round(up ? h * 0.2 : h * 0.07), 1];
+  // what stands in braces would be taken for a command
+  const plain = (t: string) => t.replace(/\\/g, "\u29f5").replace(/\{/g, "(").replace(/\}/g, ")").replace(/\n/g, "\\N");
+  return { notes, ass: `[Script Info]\nScriptType: v4.00+\nPlayResX: ${w}\nPlayResY: ${h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: ${style.join(",")}\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n${all.map((c) => `Dialogue: 0,${at(c.at)},${at(c.to)},Box,,0,0,0,,${plain(c.text)}\n`).join("")}` };
 }
 
 // ---- one file with all of it

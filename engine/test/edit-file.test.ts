@@ -92,6 +92,11 @@ test("the tool gives one zip that opens, with the files as they were", { skip: h
   assert.equal(JSON.parse(got.get("cut/timeline.otio")!.toString()).tracks.children[0].children[1].source_range.start_time.value, 90000);
   if (process.env.KEEP_ZIP) fs.copyFileSync(path.join(home, "out/cut.zip"), process.env.KEEP_ZIP);
   assert.match((await use({ to: "voice.srt", spoken: [{ file: "voice.json" }] })).text, /voice\.srt has 2 subtitles/);
+  // the same, laid into a picture: a box behind the words, and nothing outside of it
+  assert.match((await use({ to: "voice.ass", captions: [{ at: 0, to: 1, text: "A" }] })).text, /width and height/);
+  assert.match((await use({ to: "voice.ass", width: 640, height: 360, captions: [{ at: 0, to: 1, text: "Hello {there}" }] })).text, /ass=voice\.ass/);
+  const pic = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=white:s=640x360:d=1", "-vf", "ass=voice.ass,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"], { cwd: home }), dark = (y: number) => pic.subarray(y * 640, (y + 1) * 640).filter((v) => v < 120).length;
+  assert.equal(dark(200), 0); assert.ok(Math.max(...Array.from({ length: 60 }, (_, i) => dark(290 + i))) > 80, "a dark box stands low in the picture"); assert.equal(dark(352), 0);
   assert.match((await use({ ...args, fps: 26 })).text, /give fps, one of/);
   assert.match((await use({ ...args, to: "../cut.zip" })).text, /in your home/);
   assert.match((await use({ ...args, picture: [[{ file: "voice.json", at: 0 }]] })).text, /can't stand on a timeline/);
