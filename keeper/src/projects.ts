@@ -57,7 +57,7 @@ export type Endless = { rhythm: Rhythm; /** when it is taken up next; null befor
 export type Progress = { at: number; text: string; done: number | null; of: number | null; files: FileRef[] }
 export type ProjectView = {
   /** the letters before the number of its tickets, */ code: string; /** the columns of its board, */ columns: Column[]; /** whether they are its own, */ ownColumns: boolean
-  /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean }
+  /** its Overview: which numbers and panels, whether its person or the team arranged it, who of the team changed it last (null: nobody, or its person), and whether that can be undone, */ overview: Overview & { own: boolean; by: { who: Who; at: number } | null; undo: boolean; /** the team asks before it arranges it, */ asks: boolean; /** and what one of them would like it to show, until its person takes it or says no */ wants: (Overview & { who: Who; at: number }) | null }
   /** every number the home counts of it, */ numbers: NumberView[]; /** and what was done and came in on each of the last seven days, the oldest first */ days: { done: number[]; came: number[] }
   id: number; name: string; about: string; /** what the owner gave with it, for the whole team */ files: FileRef[]; state: ProjectState; /** why it is paused */ why: 'person' | 'money' | null; /** null: the owner is in charge */ lead: Who | null; team: Who[]; /** who has which role; without a checker nothing is checked by another one */ roles: { who: Who; role: Role }[]
   /** of a team with roles: what it did in the last seven days, or in this week of one without an end */ work: TeamWork | null
@@ -144,11 +144,13 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   ['projects', 'most_week', 'REAL'], ['projects', 'most_hours', 'REAL'], ['works', 'week', 'REAL NOT NULL DEFAULT 0'], ['works', 'awake', 'INTEGER NOT NULL DEFAULT 0'],
   /* what the task took, kept here as it is forgotten there one day; and whether it is to be called off: 1 for good, 2 and the step is called for again later, 0 once that is seen to */ ['step_calls', 'usd', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'week', 'REAL NOT NULL DEFAULT 0'], ['step_calls', 'awake', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'settled', 'INTEGER NOT NULL DEFAULT 0'], ['step_calls', 'off', 'INTEGER NOT NULL DEFAULT 0'],
   /* it has no end: when it is taken up, as JSON, and when that is next */ ['projects', 'endless', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'rhythm', 'TEXT'], ['projects', 'turn_at', 'INTEGER'], ['projects', 'report_at', 'INTEGER'], ['projects', 'week_from', 'INTEGER NOT NULL DEFAULT 0'],
-  /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'], ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
+  /* its board and its Overview, as its person or team arranged them: see project-board.ts */ ['projects', 'code', 'TEXT'], ['projects', 'columns', 'TEXT'], ['projects', 'overview', 'TEXT'], ['projects', 'overview_was', 'TEXT'], ['projects', 'overview_by', 'INTEGER'], ['projects', 'overview_life', 'INTEGER'], ['projects', 'overview_at', 'INTEGER'],
+  /* its person wants to be asked before one of the team arranges the Overview, and what one of them would like it to show */ ['projects', 'overview_asks', 'INTEGER NOT NULL DEFAULT 0'], ['projects', 'overview_want', 'TEXT'], ['projects', 'want_by', 'INTEGER'], ['projects', 'want_life', 'INTEGER'], ['projects', 'want_at', 'INTEGER'],
+  ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
-type Project = { code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
+type Project = { overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
 type Step = { priority: Priority | null; col: string | null; pull: string | null; commit_sha: string | null; station: Station | null; built_by: number | null; built_life: number | null; checked_by: number | null; checked_life: number | null; out_by: number | null; out_life: number | null; rounds: number; lab: string | null; aside: string | null; hope: string | null; helped: Helped | null; helped_at: number | null; learned: string | null; look_at: number | null; place: number; calls: number | null; calls_life: number | null; called: number | null; takes: string; id: number; project: number; n: number; title: string; about: string; who: number; who_life: number; state: StepState; result: string | null; result_by: number | null; files: string; said: string | null; said_by: number | null; up: number; given: number; by: number; since: number; minutes: number | null; progress: string | null; handed_at: number | null }
 type Asked = { id: number; text: string; options: string; answer: string | null; answered_at: number | null }
 type Draft = { title: string; about: string; who: Life; after: number[]; minutes: number | null; calls: Life | null; /** as said: ids or names of the project's files */ takes: string[]; hope: string | null }
@@ -357,6 +359,15 @@ export class Projects {
       this.note(p, by, 'overview back')
       return
     }
+    // what one of the team suggested: its person takes it, and it is that one's change, or says no
+    if (v === 'take' || v === 'no') {
+      if (p.overview_want === null) throw new No('nobody suggested anything for this page', 409)
+      const of: Life = { creature: p.want_by!, life: p.want_life! }
+      this.run('UPDATE projects SET overview_want = NULL, want_by = NULL, want_life = NULL, want_at = NULL WHERE id = ?', p.id)
+      if (v === 'no') { this.note(p, by, 'overview no'); return }
+      this.setOverview(this.project(p.id), JSON.parse(p.overview_want), of)
+      return
+    }
     const next = v === null ? null : JSON.stringify(overviewFrom(v, overviewOf(p.overview), this.columns(p), this.team(p).map((l) => l.creature)))
     if (next === p.overview || (next !== null && p.overview === null && next === JSON.stringify(OVERVIEW))) return
     this.run('UPDATE projects SET overview = ?, overview_was = ?, overview_by = ?, overview_life = ?, overview_at = ? WHERE id = ?', next, p.overview, by.creature, by.life, this.now(), p.id)
@@ -404,7 +415,7 @@ export class Projects {
     const said = new Map<number, Comment[]>()
     for (const c of this.all<{ id: number; step: number; at: number; by: number; by_life: number; text: string }>('SELECT c.* FROM comments c JOIN steps s ON s.id = c.step WHERE s.project = ? ORDER BY c.id', p.id)) said.set(c.step, [...(said.get(c.step) ?? []), { id: c.id, at: c.at, who: this.whoIn(p, { creature: c.by, life: c.by_life }), text: c.text }])
     return {
-      code, columns: cols, ownColumns: p.columns !== null, overview: { ...overviewOf(p.overview), own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null }, ...this.numbersOf(p),
+      code, columns: cols, ownColumns: p.columns !== null, overview: { ...overviewOf(p.overview), own: p.overview !== null, by: p.overview_by === null || p.overview_by === PERSON ? null : { who: this.whoIn(p, { creature: p.overview_by, life: p.overview_life! })!, at: p.overview_at! }, undo: p.overview_at !== null, asks: p.overview_asks === 1, wants: p.overview_want === null ? null : { ...(JSON.parse(p.overview_want) as Overview), who: this.whoIn(p, { creature: p.want_by!, life: p.want_life! })!, at: p.want_at! } }, ...this.numbersOf(p),
       id: p.id, name: p.name, about: p.about, files: JSON.parse(p.files) as FileRef[], state: p.state, why: p.why, lead: this.whoIn(p, leadOf(p)), team: this.team(p).map((l) => this.whoIn(p, l)!), roles: this.roles(p), page: this.pageOf(p), handsOff: p.hands_off === 1, involve: JSON.parse(p.involve) as string[], decided: this.all<{ id: number; at: number; by: number; by_life: number; step: number | null; text: string }>('SELECT * FROM decided WHERE project = ? ORDER BY id DESC LIMIT ?', p.id, SHOWN_DECIDED).map((d) => ({ id: d.id, at: d.at, by: this.whoIn(p, { creature: d.by, life: d.by_life }), step: d.step, text: d.text })), work: this.workOf(p, p.endless && p.week_from ? p.week_from : this.now() - 7 * DAY, this.now() + 1), runs: this.runsOf(p), show: p.show, most: p.most, spent: cents(used.usd), mostWeek: p.most_week, week: Math.round(used.week * 1000) / 1000, mostHours: p.most_hours, hours: Math.round(used.hours * 10) / 10,
       needs: this.needsOf(p),
       uncounted: this.all<Life>('SELECT creature, life FROM works WHERE project = ? AND counted = 0 GROUP BY creature, life', p.id).map((l) => this.whoIn(p, l)!),
@@ -1104,7 +1115,7 @@ export class Projects {
   }
   change(id: unknown, v: unknown): ProjectView {
     if (!isObj(v)) throw new No('say what to change')
-    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview'])
+    only(v, ['name', 'about', 'files', 'team', 'lead', 'most', 'mostWeek', 'mostHours', 'show', 'namesOk', 'rhythm', 'roles', 'handsOff', 'involve', 'page', 'code', 'columns', 'overview', 'overviewAsks'])
     return this.tx(() => {
       let p = this.openOne(id)
       const name = v.name === undefined ? p.name : line(v.name, 'what they should make', MAX_NAME), about = v.about === undefined ? p.about : text(v.about, 'what it is about', MAX_ABOUT)
@@ -1147,6 +1158,7 @@ export class Projects {
       if (v.page !== undefined) this.setPage(p, v.page, OWNER)
       if (v.code !== undefined) this.run('UPDATE projects SET code = ? WHERE id = ?', v.code === null ? null : codeFrom(v.code), p.id)
       if (v.columns !== undefined) this.run('UPDATE projects SET columns = ? WHERE id = ?', v.columns === null ? null : JSON.stringify(columnsFrom(v.columns, this.columns(p))), p.id)
+      if (v.overviewAsks !== undefined) { if (typeof v.overviewAsks !== 'boolean') throw new No('overviewAsks is true or false'); this.run('UPDATE projects SET overview_asks = ? WHERE id = ?', v.overviewAsks ? 1 : 0, p.id) }
       if (v.overview !== undefined) this.setOverview(this.project(p.id), v.overview, OWNER)
       if ((fresh.length || gone.length) && !this.chat().isBetweenTwo(p.room)) this.chat().changeRoom(p.room, { ...(fresh.length ? { add: fresh.map((l) => l.creature) } : {}), ...(gone.length ? { remove: gone.map((l) => l.creature) } : {}) })
       if (!same(lead, leadOf(was))) {
@@ -1631,7 +1643,16 @@ export class Projects {
         const o = v.overview, names = this.columns(p)
         // it names columns and the team as it knows them: by name
         const panels = !Array.isArray(o.panels) ? o.panels : o.panels.map((col) => (!Array.isArray(col) ? col : col.map((x: unknown) => { if (!isObj(x)) return x; const { column, who: w, ...rest } = x; return { ...rest, ...(column === undefined ? {} : { column: names.find((c) => c.name.toLowerCase() === String(column).trim().toLowerCase())?.id ?? String(column) }), ...(w === undefined ? {} : { who: who(w).creature }) } })))
-        this.setOverview(p, { ...(o.numbers === undefined ? {} : { numbers: o.numbers }), ...(panels === undefined ? {} : { panels }) }, me)
+        const to = { ...(o.numbers === undefined ? {} : { numbers: o.numbers }), ...(panels === undefined ? {} : { panels }) }
+        if (p.overview_asks) {
+          // their person wants to be asked first: it is kept as a suggestion, the newest one only
+          const want = JSON.stringify(overviewFrom(to, overviewOf(p.overview), names, this.team(p).map((l) => l.creature)))
+          if (want === (p.overview ?? JSON.stringify(OVERVIEW))) return say('The Overview shows exactly that already.')
+          this.run('UPDATE projects SET overview_want = ?, want_by = ?, want_life = ?, want_at = ? WHERE id = ?', want, me.creature, me.life, this.now(), p.id)
+          this.note(p, me, 'overview asks')
+          return say('Your person wants to be asked before this page changes. They see on the Overview what you suggest, and take it or not. Nothing changed yet, and there is nothing more for you to do about it.')
+        }
+        this.setOverview(p, to, me)
         return say('The Overview of the project shows it now. Your person sees that you changed it, and can take it back.')
       })
       case 'decide': return this.tx(() => {

@@ -251,3 +251,29 @@ test('a stuck ticket waits for whoever is in charge, and what waits for the pers
   all.pause(p.id, 'money')
   assert.deepEqual([waiting(), all.waiting().map((w) => w.kind)], [1, ['money']])
 })
+
+test('its person can ask to be asked first: then one of the team suggests an Overview, and they take it or not', () => {
+  const { all, act } = world()
+  const p = all.start(all.create(GUIDE).id), ov = () => all.get(p.id).overview
+  no(() => all.change(p.id, { overviewAsks: 'yes' }), /true or false/)
+  no(() => all.change(p.id, { overview: 'take' }), /nobody suggested/, 409)
+  assert.equal(all.change(p.id, { overviewAsks: true }).overview.asks, true)
+  // nothing changes; the newest suggestion stands, with who made it
+  assert.match(String(act(1, 'overview', { overview: { numbers: ['open'] } }).say), /wants to be asked before this page changes/)
+  assert.match(String(act(2, 'overview', { overview: { numbers: ['open', 'came'] } }).say), /Nothing changed yet/)
+  assert.deepEqual([ov().own, ov().numbers, ov().wants?.numbers, ov().wants?.who.name, ov().by], [false, OVERVIEW.numbers, ['open', 'came'], 'Moss', null])
+  assert.match(String(act(2, 'overview', { overview: { numbers: OVERVIEW.numbers } }).say), /shows exactly that already/)
+  // no: it is gone, and the page is as it was
+  all.change(p.id, { overview: 'no' })
+  assert.deepEqual([ov().wants, ov().numbers, all.log(p.id).some((l) => l.what === 'overview no')], [null, OVERVIEW.numbers, true])
+  // yes: it is that agent's change, and can be taken back as any other
+  act(2, 'overview', { overview: { numbers: ['open', 'came'] } })
+  all.change(p.id, { overview: 'take' })
+  assert.deepEqual([ov().wants, ov().numbers, ov().by?.who.name, ov().undo], [null, ['open', 'came'], 'Moss', true])
+  all.change(p.id, { overview: 'undo' })
+  assert.deepEqual(ov().numbers, OVERVIEW.numbers)
+  // switched off again, the team arranges it without asking
+  all.change(p.id, { overviewAsks: false })
+  assert.match(String(act(1, 'overview', { overview: { numbers: ['open'] } }).say), /shows it now/)
+  assert.deepEqual([ov().numbers, ov().asks], [['open'], false])
+})
