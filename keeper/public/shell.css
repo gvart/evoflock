@@ -65,7 +65,7 @@ html, body { height: 100%; overflow: hidden }
 .pzc.no { --pz-t: var(--t2); --pz-b: var(--tone); --pz-i: var(--edge-hi); --pz-k: var(--bg) }
 .pzi { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 5px; background: var(--pz-i); color: var(--pz-k) } .pzo { display: inline-flex; height: auto; padding: 0; background: none } .pzo > .pzi { width: 28px; height: 28px; border-radius: 9px }
 .agb { display: flex; align-items: center; gap: 0 var(--sp-3); min-width: 0 } .agb > .el { flex: 0 1 auto; min-width: 0 } .agb > .ppz:not(.pzc) { flex: 0 1 auto }
-.sdnn { flex: 1; display: grid; min-width: 0; text-align: left; line-height: 1.3 } .sdnn > .ppz:not(.pzc) { margin-right: calc(-1 * var(--sp-3)) } .sdnn > .pzc { margin-top: 3px } .side .tn:has(.ppz) { min-height: 50px } .side .tn:has(.pzc) { min-height: 58px }
+.sdnn { flex: 1; display: grid; min-width: 0; text-align: left; line-height: 1.3 } .sdnn > .ppz:not(.pzc) { margin-right: calc(-1 * var(--sp-1)) } .sdnn > .pzc { margin-top: 3px } .side .tn:has(.ppz) { min-height: 50px } .side .tn:has(.pzc) { min-height: 58px }
 /* a narrower window: only the pictures */
 @media (max-width: 1180px) {
   :root:not(.m) { --side: 60px } .side { width: 68px; padding: var(--sp-3) var(--sp-2) }

@@ -54,7 +54,8 @@ test('the other two kinds go on to the questions', async ({ page }) => {
   await expect(page).toHaveURL(/#\/birth$/)
   await open(page, '#/birth/2')
   await open(page, '#/new')
-  await page.getByText('It lives here', { exact: true }).click()
+  // the questions offer the same words, and their page is still there while it slides away
+  await page.getByRole('radiogroup', { name: 'What kind of agent' }).getByText('It lives here', { exact: true }).click()
   await page.getByRole('button', { name: 'Go on' }).click()
   await expect(page).toHaveURL(/#\/birth$/)
 })
