@@ -4,6 +4,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { once } from 'node:events'
 import { createServer as createHttp } from 'node:http'
 import { createServer, connect, type Server, type Socket } from 'node:net'
@@ -37,7 +38,8 @@ before(async () => {
   writeFileSync(join(w.dir, 'setup.json'), JSON.stringify({ setupDone: true, passwordChanged: true, choices: {} }))
   await up(); base = `http://127.0.0.1:${port}`
   writeFileSync(join(data, 'app.json'), JSON.stringify({ lookForUpdates: false, origin: base }))
-  app = await _electron.launch({ args: ['--no-sandbox', `--user-data-dir=${data}`, ROOT] })
+  const packed = process.env.ELECTRON
+  app = await _electron.launch({ ...(packed ? { executablePath: packed } : {}), args: ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT])] })
 })
 after(async () => { await app?.close().catch(() => {}); await cut().catch(() => {}); await w?.close() })
 
@@ -64,7 +66,9 @@ test('the line to the house drops while the window is open: the page says so and
 
 test('started a second time, the app does not run twice: the second one ends and the first shows its window', async () => {
   await app.evaluate(({ BrowserWindow }) => { for (const b of BrowserWindow.getAllWindows()) b.hide() })
-  const second = spawn(join(ROOT, 'node_modules/electron/dist/electron'), ['--no-sandbox', `--user-data-dir=${data}`, ROOT], { stdio: 'ignore' })
+  // the program itself, as the system starts it: the packed one, or Electron with the source
+  const packed = process.env.ELECTRON, program = packed ?? (createRequire(import.meta.url)('electron') as unknown as string)
+  const second = spawn(program, ['--no-sandbox', `--user-data-dir=${data}`, ...(packed ? [] : [ROOT])], { stdio: 'ignore' })
   const code = await Promise.race([once(second, 'exit').then(([c]) => c), new Promise((r) => setTimeout(r, 20_000, 'still running'))])
   if (code === 'still running') second.kill('SIGKILL')
   assert.equal(code, 0)
@@ -82,7 +86,7 @@ test('a house that was brought to a newer version than the app while the app was
   try {
     // the window is asked for again, as a press on the icon does
     await app.evaluate(({ app: a }) => { a.emit('second-instance', {}, ['evoflock', 'evoflock://agents/@ada-l/marlow/v/3']) })
-    const want = `${base} 99.1.0 ${JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version}`
+    const want = `${base} 99.1.0 ${await app.evaluate(({ app: a }) => a.getVersion())}`
     for (let i = 0; i < 100 && kept().toldAhead !== want; i++) await new Promise((r) => setTimeout(r, 100))
     assert.equal(kept().toldAhead, want)
     // the window still shows the house, not a page of the app that stops the person
