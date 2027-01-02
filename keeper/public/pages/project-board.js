@@ -147,11 +147,17 @@ export const inColumn = (p, c) => { const l = here(p).filter((s) => s.column ===
 function filtered(cx, p, l) {
   const f = cx.state.of ?? 'all'
   const of = f === 'all' ? l : l.filter((s) => (f === YOU ? !s.who : String(s.who?.id) === String(f))), q = (cx.state.q ?? '').trim().toLowerCase()
-  return q ? of.filter((s) => `${s.key} ${s.title} ${s.who ? nameIn(s.who) : 'you'}`.toLowerCase().includes(q)) : of
+  // a whole key means that one ticket, not every key that begins like it (HARB-31, not HARB-310)
+  if (q && here(p).some((s) => s.key.toLowerCase() === q)) return of.filter((s) => s.key.toLowerCase() === q)
+  return q ? of.filter((s) => found(p, s).includes(q)) : of
 }
+/** What a search reads of a ticket: its key, title and who, what is written in it and came of it, and what its card says of it in words
+ *  ("stuck", "due again", "comes back", "to pay"), so that a board of months can be asked for those. */
+const found = (p, s) => [s.key, s.title, s.who ? nameIn(s.who) : 'you', s.about, s.result ?? '', s.state === 'stuck' ? 'stuck' : '', s.state === 'asks' ? 'asks you' : '', s.state === 'shown' ? 'shows you' : '', restsAs(p, s) ?? '',
+  s.again ? `comes back round ${s.again.round}${s.again.late ? ' due again' : ''}` : '', s.cost ? (s.cost.paid ? 'paid' : 'to pay') : '', dueSays(s)?.[0] ?? '', s.outside ? `waits outside ${s.outside.who}` : ''].join(' ').toLowerCase()
 /** Between its rounds a ticket that comes back rests: one line under what is to do, with its day. */
 const resting = (cx, p) => {
-  const l = here(p).filter((s) => s.again && s.state === 'done' && s.again.next).sort((a, b) => a.again.next.localeCompare(b.again.next))
+  const l = filtered(cx, p, here(p).filter((s) => s.again && s.state === 'done' && s.again.next)).sort((a, b) => a.again.next.localeCompare(b.again.next))
   return l.length ? html`<div class="pbrs"><h3>Come back <span>${l.length}</span></h3><ul>${l.slice(0, 5).map((s) => html`<li><a href=${boardTo(cx, p, s.id)}><span class="k-mono">${s.key}</span><span class="t">${s.title}</span><span class="d">${dayOf(s.again.next)}</span></a></li>`)}</ul>${l.length > 5 ? html`<p class="pbe">and ${l.length - 5} more, later</p>` : ''}</div>` : ''
 }
 function boardView(cx, p) {
@@ -164,7 +170,7 @@ function boardView(cx, p) {
   return html`${head}${choose}${phone ? html`<div class="pbs" role="group" aria-label="Column">${p.columns.map((c) => html`<button type="button" class="ch" aria-pressed=${String(shown[0]?.id === c.id)} onclick=${() => cx.set({ col: c.id })}>${c.name} <span>${inColumn(p, c).length + others(c).length}</span></button>`)}</div>` : ''}
 <div class="pbb" style=${`--n:${shown.length}`}>${shown.map((c) => { const l = filtered(cx, p, inColumn(p, c)), o = (cx.state.q ?? '').trim() ? [] : others(c), cap = c.kind === 'done' ? DONE_SHOWN : MANY_SHOWN, whole = c.kind === 'done' ? cx.state.allDone : cx.state.allOf?.[c.id], more = !whole && !(cx.state.q ?? '').trim() && l.length > cap, list = more ? l.slice(0, cap) : l
     return html`<section key=${c.id} class="pbl" aria-label=${`${c.name}, ${l.length + o.length}`} ondragover=${d ? (e, el) => d.over(e, el) : null} ondragleave=${d ? (e, el) => d.out(e, el) : null} ondrop=${d ? (e, el) => d.drop(e, el, c) : null}><h2>${c.name} <span>${l.length + o.length}</span></h2>
-${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id && !(cx.state.q ?? '').trim() ? resting(cx, p) : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
+${l.length || o.length ? html`<ol>${list.map((s) => ticketCard(cx, p, s, { drag: d }))}${o.slice(0, ELSEWHERE_SHOWN).map(elsewhereCard)}</ol>${o.length > ELSEWHERE_SHOWN ? html`<p class="pbe">and ${o.length - ELSEWHERE_SHOWN} more in ${o[0].from}</p>` : ''}` : html`<p class="pbe">${(cx.state.q ?? '').trim() ? 'None found' : c.kind === 'todo' ? 'Nothing waits' : c.kind === 'done' ? 'Nothing done yet' : 'Nothing here now'}</p>`}${more ? html`<button type="button" class="tx" onclick=${() => cx.set(c.kind === 'done' ? { allDone: true } : { allOf: { ...(cx.state.allOf ?? {}), [c.id]: true } })}>${l.length - cap} more</button>` : ''}${c.id === p.columns.find((x) => x.kind === 'todo')?.id ? resting(cx, p) : ''}</section>` })}</div>${d ? html`<p class="pbe pbh">With a ticket in focus, Shift and ← or → moves it one column.</p>` : ''}`
 }
 const firstFull = (p) => (p.columns.find((c) => c.kind !== 'done' && c.kind !== 'todo' && inColumn(p, c).length) ?? p.columns.find((c) => inColumn(p, c).length) ?? p.columns[0]).id
 
