@@ -43,6 +43,8 @@ const MAX_ALL = 40
 const MOST = 5
 /** Of the plan's week, for a project that was handed over without a limit being named: a fifth. */
 const HAND_WEEK = 0.2
+/** How many new things a team that was handed something without code begins in a week, when nobody said. */
+const HANDED_PACE = 3
 const send = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
 
 export function rightsForCreature(o: RightsServe) {
@@ -225,7 +227,7 @@ export function rightsForCreature(o: RightsServe) {
         const files = b.files === undefined ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => f.id)
         // a part of the plan's week holds only those who think with a plan: dollars and hours for the others go with it, as they do the other way round
         const week = b.most === undefined ? b.mostWeek ?? HAND_WEEK : b.mostWeek, limits = { ...(week === undefined ? {} : { mostWeek: week }), ...(b.most !== undefined ? { most: b.most } : typeof week === 'number' && week > 0 && week <= 1 ? likeWeek(week) : {}) }
-        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id }, names(o.chat.saidTo({ creature: id, life: life.id }, 50), b.repo))
+        const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: /* what has no code is mostly posted, and no audience wants all of it on one day */ b.repo === undefined ? { out: HANDED_PACE, ...(b.rhythm as object | undefined) } : b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id }, names(o.chat.saidTo({ creature: id, life: life.id }, 50), b.repo))
         send(res, 200, { state: 'started', project: p.id, lead: nameOf(lead), limits })
       } else throw new No('not found', 404)
     } catch (err) {

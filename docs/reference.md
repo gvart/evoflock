@@ -864,7 +864,7 @@ urgent first, with the sentence to show, and `counts` for each reason:
 |---|---|---|
 | `failed` | it could not be born, its program has not run for 20 minutes, or its last wake ended in error | it wakes well, it is paused, or for 10 minutes after you told it to wake |
 | `odd` | something from Said vs did that can go on or run again, done while it slept and never told; or a program run as another person of the computer; or its record was changed | you call it fine. A changed record stays |
-| `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days | you answer |
+| `asks` | something waits for your answer; see below. A call or an act of a role waits 7 days, a post or an upload 30 | you answer |
 | `spends` | with a model that has a price: since midnight it used 90% of its limit in money; or at least $1 and twice its usual day; or $5 where it has lived less than three days. With your plan: since midnight it used 10% of the week and twice its usual day (20% where three days are not known yet); or half of the five hours; or 90% of its part of the week | it is paused, or gets a limit today |
 | `wrote` | a message in plain words that asks you something, neither answered nor put aside; to read it is not enough | you write to it, or put it aside |
 
@@ -1848,7 +1848,7 @@ In a browser these pages show the same, and lead to the site for everything that
 | `GET /api/asks/<id>/body` | all of what would be sent, as a file |
 | `POST /api/asks/<id>` `{yes, why}` | a yes does it at once and the answer says what came of it. `why` is told to the creature after a no. For a plan or a result `?seen=<plan or at>` says which one you looked at |
 
-A question waits for 7 days. The creature goes on meanwhile. It is told your answer at once, also in the middle of a wake, and a yes wakes it, so that it can go on.
+A question waits for 7 days; a post or an upload, which takes work to make again, waits 30, so that it is still there after a holiday. When one lapses, whoever asked is told and woken, and asks again or lets it be: before, a team waited for an answer that could not come any more. The creature goes on meanwhile. It is told your answer at once, also in the middle of a wake, and a yes wakes it, so that it can go on.
 
 ## An agent asks for a permission
 
@@ -2207,6 +2207,8 @@ Hand a project over with `handsOff: true`, and its team stops asking you. You ta
 - **What it decided without you** is kept with the reason (`project_step` with `do: "decide"`), and stands in the project as `decided`, the newest first. If one of these should have been yours, add a sentence to `involve` with `PATCH /api/team-projects/<id>`. The team hears the new list at once.
 - **What still comes to you:** a step that whoever is in charge is stuck with, a sign-in or a right that is missing, and the limit. A handed-over project needs an agent in charge and at least one limit, because the limit is what stops it.
 - **It doesn't stop after one round.** In a handed-over project without an end, the next thing on the list begins by itself as soon as nobody is at anything: one at a time, in the order of the list, and only what belongs to somebody other than whoever is in charge. When what is left is its own, or the list is empty, whoever is in charge is woken to go on. Without this a team waited for the next day of its rhythm after every step. An agent that rests while a step is ready for it is woken again after a few minutes, a few times, then more rarely.
+- **Its pace.** A channel that is handed over begins three new things a week, unless you say another number, and never two within the time that makes: played without that, a team whose person was quick to say yes made 28 videos on its first day. You change it on the project's page, under "Begins". Where there is code, nothing holds the next one up. What was taken back is mended at once, whatever the pace is, and whoever is in charge is not woken each day only to see that the next one has to wait.
+- **What went out is looked at again.** The home asks YouTube and Buffer a quarter of an hour, a day and a week after everyone could see a video or a post, whether it is there. One that failed at its planned time, was turned down, was taken down or is private against what you said yes to is told to whoever sent it out. They take the step back, it is mended and checked, and a new yes is asked for that one place. Bluesky and other services are not looked at.
 - **Turn it on or off at any time.** Turned on while it runs, results that waited for your yes count as done. Turned off, the team asks again as it did before.
 - Together with [roles](#nobody-passes-their-own-work) this is how a team runs something by itself: nobody passes their own work, and nobody waits for you.
 
@@ -2385,7 +2387,7 @@ Some work is never done: an app that has to stay healthy, a channel that should 
 
 | | |
 |---|---|
-| `POST /api/team-projects` `{"about":"…","team":[2],"lead":2,"endless":true,"rhythm":{"days":["mon","thu"],"time":"09:00","zone":"Europe/Berlin","report":"mon"}}` | makes one. Without `rhythm`: Monday to Friday at 09:00, report on Monday. With one agent and nobody else it lives in your talk with it. `show` is `end` (only the report) unless you say `each` |
+| `POST /api/team-projects` `{"about":"…","team":[2],"lead":2,"endless":true,"rhythm":{"days":["mon","thu"],"time":"09:00","zone":"Europe/Berlin","report":"mon"}}` | makes one. Without `rhythm`: Monday to Friday at 09:00, report on Monday. `out`, from 1 to 50, is for a team that it was handed to: at most so many new things are begun in a week, spread over it (`null`: no such limit). With one agent and nobody else it lives in your talk with it. `show` is `end` (only the report) unless you say `each` |
 | `PATCH /api/team-projects/<id>` `{"rhythm":{"time":"14:00"}}` | changes when; what you leave out stays |
 | `POST …/steps` `{"title":"…","hope":"…"}` | your idea, tried next. `hope` is what should get better |
 | `PATCH …/steps/<step>` `{"first":true}` | this one is tried first |

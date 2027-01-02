@@ -27,6 +27,7 @@ const to = (page: Page, hash: string) => page.evaluate((h) => { location.hash = 
 const begin = (page: Page) => page.getByRole('link', { name: 'Begin' })
 
 test('from the film to its talk: everything that was answered is kept or sent', async ({ page }) => {
+  test.slow() // the whole first start in one go: 9 seconds on a quiet computer, over 30 on GitHub's
   const wrong = await enter(page)
   // it says what it is for, also to who can't see the film; the buttons come with the title
   await expect(page.locator('#page h1')).toHaveText('Agents you keep.')

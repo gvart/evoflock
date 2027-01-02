@@ -8,7 +8,7 @@ import { heldId, nameOfFile } from './held-files.ts'
 import { BUFFERED, bufferPlace, tryBuffer } from './tool-buffer.ts'
 import { blueskyPlace, ON_BLUESKY, tryBluesky } from './tool-bluesky.ts'
 import { tryYoutube, YOUTUBE, youtubePlace } from './tool-youtube.ts'
-import { answerOf, inputsOf, sizeOfFile, type At, type Back, type File, type Line, type Tool } from './tool-kit.ts'
+import { answerOf, inputsOf, laterTime, sizeOfFile, type At, type Back, type File, type Line, type Tool } from './tool-kit.ts'
 import { BROWSER, browserPlace, tryBrowser } from './tool-browser.ts'
 import { FOLDER, folderPlace, tryFolder } from './tool-folder.ts'
 import { GITHUB_TOOLS, githubPlace, tryGithub } from './tool-github.ts'
@@ -127,6 +127,20 @@ export async function readyTool(kind: string, a: Call, at: At, person = false): 
     shows: async () => ({ tool: word(name), ...(wants ? { wants } : {}), lines: await lines(), ...(files.some((f) => seenAs(f.name)) ? { files: files.flatMap((f, n) => { const type = seenAs(f.name); return type ? [{ n, name: f.name, type, size: sizeOfFile(f) }] : [] }) } : {}) }),
     async run(back) { const r = await use(back); return { status: r.failed ? 500 : 200, headers: { 'content-type': r.type }, body: r.body, ...(r.say ? { say: r.say } : {}) } },
   }
+}
+const sentBy = (kind: string, path: string, body: Buffer | undefined) => {
+  const t = Object.hasOwn(OWN, kind) ? OWN[kind]!.tools.find((x) => `/tools/${x.name}` === path) : undefined
+  return t?.after && body ? { t, a: JSON.parse(body.toString('utf8')) as Record<string, unknown> } : null
+}
+/** From when what this call sent out is there for everyone; null when nobody looks at it later. */
+export function outFrom(kind: string, path: string, body: Buffer | undefined, at: At): number | null {
+  const s = sentBy(kind, path, body)
+  return s && (laterTime(s.a.publish_at, at, true) ?? at.now)
+}
+/** What is wrong by now with what a call sent out, in words; null when it is as it should be. */
+export async function lookAfterIt(kind: string, path: string, body: Buffer | undefined, got: Buffer, at: At): Promise<string | null> {
+  const s = sentBy(kind, path, body)
+  return s ? s.t.after!(s.a, JSON.parse(got.toString('utf8')) as Record<string, unknown>, at) : null
 }
 /** Tries it out without changing anything, and says what is there. It throws what is wrong. */
 export async function tryTools(kind: string, at: At): Promise<string> {

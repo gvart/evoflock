@@ -84,7 +84,7 @@ test('a video that shows a tool goes to an editor and comes back', { timeout: 12
   } })
   assert.deepEqual(Object.keys(r), ['Lena'], 'one answers: who was in charge')
   const { id } = await w.press('sends', { yes: true })
-  await x.until(id)
+  await x.until(id); x.g.seen = 'public'
   r = await w.minute({ Lena: () => lena.use('say', { room: p.name, text: 'It is there: https://youtu.be/vid1234' }).then(() => {}) })
   assert.match(r.Lena!, /it is done: https:\/\/youtu\.be\/vid1234 \(everyone can see it\)/)
   for (let i = 0; i < 30; i++) assert.deepEqual(Object.keys(await w.minute({}, MINUTE)), [])

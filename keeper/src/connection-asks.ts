@@ -11,15 +11,18 @@ export type AskState = 'waiting' | 'running' | 'done' | 'failed' | 'no' | 'gone'
 export type Does = 'sends' | 'pays' | 'deletes' | 'changes'
 /** A call of a tool as a person reads it: which one, and each of its inputs in words. */
 export type AskShown = { tool?: string; /** what whoever asks wants to do, after "wants to" */ wants?: string; lines: Line[]; /** pictures and films among its files, which the page can show; n: which file */ files?: { n: number; name: string; type: string; size: number }[] }
-export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call; shown?: AskShown | null; /** the service was asked already, and wants this answered first */ back?: Back | null }
-export type AskRow = NewAsk & { id: string; at: number; state: AskState; answeredAt: number | null; status: number | null; say: string | null }
+export type NewAsk = { creature: number; life: number; /** of its token */ mark: string; connection: string; name: string; kind: string; does: Does; to: string; why: string | null; call: Call; shown?: AskShown | null; /** the service was asked already, and wants this answered first */ back?: Back | null; /** a post or an upload: nothing is lost by waiting, and making it again costs work, so it waits longer */ long?: boolean }
+export type AskRow = NewAsk & { id: string; at: number; state: AskState; answeredAt: number | null; status: number | null; say: string | null; /** what was found wrong with it after it went out */ trouble: string | null }
 export type AskView = { id: string; creature: number; at: number; connection: { id: string; name: string; kind: string }; does: Does; method: string; to: string; path: string; headers: Record<string, string>
   /** what is sent: its size, and its beginning when it is text */ size: number; text: string | null; /** there is more than `text` shows */ more: boolean; /** what stands in the place of `text` for a tool */ shown: AskShown | null; /** what the service itself lets a person choose from, and how it calls a no */ choices?: { value: string; label: string }[]; no?: string
-  why: string | null; state: AskState; answeredAt: number | null; /** what the service answered */ status: number | null; say: string | null }
+  why: string | null; state: AskState; answeredAt: number | null; /** what the service answered */ status: number | null; say: string | null; /** it waited until nobody was asked any more */ lapsed?: true; /** what was found wrong with it after it went out */ trouble?: string }
 
 const DAY = 86_400_000
 /** how long a question waits, and how long it is kept after that */
-export const WAITS_MS = 7 * DAY
+export const WAITS_MS = 7 * DAY, WAITS_LONG_MS = 30 * DAY
+/** When what went out is looked at again, counted from when everyone could see it: refused at once, by the next day, or within the week. */
+const LOOKS_MS = [15 * 60_000, DAY, 7 * DAY], AGAIN_MS = 3 * 60 * 60_000, GIVE_UP_MS = 14 * DAY
+const LAPSED = 'nobody answered for '
 const MAX_WAITING = 20, MAX_BYTES = 20 * 1024 * 1024
 const SHOWN = 4000, SHOWN_LINE = 10_000, MAX_LIST = 300
 type Row = Record<string, unknown>
@@ -56,21 +59,23 @@ export function openAsks(file: string, now: () => number) {
   if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'back')) db.exec('ALTER TABLE asks ADD COLUMN back TEXT')
   // and before the same was known again
   if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((c) => c.name === 'goods')) db.exec('ALTER TABLE asks ADD COLUMN goods TEXT')
+  // and before it was looked at again once it was out, and posts waited longer
+  for (const [c, type] of [['waits_until', 'INTEGER'], ['out_at', 'INTEGER'], ['look_at', 'INTEGER'], ['looked_at', 'INTEGER'], ['trouble', 'TEXT']]) if (!(db.prepare('PRAGMA table_info(asks)').all() as Row[]).some((x) => x.name === c)) db.exec(`ALTER TABLE asks ADD COLUMN ${c} ${type}`)
   // whether it reached the service cannot be told, so it is not made again
   db.prepare("UPDATE asks SET state = 'failed', answered_at = ?, say = 'the relay stopped in the middle of it: it may have been done, or not: look before you do it again', body = NULL WHERE state = 'running'").run(now())
   const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a) as Row[]
   const rowOf = (r: Row): AskRow => ({ id: r.id as string, creature: r.creature as number, life: r.life as number, mark: r.mark as string, connection: r.connection as string, name: r.name as string, kind: r.kind as string, does: r.does as Does, to: r.dest as string, why: r.why as string | null,
     call: { method: r.method as string, path: r.path as string, headers: JSON.parse(r.headers as string) as Record<string, string>, ...(r.body ? { body: Buffer.from(r.body as Uint8Array) } : {}) },
-    at: r.at as number, state: r.state as AskState, answeredAt: r.answered_at as number | null, status: r.status as number | null, say: r.say as string | null, shown: r.shown ? JSON.parse(r.shown as string) as AskShown : null, back: r.back ? JSON.parse(r.back as string) as Back : null })
+    at: r.at as number, state: r.state as AskState, answeredAt: r.answered_at as number | null, status: r.status as number | null, say: r.say as string | null, shown: r.shown ? JSON.parse(r.shown as string) as AskShown : null, back: r.back ? JSON.parse(r.back as string) as Back : null, long: r.waits_until !== null, trouble: r.trouble as string | null })
   const viewOf = (r: AskRow): AskView => {
     const text = r.call.body ? textOf(r.call.body) : null, lines = r.shown?.lines.map((l) => ({ name: visible(l.name), value: visible(l.value), ...(l.rich ? { rich: true as const } : {}) })), cut = lines?.map((l) => ({ ...l, value: l.value.slice(0, SHOWN_LINE) }))
     return { id: r.id, creature: r.creature, at: r.at, connection: { id: r.connection, name: r.name, kind: r.kind }, does: r.does, method: r.call.method, to: r.to, path: r.call.path, headers: r.call.headers ?? {},
-      size: r.call.body?.length ?? 0, text: text === null ? null : text.slice(0, SHOWN), more: cut ? cut.some((l, i) => l.value.length < lines![i]!.value.length) : r.call.body !== undefined && (text === null || text.length > SHOWN), shown: cut ? { ...r.shown, lines: cut } : null, ...(r.back ? { choices: r.back.choices.map((c) => ({ value: c.value, label: visible(c.label) })), ...(r.back.no ? { no: visible(r.back.no) } : {}) } : {}), why: r.why, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say }
+      size: r.call.body?.length ?? 0, text: text === null ? null : text.slice(0, SHOWN), more: cut ? cut.some((l, i) => l.value.length < lines![i]!.value.length) : r.call.body !== undefined && (text === null || text.length > SHOWN), shown: cut ? { ...r.shown, lines: cut } : null, ...(r.back ? { choices: r.back.choices.map((c) => ({ value: c.value, label: visible(c.label) })), ...(r.back.no ? { no: visible(r.back.no) } : {}) } : {}), why: r.why, state: r.state, answeredAt: r.answeredAt, status: r.status, say: r.say, ...(r.state === 'gone' && r.say?.startsWith(LAPSED) ? { lapsed: true as const } : {}), ...(r.trouble ? { trouble: r.trouble } : {}) }
   }
   const end = (id: string, state: AskState, say: string | null, status: number | null = null) => db.prepare('UPDATE asks SET state = ?, answered_at = ?, say = ?, status = ?, back = NULL WHERE id = ?').run(state, now(), say, status, id)
   function sweep(): void {
-    db.prepare("UPDATE asks SET state = 'gone', answered_at = ?, say = 'nobody answered for 7 days' WHERE state = 'waiting' AND at < ?").run(now(), now() - WAITS_MS)
-    db.prepare("DELETE FROM asks WHERE state NOT IN ('waiting', 'running') AND answered_at < ?").run(now() - WAITS_MS)
+    db.prepare("UPDATE asks SET state = 'gone', answered_at = ?, say = ? || cast((coalesce(waits_until, at + ?) - at) / ? AS INTEGER) || ' days' WHERE state = 'waiting' AND coalesce(waits_until, at + ?) < ?").run(now(), LAPSED, WAITS_MS, DAY, WAITS_MS, now())
+    db.prepare("DELETE FROM asks WHERE state NOT IN ('waiting', 'running') AND look_at IS NULL AND max(answered_at, coalesce(looked_at, 0)) < ?").run(now() - WAITS_MS)
   }
   const get = (id: string): AskRow | null => { const r = db.prepare('SELECT * FROM asks WHERE id = ?').get(id) as Row | undefined; return r ? rowOf(r) : null }
 
@@ -93,8 +98,8 @@ export function openAsks(file: string, now: () => number) {
       const { n, size } = db.prepare("SELECT count(*) AS n, coalesce(sum(length(body)), 0) AS size FROM asks WHERE creature = ? AND state = 'waiting'").get(a.creature) as { n: number; size: number }
       if (n >= MAX_WAITING || size + (a.call.body?.length ?? 0) > MAX_BYTES) throw new Refused(429, 'too much waits for a yes from your person already; ask again when they have answered')
       const id = `c${randomBytes(6).toString('hex')}`
-      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, goods, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
-        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null, goodsOf(a))
+      db.prepare("INSERT INTO asks (id, creature, life, mark, connection, name, kind, does, dest, why, method, path, headers, body, same, at, shown, back, goods, waits_until, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')")
+        .run(id, a.creature, a.life, a.mark, a.connection, a.name, a.kind, a.does, a.to, oneLine(a.why, 500), a.call.method, a.call.path, JSON.stringify(a.call.headers ?? {}), a.call.body ?? null, key, now(), a.shown ? JSON.stringify(a.shown) : null, a.back ? JSON.stringify(a.back) : null, goodsOf(a), a.long ? now() + WAITS_LONG_MS : null)
       return id
     },
     /** All that wait and all that were answered lately, the newest first. `still`: whether one that waits can still be made. */
@@ -116,6 +121,17 @@ export function openAsks(file: string, now: () => number) {
     answered(id: string, a: Answer): void {
       end(id, a.status < 400 ? 'done' : 'failed', oneLine(a.say, 300), a.status)
       db.prepare('UPDATE asks SET got_headers = ?, got = ? WHERE id = ?').run(JSON.stringify(a.headers), a.body, id)
+    },
+    /** It is out, or will be at that time: from then on it is looked at again a few times. */
+    watch(id: string, at: number): void { db.prepare("UPDATE asks SET out_at = ?, look_at = ? WHERE id = ? AND state = 'done'").run(at, at + LOOKS_MS[0]!, id) },
+    /** What went out and is to be looked at now. */
+    toLook: (): AskRow[] => all("SELECT * FROM asks WHERE state = 'done' AND look_at <= ? ORDER BY look_at LIMIT 20", now()).map(rowOf),
+    /** What was found: words when something is wrong, null when it is as it should be, undefined when nobody could say. */
+    looked(id: string, trouble: string | null | undefined): void {
+      const r = db.prepare('SELECT out_at FROM asks WHERE id = ?').get(id) as Row | undefined, out = r?.out_at as number | null
+      if (!r || out === null) return
+      const next = trouble ? null : trouble === null ? LOOKS_MS.map((ms) => out + ms).find((t) => t > now()) ?? null : now() + AGAIN_MS
+      db.prepare('UPDATE asks SET look_at = ?, looked_at = ?, trouble = ? WHERE id = ?').run(next !== null && next < out + GIVE_UP_MS ? next : null, now(), oneLine(trouble, 400), id)
     },
     /** What the service answered to one of these; null when there is no answer. */
     got(id: string): Answer | null {

@@ -16,7 +16,8 @@ import { demo } from './fixtures/demo.ts'
 test('the agent that looks after the home hands a project over to a team right after its person asked, and nobody else can', async (t) => {
   const d = await demo({ size: 4 }), dir = join(d.keeperData, 'hand-test')
   mkdirSync(dir)
-  const people = peopleHere(d.places.roots, d.places.one.data, true, Date.now), board = new Board(join(dir, 'board.db'), Date.now), chat = new Chat(join(dir, 'chat.db'), Date.now, people), projects = new Projects(join(dir, 'projects.db'), Date.now, people, () => chat)
+  let skip = 0
+  const people = peopleHere(d.places.roots, d.places.one.data, true, Date.now), board = new Board(join(dir, 'board.db'), Date.now), chat = new Chat(join(dir, 'chat.db'), Date.now, people), projects = new Projects(join(dir, 'projects.db'), () => Date.now() + skip, people, () => chat)
   const rights = rightsForCreature({ people, chat, projects, ask: (x) => d.steward().handle(x as never), home: (id) => id === 1 }), project = projectForCreature({ projects, chat, how: () => ({ state: 'asleep' }) as never, home: (id) => id === 1 })
   const s = await startBoardServer({ board, port: 0, host: '127.0.0.1', creatureOf: creatureOfToken(d.keeperData), nameOf: people.name, also: async (id, req, res) => await rights(id, req, res) || await project(id, req, res) })
   t.after(async () => { await s.close(); await d.close() })
@@ -58,6 +59,27 @@ test('the agent that looks after the home hands a project over to a team right a
   const blog = await hand(1, { name: 'The blog', about: 'A post each week.', team: [{ who: 2, role: 'lead' }, { who: 3, role: 'builder' }, { who: 4, role: 'checker' }], most: 20, endless: true, rhythm: { days: ['mon'], time: '09:00', zone: 'Europe/Berlin', report: 'fri' } })
   assert.deepEqual([blog.status, blog.limits], [200, { most: 20 }], JSON.stringify(blog))
   assert.deepEqual((projects.get(blog.project) as any).endless.rhythm.days, ['mon'])
+
+  // it posts three new things a week when nobody said how many, spread over it
+  const act = (id: number, v: object) => projects.act(me(id), { project: blog.project, ...v } as never, null), states = () => (projects.get(blog.project) as any).steps.sort((a: any, b: any) => a.n - b.n).map((x: any) => x.state)
+  assert.equal((projects.get(blog.project) as any).endless.rhythm.out, 3)
+  act(2, { do: 'plan', steps: ['One', 'Two', 'Three'].map((title) => ({ title, who: people.name(3) })) })
+  assert.deepEqual(states(), ['ready', 'waits', 'waits'])
+  act(3, { do: 'take', step: 1 }); act(3, { do: 'hand_in', step: 1, text: 'Written.' }); act(4, { do: 'pass', step: 1, text: 'Read it.' })
+  projects.turns()
+  assert.deepEqual(states().slice(1), ['waits', 'waits'], 'the next one is not begun on the same day')
+  assert.match(JSON.stringify(act(2, { do: 'give', step: 2, who: people.name(3) })), /begins by itself when its turn on the list comes, not before .*at most 3 new things/)
+  assert.equal(states()[1], 'waits')
+  skip = 2.4 * 86_400_000; projects.turns()
+  assert.deepEqual(states().slice(1), ['ready', 'waits'])
+  // the person lets it go as fast as it can, or names another number
+  act(3, { do: 'take', step: 2 }); act(3, { do: 'hand_in', step: 2, text: 'Written.' })
+  for (const out of [0, 1.5, 51, 'two']) assert.throws(() => projects.change(blog.project, { rhythm: { out } }), /from 1 to 50/)
+  assert.equal((projects.change(blog.project, { rhythm: { time: '10:00' } }) as any).endless.rhythm.out, 3)
+  assert.equal((projects.change(blog.project, { rhythm: { out: null } }) as any).endless.rhythm.out, undefined)
+  act(4, { do: 'pass', step: 2, text: 'Read it.' })
+  assert.equal(states()[2], 'ready')
+  skip = 0
 
   // whoever handed them over is in neither team, and reads both, by the number it was told
   const read = async (id: number, path: string) => { const r = await fetch(`http://127.0.0.1:${s.port}/project${path}`, { headers: { authorization: `Bearer ${ensureToken(d.keeperData, id)}` } }); return [r.status, await r.json() as any] as const }
