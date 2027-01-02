@@ -22,6 +22,8 @@ export function voices(house: Demo, clock: () => number = Date.now) {
   return {
     /** Says something in a room; gives the message's number on the page. */
     say: (id: number, r: number, text: string, answers?: number): number => inChat((c) => { c.sayAs(me(id), { room: room(c, id, r), text, ...(answers === undefined ? {} : { answers: own(c, id, answers) }) }); return (c.db.prepare('SELECT max(id) AS id FROM words').get() as { id: number }).id }),
+    /** Asks others of a room, or hands on to them, as `say` with `ask` does. */
+    sendsFor: (id: number, r: number, text: string, ask: number[], hands = false): void => inChat((c) => { for (const x of ask) c.knows(me(x), 'calls'); c.sayAs(me(id), { room: room(c, id, r), text, ask: ask.map((x) => NAMES[x]), ...(hands ? { hands } : {}) }) }),
     /** Reminds another of something, as team_do does: the two get a talk of their own if they have none. */
     remind: (id: number, other: number, text: string): void => inChat((c) => c.remindAs(me(id), other, text)),
     /** The person opens a room. */

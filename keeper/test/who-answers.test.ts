@@ -122,3 +122,38 @@ test('one that waits hears at once when the last it asked has left', () => {
   assert.match(String(told()[0]?.text), /"Pip" left before it answered/)
   assert.equal(told()[0]?.wakes, true)
 })
+
+test('the room says whom they asked and who has not answered yet, for what the person wrote last', () => {
+  const { chat, now, me, last, room } = world(), asked = () => chat.rooms()[0]!.asked
+  chat.say(room, { text: 'why is it red?' })
+  assert.equal(asked(), undefined)
+  chat.sayAs(me(2), { room: 1, text: 'do you know?', ask: ['Alba', 'Pip'] })
+  const word = chat.words(room).at(-1)!.id, at = now.t
+  assert.deepEqual(asked(), [{ word, by: 2, who: [1, 3], open: [1, 3], hands: false, at, late: false, answered: null }])
+  now.t += 1000; chat.sayAs(me(1), { room: 1, text: 'no' })
+  assert.deepEqual(asked()![0]!.open, [3])
+  now.t += CALL_WAITS; last(2)
+  assert.equal(asked()![0]!.late, true)
+  chat.sayAs(me(3), { room: 1, text: 'a lost key' })
+  assert.deepEqual([asked()![0]!.open, asked()![0]!.answered], [[], now.t])
+  chat.say(room, { text: 'and now?' })
+  assert.equal(asked(), undefined)
+  chat.sayAs(me(2), { room: 1, text: 'Pip?', ask: ['Pip'] }); chat.changeRoom(room, { remove: [3] })
+  assert.equal(asked(), undefined, 'nobody waits for one who left')
+})
+
+test('words that are taken back call off what was asked because of them, and bring it back with them', () => {
+  const { chat, me, last, room } = world(), notes = (id: number) => chat.next(me(id), 0, 0).events.filter((e) => e.kind === 'answer').map((e) => [e.text, e.wakes])
+  chat.say(room, { text: 'why is it red?' })
+  const mine = chat.words(room).at(-1)!.id
+  chat.sayAs(me(2), { room: 1, text: 'do you know?', ask: ['Alba', 'Pip'] })
+  chat.sayAs(me(1), { room: 1, text: 'no' })
+  chat.takeBack(mine)
+  assert.deepEqual([notes(1), notes(3)], [[], [['In "kitchen": your person took back what "Moss" asked you about. It needs no answer any more.', false]]])
+  chat.sayAs(me(3), { room: 1, text: 'a lost key' })
+  assert.equal(last(2).calls, undefined, 'nobody is woken for it')
+  chat.bringBack(mine)
+  assert.deepEqual(notes(3).at(-1), ['In "kitchen": your person wants an answer after all to what "Moss" asked you about. Answer it there.', true])
+  chat.sayAs(me(3), { room: 1, text: 'a lost key, as I said' })
+  assert.equal(last(2).calls, 'back')
+})
