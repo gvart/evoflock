@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fakePacks } from './fixtures/packs.ts'
-import { checkNpmLock, checkReport, makePackages, readWant } from '../src/shared-packages.ts'
+import { checkDebs, checkNpmLock, checkReport, makePackages, readWant } from '../src/shared-packages.ts'
 
 const DAY = 86_400_000
 /** A home whose container is a pretended npm and pip: it does what the scripts say with files from here. */
 function home(o: { on?: string; dir?: string } = {}) {
   const root = o.dir ?? mkdtempSync(join(tmpdir(), 'packs-')), lives = new Map([[1, 1], [2, 1], [3, 1]]), t = { now: 1e12 }
-  const { fetch, ran, npm } = fakePacks(o)
+  const { fetch, ran, npm, debian } = fakePacks(o)
   const p = makePackages({ dir: join(root, 'data'), at: join(root, 'packages'), now: () => t.now, on: o.on ?? 'x64', life: (id) => lives.get(id) ?? null, fetch })
-  return { root, p, ran, lives, t, npm, at: (k: string, id: string, f = '') => join(root, 'packages', k, id, f) }
+  return { root, p, ran, lives, t, npm, debian, at: (k: string, id: string, f = '') => join(root, 'packages', k, id, f) }
 }
 
 test('only names and versions can be asked for', () => {
@@ -21,6 +21,28 @@ test('only names and versions can be asked for', () => {
   for (const x of ['https://evil.example/x.tgz', 'git+ssh://a/b', '../x', 'x@npm:evil', 'x@file:/etc', 'a b', '-g', "x';rm -rf /", 'x@$(id)', 'x@beta']) assert.throws(() => readWant({ npm: [x] }), /no package of npm/, x)
   for (const x of ['--index-url=https://evil.example', 'x @ https://evil.example/x.whl', './x', '-r/etc/passwd', "x';id;'", 'x==$(id)']) assert.throws(() => readWant({ python: [x] }), /no package of PyPI/, x)
   assert.throws(() => readWant({}), /say which/); assert.throws(() => readWant({ npm: ['a@1.0.0', 'a@2.0.0'] }), /only once/)
+})
+test('the browser is asked for alone, and only what Debian has is kept', () => {
+  assert.deepEqual(readWant({ browser: true }), { browser: ['chromium'] }); assert.deepEqual(readWant({ browser: ['chromium'] }), { browser: ['chromium'] })
+  for (const x of ['firefox', ['firefox'], ['chromium', 'x'], 1]) assert.throws(() => readWant({ browser: x }), /true or left out/)
+  assert.throws(() => readWant({ browser: true, npm: ['a'] }), /alone/); assert.throws(() => readWant({ browser: false }), /say which/)
+  assert.throws(() => checkDebs('libnss3 1 ' + 'a'.repeat(64)), /can’t be read/); assert.throws(() => checkDebs(`chromium 1 ${'a'.repeat(64)}\nx $(id) y`), /can’t be read/)
+})
+test('the browser is fetched once, and a newer one takes its place after a month, while the old one still works', async () => {
+  const h = home(), w = readWant({ browser: true }), old = (await h.p.fetch(1, w)).ready![0]!
+  assert.deepEqual([old.kind, old.top, old.more], ['browser', [{ name: 'chromium', version: '156.0.1-1~deb12u1' }], 1]); assert.ok(existsSync(h.at('browser', old.id, 'browser/chromium/chromium')))
+  assert.equal((await h.p.fetch(2, w)).ready![0]!.id, old.id); assert.equal(h.ran.length, 1)
+  const settled = async () => { for (let i = 0; i < 200 && h.p.list().busy.length; i++) await new Promise((ok) => setTimeout(ok, 5)) }
+  h.t.now += 31 * DAY
+  const same = h.p.look(1, w); assert.deepEqual([same.whole, same.busy, same.ready![0]!.id], [true, false, old.id]); await settled()
+  assert.equal(h.ran.length, 2); assert.equal(h.p.look(1, w).ready![0]!.id, old.id, 'there was no newer one'); await settled(); assert.equal(h.ran.length, 2)
+  h.t.now += 31 * DAY; h.debian.version = '157.0.1-1'; h.p.look(1, w); await settled()
+  assert.equal(h.p.look(1, w).ready![0]!.top[0]!.version, '157.0.1-1')
+  assert.deepEqual(h.p.list().sets.map((s) => [s.top[0]!.version, s.by.map((b) => b.creature)]).sort(), [['156.0.1-1~deb12u1', [2]], ['157.0.1-1', [1]]]); assert.ok(existsSync(h.at('browser', old.id)), 'the other one still has it')
+  // one that can't be reached is tried again the next day, and nobody hears of it
+  h.t.now += 31 * DAY; h.npm.fail = 'Could not resolve'; h.p.look(1, w); await settled(); const n = h.ran.length
+  assert.equal(h.p.look(1, w).whole, true); await settled(); assert.equal(h.ran.length, n)
+  h.p.look(2, w); h.p.tidy(); h.t.now += 31 * DAY; h.p.tidy(); assert.equal(existsSync(h.at('browser', old.id)), false)
 })
 test('what comes from another place, has no checksum or would be built is refused', () => {
   const lock = (p: object) => JSON.stringify({ packages: { '': {}, 'node_modules/a': p } })

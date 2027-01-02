@@ -89,6 +89,8 @@ export const NEWS: readonly New[] = [
     text: "The YouTube connection can put your last videos side by side, each in its own first days, with what is usual for the channel. Look at that before you choose the next video; connection_guide has it." },
   { id: "timeline-file", from: [459], when: (h) => h.films, tools: ["timeline_file"],
     text: "timeline_file hands a film over for DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and your person gets one zip with timeline, files and subtitles. It makes subtitles alone too, also from the times ElevenLabs gives with a voice." },
+  { id: "browser", from: [999], when: (h) => h.commands && h.person, tools: ["use_packages.browser"],
+    text: "use_packages can also bring a browser, Chromium, when you live in a container: to look at a page, or to try something you built as people see it. It is large, so your person is asked once for the home. Without the internet it opens only your own pages." },
 ];
 
 /** state: the ids of what it was told, as a list */
