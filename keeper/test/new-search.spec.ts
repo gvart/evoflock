@@ -147,6 +147,9 @@ test('a ticket is found by its key and by its title, once, and a new project by 
   await field(page).fill('candles')
   await expect(box(page).getByRole('status')).toHaveText(/\d+ found/)
   await expect(box(page).getByText('Buy the candles')).toHaveCount(1)
+  // the project that is called so stands above the agents that work on it
+  await field(page).fill('lantern')
+  await expect.poll(() => box(page).getByRole('group').evaluateAll((l) => l.map((g) => g.querySelector('[id]')?.textContent || g.getAttribute('aria-label')).filter((x) => ['Work', 'Agents'].includes(x!)))).toEqual(['Work', 'Agents'])
   await field(page).fill('new project')
   await expect(row(page, /^New project/)).toHaveAttribute('aria-selected', 'true')
   await field(page).fill(key)

@@ -34,7 +34,7 @@ async function ownOf(cx, c) {
   try { const id = (await get(`/whiteboards/own/${c.id}`)).whiteboard.id, room = placeSub(cx); cx.go('whiteboards', { sub: room === null ? id : ['in', room, id] }) } catch (err) { fail(err) }
 }
 /** So many shared ones are cards; of more, the newest are, and the others stand under them as lines. */
-const CARDS = 12, NEWEST = 3
+const CARDS = 12, NEWEST = 3, FEW_EMPTY = 4
 const said = (l) => (l.length > 3 ? `${l.slice(0, 2).join(', ')} and ${l.length - 2} more` : l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] ?? '')
 const face = (id, w) => creature(byId(id) ?? { id }, w)
 const faces = (b) => html`<span class="wbfc" aria-hidden="true">${b.members.slice(0, 4).map((m) => html`<i key=${m.creature}>${face(m.creature, 24)}</i>`)}</span>`
@@ -93,12 +93,14 @@ function list(cx) {
   const without = (one_ ? [one_] : room === null ? living() : []).filter((c) => cx.data.agents.some((a) => a.id === c.id) && !own.some((b) => b.own === c.id))
   const fresh = html`<button type="button" class="btn pri" onclick=${() => make(cx)}>New whiteboard</button>`, ownOnes = own.length || without.length
   const none = without.map((c) => html`<li key=${`o${c.id}`}><button type="button" class="wbrl" onclick=${() => ownOf(cx, c)}>${creature(c, 26)}<b>${nameOf(c)}’s own</b><span>Nothing on it yet</span>${icon('next', 16)}</button></li>`)
+  // many empty ones are one line, and open from there
+  const folded = none.length > FEW_EMPTY && !cx.state.empties ? [html`<li key="empties"><button type="button" class="wbrl" aria-expanded="false" onclick=${() => { const l = document.activeElement?.closest('ul'), at = l?.children.length; cx.set({ empties: true }); requestAnimationFrame(() => l?.children[at - 1]?.querySelector('button')?.focus()) }}><span class="wbrf" aria-hidden="true">${without.slice(0, 3).map((c) => creature(c, 26))}</span><b>${own.length ? `${none.length} more` : `All ${none.length}`}</b><span>Nothing on them yet</span>${icon('M5 7.500l5 5 5-5', 16)}</button></li>`] : none
   // in the place of one agent its own whiteboard is a card like the others; of everybody they are lines
   const cards = one_ && !closed ? [...shared, ...own] : shared, big = cards.length > CARDS ? cards.slice(0, NEWEST) : cards, rest = cards.slice(big.length), lines = one_ ? [] : own
   return html`<div class="mainx wbl"><h1 class="vh">Whiteboards</h1>
 <div class="wblh">${put.length ? seg([[false, `Open ${all.length}`], [true, `Archived ${put.length}`]].map(([v, name]) => ({ name, on: closed === v, onclick: () => cx.set({ closed: v, more: null }) })), 'Which whiteboards') : html`<p class="sm">${p ? (one_ ? `Where ${p.name} works things out, alone or with you.` : `Where you and ${p.name} work things out together.`) : 'Where you and your agents work things out together: plans, diagrams, documents, pictures.'}</p>`}${shared.length || (one_ && ownOnes) ? fresh : ''}</div>
 ${cards.length || (one_ && !closed && ownOnes) ? html`${big.length ? html`<ul class="wbgr" aria-label=${closed ? 'Archived whiteboards' : 'Whiteboards'}>${big.map((b) => card(cx, b))}</ul>` : ''}${rest.length ? html`<ul class="wbls" aria-label=${closed ? 'More archived whiteboards' : 'More whiteboards'}>${rest.map((b) => line(cx, b))}</ul>` : ''}` : empty('No whiteboard yet', 'Make one, put agents on it, and ask them for a plan, a diagram or a draft. You see them work, comment on what they make, and say when it is good.', fresh)}
-${!closed && (lines.length || none.length) ? html`${one_ ? '' : html`<h2 class="h2">Each agent’s own</h2><p class="sm wbol">A whiteboard only that agent and you see: where it keeps what it works out for itself.</p>`}<ul class="wbls" aria-label="Each agent’s own whiteboard">${lines.map((b) => line(cx, b))}${none}</ul>` : ''}
+${!closed && (lines.length || none.length) ? html`${one_ ? '' : html`<h2 class="h2">Each agent’s own</h2><p class="sm wbol">A whiteboard only that agent and you see: where it keeps what it works out for itself.</p>`}<ul class="wbls" aria-label="Each agent’s own whiteboard">${lines.map((b) => line(cx, b))}${folded}</ul>` : ''}
 ${p && has('talk') && roomOf(room) && !roomOf(room).closed ? html`<form class="wbfo" onsubmit=${(e, f) => { e.preventDefault(); void askFor(cx, roomOf(room).id, f) }}><label class="vh" for="wbfq">Ask for a whiteboard</label><input id="wbfq" type="text" maxlength="4000" autocomplete="off" placeholder="Ask for a plan, a diagram or a draft"><button type="submit" class="rnd snb" aria-label="Ask" ?disabled=${!!cx.state.busy}>${icon('up', 21)}</button></form>` : ''}</div>`
 }
 /** An open one of a place stands beside the talk of that place, where there is room for both. */
