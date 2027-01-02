@@ -88,3 +88,7 @@
 .cnrs .k-mono, .cnrl .k-mono, .cnrp .k-mono { padding: 1px 6px; border-radius: var(--r-1); background: var(--raised); font-size: var(--fs-1) } .cnrp { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-2) }
 /* a sign-in that ended: the line carries its own button */
 .cnout { align-items: center; flex-wrap: wrap } .cnout > span { flex: 1; min-width: 24ch } .cnout > .btn { flex: none }
+/* what only the person can mend is amber; red stays for what is broken */
+.cnneed { color: var(--warn) }
+/* on a phone the repository's field has the whole width, and its button stands under it */
+@media (max-width: 520px) { .cnrf { flex-wrap: wrap } .cnrf > .fd { flex: 1 0 100% } }
