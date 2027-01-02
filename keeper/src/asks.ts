@@ -12,6 +12,17 @@ export type Ask = { id: string; creature: number; at: number; state: AskView['st
 export type AskAnswer = { asks?: Ask[]; /** the relay does not answer: calls may wait that are not in the list */ away?: true; one?: Ask; /** the service asks for one more yes before it does it: the question that waits for that */ next?: string; body?: string; /** a piece of a file of a call; data in base64 */ piece?: { name: string; size: number; data: string }; /** as RoleAnswer has it */ yours?: true }
 export type AskCommand = { do: 'ask-list' } | /** closes what needs no answer any more, as the person allowed it in another way; `asks` has them */ { do: 'ask-met' } | { do: 'ask-answer'; id: string; yes: unknown; why?: unknown; /** where the service itself lets the person choose */ choice?: unknown; /** a no to this one question only */ part?: unknown; /** `always`: a yes that holds until it is taken back; else for a day */ for?: unknown; /** with `always`, of one act: for this one, for all, or the everyday help for all */ scope?: unknown; /** of several that were asked for at once: only these */ acts?: unknown } | { do: 'ask-body'; id: string } | /** a piece of a file, from that byte on */ { do: 'ask-file'; id: string; n: number; from: number }
 
+/** Told to whoever asked, once and when it happens: that its question lapsed, and that something is wrong with what went out after a yes. Otherwise it waits for an answer that never comes, or believes that it is out. */
+export function tellLate(asks: Ask[], chat: { tellsOnce(id: string): boolean; tellAnswer(creature: number, text: string, wakes: boolean): void }): void {
+  for (const a of asks) {
+    if (!('call' in a) || !(a.call.lapsed || a.call.trouble) || !chat.tellsOnce(a.id)) continue
+    const { call: c } = a, titled = c.shown?.lines.find((l) => /^(title|text|subject)$/i.test(l.name))?.value.split('\n')[0]!.slice(0, 120), what = `${c.shown?.tool ?? `${c.method} ${c.path.slice(0, 200)}`} with ${c.connection.name}${titled ? `, ${JSON.stringify(titled)}` : ''} (${a.id})`
+    chat.tellAnswer(a.creature, c.trouble
+      ? `Something you sent out after a yes is not as it should be now: ${what}. ${c.trouble[0]!.toUpperCase()}${c.trouble.slice(1)}. Look at it yourself first. If you sent it out for a step of a project, take that step back with project_check, do take_back, and say what is wrong, so that it is made right. Nothing goes out again by itself: what you send anew waits for a new yes.`
+      : `Your question was not answered: ${what}. ${c.say![0]!.toUpperCase()}${c.say!.slice(1)}, so it was not done, and it waits no more. If it is still wanted, ask again; for a step of a project that you send out, do that or send it back.`, true)
+  }
+}
+
 const LIST_MS = 3000, YES_MS = 60_000
 const ofCall = (v: AskView): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, call: v })
 const ofGrant = (v: AccessAsk): Ask => ({ id: v.id, creature: v.creature, at: v.at, state: v.state, answeredAt: v.answeredAt, say: v.say, grant: v })

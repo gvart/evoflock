@@ -304,6 +304,14 @@ export const YOUTUBE: Tool[] = [
       const when = planned(a, at)
       return { channel: line('Channel', String((await channel(at)).snippet?.title ?? '')), title: null, visibility: [...line('Title', String(a.title)), ...line('Seen by', when === null ? WHO[String(a.visibility ?? 'private')]! : `${fromThen(when, at)}. Until then only you`)], publish_at: null, made_with_ai: line('Made with AI', a.made_with_ai ? 'Yes, and YouTube is told' : 'No'), made_for_kids: line('Made for children', a.made_for_kids ? 'Yes' : 'No') }
     },
+    async after(a, got, at) {
+      const v = (await get(at, '/videos', { part: 'status', id: String(got.id) })).items as Obj[] | undefined, s = v?.[0]?.status as Obj | undefined
+      if (!Array.isArray(v)) throw new Refused(502, 'YouTube’s answer cannot be read')
+      if (!v.length || s?.uploadStatus === 'deleted') return 'it is not on YouTube any more: YouTube or your person took it down'
+      if (s?.uploadStatus === 'rejected') return `YouTube turned it down${s.rejectionReason ? `: ${s.rejectionReason}` : ''}`
+      if (s?.uploadStatus === 'failed') return `YouTube could not use the file${s.failureReason ? `: ${s.failureReason}` : ''}`
+      return /* where YouTube made it private at once, that was said then */ s?.privacyStatus === 'private' && (got.everyone_sees_it_from !== undefined || got.visibility === 'public') ? 'nobody but your person can see it, though it was to be public by now: YouTube or your person set it to private. A new upload may end the same, so ask your person first' : null
+    },
     async run(a, at, files) {
       const { video, picture } = check(a, files), when = planned(a, at, true), late = when === null && a.publish_at !== undefined, asked = when !== null ? 'private' : late ? 'public' : String(a.visibility ?? 'private')
       const v = await send(at, { snippet: { title: a.title, description: a.description ?? '', ...(a.tags ? { tags: a.tags } : {}) }, status: { privacyStatus: asked, ...(when === null ? {} : { publishAt: new Date(when).toISOString() }), selfDeclaredMadeForKids: a.made_for_kids, containsSyntheticMedia: a.made_with_ai } }, video)

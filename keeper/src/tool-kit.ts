@@ -36,6 +36,8 @@ export type Tool = {
   /** each use waits for a yes, also where the connection may be used without one: what it does is seen by everyone */ always?: true
   /** how far whoever calls may go with what these inputs name, such as one project: the stricter of this and of what the connection says holds */ may?(a: Record<string, unknown>, at: At): Promise<May>
   run(a: Record<string, unknown>, at: At, files: File[]): Promise<Result>
+  /** Looks at what it sent out some time later: what is wrong with it now, in words, or null. `got` is what it answered then. */
+  after?(a: Record<string, unknown>, got: Record<string, unknown>, at: At): Promise<string | null>
   /** For the person: what stands in the place of an input that says little by itself, such as an id. null leaves one out. */
   shows?(a: Record<string, unknown>, at: At, files: File[]): Promise<Record<string, string | Line[] | null>>
 }

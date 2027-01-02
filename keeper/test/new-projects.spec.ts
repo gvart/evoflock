@@ -482,6 +482,22 @@ for (const theme of ['dark', 'light']) test(`a project without an end on a phone
   expect(wrong).toEqual([])
 })
 
+test('how often a team that was handed a channel begins something new: read and chosen on its page', async ({ page }) => {
+  for (const p of work.projects.list()) if (!['done', 'ended'].includes(p.state)) work.projects.end(p.id)
+  const name = 'Tides on three services', { id } = work.projects.create({ name, about: 'Grow the channel about tides', team: [1, 2, 3], lead: 1, mostWeek: 0.25, handsOff: true, roles: { 1: 'operator', 2: 'builder', 3: 'checker' }, endless: true, rhythm: { zone: 'UTC', out: 3 } })
+  work.step(1, 'plan', { ...numberOf(1, name), steps: [{ title: 'Why tides turn', who: 'Moss' }, { title: 'The lowest tide', who: 'Moss' }] })
+  const wrong = await enter(page, `#/projects/${id}/plan`)
+  await expect(page.locator('.nec')).toContainText('up to 3 new things a week')
+  await shot(page, 'pace')
+  expect([await cramped(page, false), await pale(page)]).toEqual([[], []])
+  await choose(page, 'Begins', 'one new thing a day')
+  await expect.poll(() => work.projects.get(id).endless!.rhythm.out).toBe(7)
+  await choose(page, 'Begins', 'the next as soon as one is done')
+  await expect.poll(() => work.projects.get(id).endless!.rhythm.out).toBe(undefined)
+  expect(wrong).toEqual([])
+  work.projects.end(id)
+})
+
 test('a project that a team runs by itself: tickets by where they are, the team by role, where you are asked, and what it decided', async ({ page }) => {
   for (const p of work.projects.list()) if (!['done', 'ended'].includes(p.state)) work.projects.end(p.id)
   const name = 'Keep the shop healthy', { id } = work.projects.create({ name, about: 'Keep the shop running and make it better', team: [1, 2, 3], lead: 1, mostWeek: 0.25, handsOff: true, involve: ['Ask me before anything costs money each month'], roles: { 1: 'operator', 2: 'builder', 3: 'checker' }, page: { repo: 'ada/shop', places: [{ name: 'Production', url: 'https://shop.example' }] } })

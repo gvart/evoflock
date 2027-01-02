@@ -48,7 +48,7 @@ export type StepView = { /** when it was put away from the board, as one that is
   /** the pull request that carries its work, as owner/project#12, */ pull: string | null; /** and the commit of it that was checked */ commit: string | null
 }
 /** A project without an end: when the one in charge takes it up, and on which day of the week it reports, at the same time. A week of its limits goes from one report to the next. */
-export type Rhythm = Repeat & { report: Day }
+export type Rhythm = Repeat & { report: Day; /** in a team it was handed to: at most so many new things are begun in a week, spread over it. Without it the next begins as soon as the one before is done */ out?: number }
 export type Helped = 'yes' | 'no' | 'unclear'
 /** One week of it: what came of it, counted here, and what the one in charge says about it (null: not written yet). */
 /** What happened in a project since its person last looked. Tickets by their id. */
@@ -173,7 +173,7 @@ const COLUMNS: [table: string, name: string, type: string][] = [
   ['steps', 'priority', 'TEXT'], ['steps', 'col', 'TEXT'],
   /* it looks whether a way back worked: who is told if not; null: whoever sent it out */ ['looks', 'back_by', 'INTEGER'], ['looks', 'back_life', 'INTEGER'], /* how often somebody was told that it does not answer */ ['looks', 'told', 'INTEGER NOT NULL DEFAULT 0'],
   /* a day it has to be done by, that cannot move, and why; and how far that was told */ ['steps', 'due', 'TEXT'], /* put away from the board: when; below 0: brought back then */ ['steps', 'away', 'INTEGER'], /* one that comes back: how often, which round it is at, and the day of the next */ ['steps', 'again', 'TEXT'], ['steps', 'round', 'INTEGER NOT NULL DEFAULT 1'], ['steps', 'next_on', 'TEXT'], ['steps', 'due_why', 'TEXT'], ['steps', 'due_told', 'INTEGER NOT NULL DEFAULT 0'], /* put aside for somebody outside the project: who */ ['steps', 'outside', 'TEXT'],
-  ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
+  ['steps', 'hope', 'TEXT'], ['steps', 'helped', 'TEXT'], ['steps', 'helped_at', 'INTEGER'], ['steps', 'learned', 'TEXT'], ['steps', 'look_at', 'INTEGER'], /* when whoever sent it out was asked to look */ ['steps', 'look_asked', 'INTEGER'], /* when it was begun from the list of one without an end */ ['steps', 'begun_at', 'INTEGER'], /* in which order they are tried */ ['steps', 'place', 'REAL NOT NULL DEFAULT 0'],
 ]
 type Row = Record<string, unknown>
 type Project = { budget: number | null; coin: string | null; paid_before: number; checked_ok: number; queue_at: number | null; looked_at: number | null; lost: string | null; overview_asks: number; overview_want: string | null; want_by: number | null; want_life: number | null; want_at: number | null; code: string | null; columns: string | null; overview: string | null; overview_was: string | null; overview_by: number | null; overview_life: number | null; overview_at: number | null; page: string | null; hands_off: number; involve: string; id: number; name: string; about: string; lead: number; lead_life: number; most: number | null; most_week: number | null; most_hours: number | null; show: 'each' | 'end'; state: ProjectState; why: 'person' | 'money' | null; planned_at: number | null; room: number; created_at: number; started_at: number | null; ended_at: number | null; changed_at: number; plan: number; own: number; gives: string | null; files: string; seen_at: number; endless: number; rhythm: string | null; turn_at: number | null; report_at: number | null; week_from: number }
@@ -267,13 +267,15 @@ const over = (s: Step) => s.state === 'done' || s.state === 'dropped'
 function rhythmOf(v: unknown, had: Rhythm | null): Rhythm {
   if (v !== undefined && !isObj(v)) throw new No('rhythm must be an object')
   const o = (v ?? {}) as Row
-  only(o, ['days', 'time', 'zone', 'report'])
+  only(o, ['days', 'time', 'zone', 'report', 'out'])
+  const out = o.out === undefined ? had?.out : o.out ?? undefined
+  if (out !== undefined && !(Number.isSafeInteger(out) && (out as number) >= 1 && (out as number) <= 50)) throw new No('out must be a whole number from 1 to 50: how many new things are begun in a week at most')
   const days = o.days ?? had?.days ?? DAYS.slice(0, 5), time = o.time ?? had?.time ?? '09:00', zone = o.zone ?? had?.zone ?? 'UTC', report = o.report ?? had?.report ?? 'mon'
   if (!Array.isArray(days) || !days.length || !days.every((d) => DAYS.includes(d as Day))) throw new No(`days must be one or more of ${DAYS.join(', ')}`)
   if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new No('time must be a time such as 09:00')
   if (!isZone(zone)) throw new No('no such time zone')
   if (!DAYS.includes(report as Day)) throw new No(`report must be one of ${DAYS.join(', ')}`)
-  return { days: DAYS.filter((d) => days.includes(d)), time, zone, report: report as Day }
+  return { days: DAYS.filter((d) => days.includes(d)), time, zone, report: report as Day, ...(out === undefined ? {} : { out: out as number }) }
 }
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
 const cents = (n: number) => Math.round(n * 100) / 100
@@ -774,8 +776,8 @@ export class Projects {
       const all = this.steps(p), lead = leadOf(p)
       const ahead = all.filter((s) => this.onlyYes(s)).length
       if (ahead >= MAX_AHEAD || all.some((s) => !over(s) && !this.onlyYes(s) && (s.station !== null || ['ready', 'working', 'asks', 'shown', 'stuck'].includes(s.state)))) return
-      const next = all.filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n)[0]
-      if (next && lead && !same(doer(next), lead)) { this.hand(p, next, by, 'step', null, quiet); this.note(p, null, 'gave', next, this.nameIn(p, doer(next))) }
+      const next = this.upNext(p)
+      if (next && lead && !same(doer(next), lead)) { if (this.heldUntil(p) > this.now()) return; this.begun(next); this.hand(p, next, by, 'step', null, quiet); this.note(p, null, 'gave', next, this.nameIn(p, doer(next))) }
       else if (!ahead && by === null && !quiet && lead && all.some((s) => s.state === 'done') && this.workingOn(lead)?.project !== p.id) this.tell(p, lead, 'turn', { wakes: true })
       return
     }
@@ -787,6 +789,29 @@ export class Projects {
       this.note(p, null, 'done')
       if (!quiet) for (const l of this.team(p)) this.tell(p, l, 'done', { /* who handed it over was asked nothing on the way, so somebody says that it is there */ wakes: p.hands_off === 1 && same(l, leadOf(p)) })
     }
+  }
+  /** The next on the list of one without an end that can begin. */
+  private upNext(p: Project): Step | undefined { return this.steps(p).filter((s) => s.state === 'waits' && s.lab === null && s.aside === null && this.restsOn(s).every(over)).sort((a, b) => a.place - b.place || a.n - b.n)[0] }
+  /** Until when its pace lets nothing new begin; 0 when it has none, or may. What was dropped does not count. */
+  private heldUntil(p: Project): number {
+    const most = p.endless && p.hands_off === 1 ? (JSON.parse(p.rhythm!) as Rhythm).out : undefined
+    const last = most && this.one<{ at: number | null }>("SELECT max(begun_at) AS at FROM steps WHERE project = ? AND state <> 'dropped'", p.id)?.at
+    return most && last ? last + Math.floor(7 * DAY / most) : 0
+  }
+  private begun(s: Step): void { this.run('UPDATE steps SET begun_at = ? WHERE id = ?', this.now(), s.id) }
+  /** Said every minute: where a pace held the next one up, it begins once that is over. */
+  private paced(): void {
+    for (const { id } of this.all<{ id: number }>("SELECT id FROM projects WHERE state = 'running' AND endless = 1 AND hands_off = 1 AND json_extract(rhythm, '$.out') IS NOT NULL")) this.tx(() => this.unheld(id))
+  }
+  private unheld(id: number): void {
+    const p = this.project(id), next = p.state === 'running' && p.hands_off === 1 ? this.upNext(p) : undefined
+    if (next && !same(doer(next), leadOf(p)) && this.heldUntil(p) <= this.now()) this.advance(id, null)
+  }
+  /** In a team it was handed to: nothing is to be decided now, as the next ones are on the list and begin by themselves. */
+  private goesByItself(p: Project): boolean {
+    const next = p.hands_off === 1 ? this.upNext(p) : undefined
+    return next !== undefined && !same(doer(next), leadOf(p)) && (this.heldUntil(p) > this.now() || this.steps(p).filter((s) => this.onlyYes(s)).length >= MAX_AHEAD)
+      && !this.steps(p).some((s) => s.state === 'stuck' || (s.state === 'done' && s.look_at !== null && s.look_at <= this.now()))
   }
   /** Who waits for a yes of the owner now, such as for a post. */
   private asking: ReadonlySet<number> = new Set()
@@ -1560,6 +1585,8 @@ export class Projects {
         const r = rhythmOf(v.rhythm, JSON.parse(p.rhythm!) as Rhythm), now = this.now()
         this.run('UPDATE projects SET rhythm = ? WHERE id = ?', JSON.stringify(r), p.id)
         if (p.turn_at !== null) this.run('UPDATE projects SET turn_at = ?, report_at = ? WHERE id = ?', nextTime(r, now), nextTime({ ...r, days: [r.report] }, Math.max(now, p.week_from + FIRST_REPORT_MS)), p.id)
+        // another pace counts at once
+        this.unheld(p.id)
       }
       if (p.endless && !same(lead, leadOf(p))) {
         this.canLookAfter(lead)
@@ -1925,7 +1952,7 @@ export class Projects {
   /** What the one in charge has to know of a project without an end. */
   private endlessFor(p: Project, me: Life): Row {
     const r = JSON.parse(p.rhythm!) as Rhythm, u = this.used(p), owes = this.owes(p), last = this.reportsOf(p, 2).find((x) => x.text !== null), used = Math.max(0, p.most === null ? 0 : u.usd / p.most, p.most_week === null ? 0 : u.week / p.most_week, p.most_hours === null ? 0 : u.hours / p.most_hours)
-    return { days: r.days, time: r.time, zone: r.zone, nextTurn: iso(p.turn_at), nextReport: iso(p.report_at), ...this.counts(p), used: Math.round(used * 100) / 100, ...(owes && same(leadOf(p), me) ? { reportDue: { from: iso(owes.from), to: iso(owes.at), tried: owes.tried, helped: owes.helped } } : {}), ...(last ? { lastReport: this.chat().readableFor(me, last.text!) } : {}) }
+    return { days: r.days, time: r.time, zone: r.zone, nextTurn: iso(p.turn_at), nextReport: iso(p.report_at), ...(r.out === undefined ? {} : { pace: r.out, ...(this.heldUntil(p) > this.now() ? { nextBegins: iso(this.heldUntil(p))! } : {}) }), ...this.counts(p), used: Math.round(used * 100) / 100, ...(owes && same(leadOf(p), me) ? { reportDue: { from: iso(owes.from), to: iso(owes.at), tried: owes.tried, helped: owes.helped } } : {}), ...(last ? { lastReport: this.chat().readableFor(me, last.text!) } : {}) }
   }
   /** What the owner gave with a project it is in, or a result of it, also one from before it came. */
   lends(id: string, by: Life): string | null {
@@ -2288,7 +2315,11 @@ export class Projects {
         this.run('UPDATE steps SET given = given + 1 WHERE id = ?', s.id)
         this.pass(p, s, to, me, said)
         // whoever gives an idea to somebody wants it tried now
-        if (p.endless && s.state === 'waits' && !same(to, me)) this.hand(p, this.stepOf(p, s.id), me, 'step', said)
+        if (p.endless && s.state === 'waits' && !same(to, me)) {
+          const held = this.heldUntil(p)
+          if (held > this.now()) return say(`It is theirs, and begins by itself when its turn on the list comes, not before ${iso(held)}: at most ${(JSON.parse(p.rhythm!) as Rhythm).out} new things are begun in a week here.`)
+          this.begun(s); this.hand(p, this.stepOf(p, s.id), me, 'step', said)
+        }
         return say(to.creature === PERSON ? 'Your person is asked to do it.' : same(to, me) ? 'It is yours.' : 'They are told.')
       })
       case 'outcome': case 'order': case 'report': return this.tx(() => {
@@ -2413,6 +2444,7 @@ export class Projects {
   }
   /** Projects without an end: whoever is in charge is told when it is time to go on, and once a week that a report is due. */
   turns(): void {
+    this.paced()
     for (const { id } of this.all<Project>("SELECT id FROM projects WHERE endless = 1 AND state IN ('running', 'paused') AND (turn_at <= ?1 OR report_at <= ?1)", this.now())) this.tx(() => {
       const now = this.now()
       let p = this.project(id)
@@ -2435,7 +2467,7 @@ export class Projects {
       if (p.state !== 'running') return
       // who is at something in it goes on by itself
       if (report) this.tell(p, leadOf(p), 'report', { wakes: true })
-      else if (this.workingOn(leadOf(p))?.project !== id) this.tell(p, leadOf(p), 'turn', { wakes: true })
+      else if (!this.goesByItself(p) && this.workingOn(leadOf(p))?.project !== id) this.tell(p, leadOf(p), 'turn', { wakes: true })
       // whoever sends things out looks at how it runs, as often as the project is taken up
       // whoever sent something out reaches its numbers, and looks how it did; who is in charge hears what came of it, and sees to it when nothing did
       for (const s of this.all<Step>("SELECT * FROM steps WHERE project = ? AND state = 'done' AND look_at <= ? AND (look_asked IS NULL OR look_asked < look_at)", id, now)) {

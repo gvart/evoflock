@@ -26,6 +26,7 @@ import { addCreature, pathsOf } from '../../src/creatures.ts'
 import { jobForCreature } from '../../src/job-serve.ts'
 import { Jobs } from '../../src/jobs.ts'
 import { localWeb } from '../../src/local-web.ts'
+import { tellLate } from '../../src/asks.ts'
 import { keepOnTask, waitsForYou } from '../../src/on-task.ts'
 import { callForSteps, lookAfter, projectForCreature, tellDelivery } from '../../src/project-serve.ts'
 import { Projects } from '../../src/projects.ts'
@@ -137,7 +138,7 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
   const who = Object.fromEntries((Object.entries(names) as [N, number][]).map(([name, id]) => [name, creature(id, name)])) as Record<N, One>, all = Object.values(who) as One[]
   // as main-board.ts does it: one that comes for a task runs only while there is one
   const here = (c: One) => !tasks.includes(c.id) || jobs.calls({ creature: c.id, life: 1 }).work
-  const whoWaits = waitsForYou(async () => (await ask({ do: 'ask-list' })).ask, () => now.t)
+  const whoWaits = waitsForYou(async () => (await ask({ do: 'ask-list' })).ask, () => now.t, (l) => tellLate(l, chat))
   /** A minute of the whole home; who woke, with what they were told. `does`: what each does if it wakes now. */
   async function minute(does: Partial<Record<string, () => Promise<void>>> = {}, ms = MINUTE): Promise<Record<string, string>> {
     tick(ms)
@@ -166,5 +167,5 @@ export async function teamWorld<N extends string>(t: TestContext, x: X, now: { t
   const needs = async () => { const n = await call('GET', '/needs'), l = [...n.others, ...n.creatures.flatMap((c: any) => c.reasons.flatMap((r: any) => r.waits ?? []))] as any[]; if (process.env.PLAY) console.info('   WAITS', JSON.stringify(l.map((w) => [w.id, w.from, w.what, w.creature, w.text, w.project?.step])).slice(0, 2000)); return l }
   /** Presses on the only card there. */
   const press = async (what: string, b: object) => { const l = await needs(); assert.deepEqual(l.map((w) => w.what), [what]); await call('POST', `/needs/${l[0].id}`, b); return l[0] }
-  return { x, now, get base() { return base }, get cookie() { return cookie }, call, upload, who, minute, needs, press, restart, get projects() { return projects }, get jobs() { return jobs }, get chat() { return chat }, ask, dataOf }
+  return { x, now, signIn, get base() { return base }, get cookie() { return cookie }, call, upload, who, minute, needs, press, restart, get projects() { return projects }, get jobs() { return jobs }, get chat() { return chat }, ask, dataOf }
 }
