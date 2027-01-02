@@ -79,10 +79,16 @@ export const NEWS: readonly New[] = [
     text: "propose_screen proposes a screen for your person's app, made of the app's own lists and boards: their agents, their work, what waits for them, their projects, in the menu, with every agent or on every project. It stands in your conversation as a card; they try it, keep it or leave it. Use it when they ask for another view of their home or clearly miss one." },
   { id: "large-files", from: [445], when: (h) => h.person,
     text: "A file you send, hand in or give along can have up to 1 GB now, before it was 100 MB. A long film goes whole and in its full quality: no need to cut it in parts or to make it smaller for that." },
+  { id: "propose-arrangement", from: [450], when: (h) => h.person, tools: ["propose_arrangement", "propose_arrangement.name", "propose_arrangement.text", "propose_arrangement.menu", "propose_arrangement.home", "propose_arrangement.first", "propose_arrangement.first=front", "propose_arrangement.first=work", "propose_arrangement.first=agents", "propose_arrangement.first=projects", "propose_arrangement.first=talk", "propose_arrangement.first=whiteboards"],
+    text: "propose_arrangement proposes another order for your person's app: what comes first or is hidden in the side menu and on Home, and the page the app opens on. It stands in your conversation as a card; they try it, keep it or leave it. Use it when they ask for it or clearly never use a part." },
   { id: "forms", from: [451], when: (h) => connected(h, /^ElevenLabs$/), tools: ["connection_use.form", "connection_use.form_files"],
     text: "You can make a voice at ElevenLabs from a recording your person gave you of themselves, for when they say “use my voice”, and get the time of each letter of a spoken text for subtitles: connection_guide says how. For any service that wants a form with files, connection_use now takes its fields and files directly." },
   { id: "publish-at", from: [453], when: (h) => connected(h, /^(YouTube|Instagram and TikTok)$/), tools: [],
     text: "A video for YouTube, and a post for Instagram or TikTok, can now be planned: everyone sees it only from a time you name, and connection_guide shows how. So you can make several ahead, have the yes for each, and they come out one by one." },
+  { id: "side-by-side", from: [455], when: (h) => connected(h, /^YouTube$/), tools: [],
+    text: "The YouTube connection can put your last videos side by side, each in its own first days, with what is usual for the channel. Look at that before you choose the next video; connection_guide has it." },
+  { id: "timeline-file", from: [459], when: (h) => h.films, tools: ["timeline_file"],
+    text: "timeline_file hands a film over for DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and your person gets one zip with timeline, files and subtitles. It makes subtitles alone too, also from the times ElevenLabs gives with a voice." },
 ];
 
 /** state: the ids of what it was told, as a list */

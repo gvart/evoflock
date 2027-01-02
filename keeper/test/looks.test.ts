@@ -227,3 +227,13 @@ test('screens an agent proposes: only the app\'s own lists, never a page it wrot
   const kept = proposed(dir, CSS, file({ screens: [screen] }), { ...o, keep: true })
   assert.deepEqual([typeof kept.kept, readLooks(dir).list[0]!.screens![0]!.id, readLooks(dir).list[0]!.by, readLooks(dir).on], ['string', 'morning', { kind: 'agent', name: 'Pip' }, null])
 })
+
+test('an arrangement an agent proposes is checked like one from a file: what waits is never hidden', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'looks-')), o = { file: 'f2', from: 'Pip', keep: false, now: 7 }
+  const file = (arrange: unknown) => Buffer.from(JSON.stringify({ format: 'evoflock-look', v: 1, name: 'Work first', arrange }))
+  assert.deepEqual([proposed(dir, CSS, file({ menu: { order: ['work'] }, first: 'work' }), o).problems, proposed(dir, CSS, file({ menu: { order: ['work'] }, first: 'work' }), o).moves], [[], ['the menu', 'the first page']])
+  assert.match(proposed(dir, CSS, file({ home: { hide: ['waits'] } }), o).problems[0]!, /always stands on Home/)
+  assert.match(proposed(dir, CSS, file({ first: 'access' }), o).problems[0]!, /can open on one of/)
+  const kept = proposed(dir, CSS, file({ menu: { order: ['work'] } }), { ...o, keep: true })
+  assert.deepEqual([typeof kept.kept, readLooks(dir).list[0]!.arrange, readLooks(dir).list[0]!.look], ['string', { menu: { order: ['work'] } }, {}])
+})

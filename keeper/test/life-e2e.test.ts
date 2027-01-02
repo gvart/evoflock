@@ -104,7 +104,7 @@ test('a full life: set up, woken for one day, told its last wake, dies, is archi
     assert.equal(next.inheritedNote, 'It was a good day. Thank you.')
     assert.equal(existsSync(join(e.dataDir, 'brain.db')), false, 'a fresh brain')
     assert.equal((await api('GET', '/api/now')).creature.lifeId, 2)
-    // the new one is listed once it has a brain
-    assert.deepEqual((await api('GET', '/api/lives')).lives.map((x: any) => [x.lifeId, x.alive]), [[1, false]])
+    // the new one is listed at once, also before it has a brain: its days are known
+    assert.deepEqual((await api('GET', '/api/lives')).lives.map((x: any) => [x.lifeId, x.alive]), [[2, true], [1, false]])
   } finally { await web.close() }
 })

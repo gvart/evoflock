@@ -60,8 +60,8 @@ ${n ? html`<a class="btn pri sgo" href=${cx.href('files', { sub: p.id })}>${n ==
 /** What it does with others has a page of its own: from here you get there. */
 const together = (cx) => (cx.data?.team.length ? html`<h2 class="lab spg">With others</h2>${cx.data.team.slice(0, 6).map((p) => html`<a key=${`t${p.id}`} class="rw spj" href=${cx.href('projects', { sub: p.id })}><span class="spi" aria-hidden="true">${icon('people', 16)}</span><span class="el"><b>${p.name}</b><span class="sf el">${p.state === 'done' ? 'done' : p.state === 'ended' ? 'ended early' : p.endless ? `${p.endless.tried} tried, ${p.endless.helped} helped` : p.of ? `${p.done} of ${p.of} steps done` : 'being planned'}</span></span><span class="sm"></span></a>`)}` : '')
 function nothing(cx) {
-  const goal = house.now?.goals?.find((g) => g.status === 'active')
-  return html`<section class="stc"><div class="std"><h2>Nothing of its own yet</h2><p>${goal ? html`${nameOf(cx.creature)} works on “${goal.text}”. ` : ''}The first folder it makes for something shows up here.</p><a class="btn" href=${cx.href('wake')}>See its days</a>${together(cx)}</div></section>`
+  const over = cx.creature?.alive === false, goal = over ? null : house.now?.goals?.find((g) => g.status === 'active')
+  return html`<section class="stc"><div class="std"><h2>${over ? 'Nothing of its own' : 'Nothing of its own yet'}</h2><p>${goal ? html`${nameOf(cx.creature)} works on “${goal.text}”. ` : ''}${over ? 'It made no folder for anything.' : 'The first folder it makes for something shows up here.'}</p>${over ? html`<a class="btn" href=${cx.href('lives', { sub: [cx.creature.id, cx.creature.lifeId] })}>Look back at its life</a>` : html`<a class="btn" href=${cx.href('wake')}>See its days</a>`}${together(cx)}</div></section>`
 }
 
 let page = null

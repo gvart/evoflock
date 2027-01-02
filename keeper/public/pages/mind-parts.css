@@ -2,6 +2,7 @@
 /* the line round the body and the circles, in both looks */
 :root { --scan-edge: #2F7F9F }
 .mdg { flex: 1 0 auto; display: grid; grid-template-columns: 230px minmax(0, 1fr) 340px; gap: var(--sp-6); height: 100%; min-height: 660px; padding: var(--sp-5) var(--side) 0 }
+:root:not(.m) .mdg.two { grid-template-columns: 230px minmax(0, 1fr) } .mdg.two > .pn { display: none }
 .mdl, .mdc { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .mdl h1 { font-size: var(--fs-6); font-weight: var(--fw-3); letter-spacing: -.025em; line-height: 1.1; overflow-wrap: anywhere }
 .mdl > p:first-of-type { margin: var(--sp-2) 0 var(--sp-3); min-height: 72px; font-size: var(--fs-3); line-height: 1.4; color: var(--t2) }
@@ -47,6 +48,8 @@
 .mv3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-5); margin-top: 2px } .mv3 .rw { --c: minmax(0, 1fr); --h: 58px; border: 0; align-content: center } .mv3 .sf { font-size: var(--fs-3) }
 .mno { margin-top: var(--sp-1); font-size: var(--fs-2); color: var(--t2) }
 
+/* beside the menu the picture keeps enough room for its words */
+@media (max-width: 1439px) { :root:not(.m) .mdg:not(.two) { grid-template-columns: 210px minmax(0, 1fr) 272px; gap: var(--sp-5) } }
 @media (max-width: 1239px) { :root:not(.m) .mdg { grid-template-columns: 210px minmax(0, 1fr) 264px; gap: var(--sp-5) } :root:not(.m) .mft { flex-wrap: wrap } :root:not(.m) .mdl .ch { padding: 0 var(--sp-2) } :root:not(.m) .stg:has(> .sg) .pic1 { top: 58px } :root:not(.m) .stg:has(> .sg) .bod { width: min(100cqw - 16px, 100cqh - 68px) } }
 .m .mdt { padding: var(--sp-4) var(--side) 0 } .m .stg { flex: none; min-height: 0; max-height: none; aspect-ratio: 1; margin: 0 -8px } .m .stg.ls { aspect-ratio: auto; height: 460px } .m .lst { top: 0; padding: var(--sp-2) var(--sp-3) }
 .m .pn { padding: 0; overflow: visible } .m .mft > div { width: calc(100% + 40px); margin: 0 -16px; padding: 0 var(--sp-3) } .m .mft > .fd { flex: 1 1 100%; width: 100%; margin: 0 }

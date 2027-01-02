@@ -383,6 +383,18 @@ test('a screen an agent proposes: written by its engine from plain choices, sent
   assert.deepEqual([kept.looks.on, kept.looks.list.at(-1).by, kept.looks.list.at(-1).screens[0].id, kept.looks.list.at(-1).reads], [null, { kind: 'agent', name: 'Pip' }, 'morning-round', ['your agents', 'what waits for you']])
 })
 
+test('an arrangement an agent proposes: only names the app knows, sent as a file, and kept by the home only when the person says so', async () => {
+  const one = (await w.call('GET', '')).rooms.find((r: any) => r.kind === 'one' && r.creature === 3).id
+  assert.match((await pip.use('propose_arrangement', { name: 'Nothing', text: 'x', menu: { order: [] } })).text, /moves nothing/)
+  assert.match((await pip.use('propose_arrangement', { name: 'Work first', text: 'Everything comes first, as you open it most.', menu: { order: ['work', 'agents'], hide: ['guide'] }, home: { order: ['agents'] }, first: 'work' })).text, /^proposed as a card/)
+  const m = (await w.call('GET', `/rooms/${one}/messages`)).messages.find((x: any) => x.text === 'Everything comes first, as you open it most.')
+  assert.equal(m.files[0].name, 'work-first-order.look')
+  const seen = await w.call('GET', `/files/${m.files[0].id}/look`)
+  assert.deepEqual([seen.name, seen.problems, seen.kept, seen.moves, seen.arrange.first, seen.arrange.menu.hide], ['Work first', [], null, ['the menu', 'Home', 'the first page'], 'work', ['guide']])
+  const kept = await w.call('POST', `/files/${m.files[0].id}/look`, {})
+  assert.deepEqual([kept.looks.on, kept.looks.list.at(-1).by, kept.looks.list.at(-1).moves], [null, { kind: 'agent', name: 'Pip' }, ['the menu', 'Home', 'the first page']])
+})
+
 test('refusals: no login, another origin, a file as JSON, a room for one on its own, a message its helper refuses', async () => {
   assert.equal((await fetch(`${w.base}/api/chat`)).status, 401)
   const bad = await fetch(`${w.base}/api/chat/files?name=x`, { method: 'POST', headers: { cookie: w.cookie, 'content-type': 'application/octet-stream', origin: 'http://evil.example' }, body: 'x' })

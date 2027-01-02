@@ -175,7 +175,12 @@ function drawMenu() {
 }
 
 // ---- pages
-const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${err.message}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
+/** What the house answers is a few words; on a page of its own it is a sentence. */
+const whole = (t) => { const s = String(t ?? '').trim(); return s && `${s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? '' : '.'}` }
+const Broken = (err, again) => html`<div class="none" role="alert"><h1>This page didn’t load</h1><p>${whole(err.message)}</p><button type="button" class="btn pri" onclick=${again}>Try again</button></div>`
+/** One that was only just made has no mind to read before it opens its eyes for the first time, and one whose life is over took its mind along. */
+const mindless = (c, err) => !!c && (!c.alive || c.state === 'waking') && (err.status === 503 || err.status === 409)
+const Mindless = (c) => c.alive ? html`<div class="none" role="status"><h1>${nameOf(c)} has not been awake yet</h1><p>What it thinks, learns and does stands here after it wakes for the first time.</p><a class="btn pri" href=${href('home', { c: c.id })}>See how it is</a></div>` : html`<div class="none" role="status"><h1>${nameOf(c)}’s life is over</h1><p>What it did day by day, and what it believed, stands in the look back at its life.</p><a class="btn pri" href=${c.lifeId == null ? href('lives') : href('lives', { sub: [c.id, c.lifeId] })}>Look back at its life</a></div>`
 const None = (words, to, go) => html`<div class="none"><h1>${words}</h1><p>It may have been moved or deleted.</p><a class="btn pri" href=${to}>${go}</a></div>`
 /** A page of a feature that is switched off: what it is, and the switch. */
 const Off = (f) => html`<div class="none"><span class="offp">${icon(f.icon, 34)}</span><h1>${f.name} is switched off</h1><p>${f.line} Everything in it is still there.</p><div class="tg"><button type="button" class="btn pri" onclick=${() => did(() => saveFeatures([...features(), f.id]))}>Switch it on</button><button type="button" class="btn" onclick=${() => history.back()}>Go back</button></div></div>`
@@ -223,7 +228,7 @@ function contextOf(p) {
 function paint(p) {
   if (p !== here || !p.el.isConnected) return
   const { mod, cx } = p, put = (what) => (mod.around ? mod.around(cx, what) : p.route.frame === 'settings' || p.route.frame === 'own' ? around(cx, what) : what)
-  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
+  keepFocus(p.el, () => draw(p.el, !p.asked && mod.load ? (p.slow ? put(p.mod.wait?.(cx) ?? skeleton(p.route.name)) : '') : cx.error && cx.data === null ? put(p.route.creature && mindless(cx.creature, cx.error) ? Mindless(cx.creature) : Broken(cx.error, () => fetchFor(p))) : html`${cx.error || house.offline ? html`<div class="stale" role="status">Evoflock doesn’t answer. This is how it was.<button type="button" class="tx" onclick=${() => { void refresh(); void fetchFor(p) }}>Try again</button></div>` : ''}${mod.view(cx)}`))
   mod.drawn?.(cx)
   // the page's own buttons in the head of its place
   const place = placeHere()

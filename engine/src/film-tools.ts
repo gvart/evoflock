@@ -6,6 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Config } from "./config.ts";
+import { captionsOf, editFile, RATES, srtOf, wordsOf, type Caption, type Edit, type Piece } from "./edit-file.ts";
 import { checkFilm, saysOf, type Want } from "./film-check.ts";
 import { hasFfmpeg } from "./hardware.ts";
 
@@ -44,6 +45,52 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
       // one that cannot be looked at may be sent all the same: it was tried
       const f = await mine.finally(() => seen.add(mark));
       return { content: [{ type: "text", text: saysOf(path.basename(file), f, want) }, ...(f.sheet ? [{ type: "image" as const, data: f.sheet.jpeg.toString("base64"), mimeType: "image/jpeg" }] : [])] };
+    } catch (e) {
+      return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
+    }
+  });
+
+  const at = z.number().min(0).max(86_400), piece = z.object({
+    file: z.string().min(1).describe("its path in your home"), at: at.describe("the second of the timeline where it begins"), from: at.optional().describe("the second of the file to begin with; its start when left out"),
+    seconds: z.number().positive().max(86_400).optional().describe("how long it stands there; to the end of the file when left out. A still picture needs it"), name: z.string().max(200).optional().describe("what it is called in the editor") });
+  server.registerTool("timeline_file", {
+    description: "Hand a film over so that your person can go on with it in DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and get a zip with the timeline, the files it uses and the subtitles. Only cuts are in it: titles, zooms, transitions and loudness you make into the files first, or leave to your person and say so. It makes subtitles too, also alone for a finished film, from your own list or from the times that ElevenLabs gives with a voice. The finished film itself you still make with ffmpeg.",
+    inputSchema: {
+      to: z.string().min(5).describe("the file to write in your home: .zip for a timeline with its files, .srt for subtitles alone"),
+      width: z.number().int().min(16).max(16384).optional().describe("of the film, in pixels; decides how long a line of a subtitle is"), height: z.number().int().min(16).max(16384).optional(),
+      fps: z.number().optional().describe(`pictures a second, the same as in most of the files: ${RATES.join(", ")}`),
+      picture: z.array(z.array(piece).min(1).max(1000)).max(20).optional().describe("tracks with pictures, the lowest first; one above covers those below it"),
+      sound: z.array(z.array(piece).min(1).max(1000)).max(20).optional().describe("tracks with sound, such as voice, music, effects. The sound of a film stands here too, or it is not heard"),
+      captions: z.array(z.object({ at, to: at, text: z.string().min(1).max(500) })).max(5000).optional().describe("subtitles in your own words, in seconds of the film"),
+      spoken: z.array(z.object({ file: z.string().min(1).describe("the JSON you saved from ElevenLabs, with alignment or words"), at: at.optional().describe("the second of the film where that sound begins; 0 when left out") })).max(200).optional().describe("subtitles from what is spoken, cut into lines for you"),
+      marks: z.array(z.object({ at, text: z.string().min(1).max(200) })).max(500).optional().describe("places in the timeline with a word for the one who cuts, such as: zoom in here"),
+    },
+  }, async (a: any): Promise<CallToolResult> => {
+    try {
+      const own = (f: string) => path.resolve(config.homeDir, f.replace(/^~(?=\/|$)/, os.homedir())), to = own(a.to), zipped = /\.zip$/i.test(to), tracks = (l: Piece[][] | undefined) => (l ?? []).map((t) => t.map((p) => ({ ...p, file: own(p.file) })));
+      if (!zipped && !/\.srt$/i.test(to)) throw new Error("to has to end with .zip for a timeline, or with .srt for subtitles alone");
+      if (!to.startsWith(path.resolve(config.homeDir) + path.sep)) throw new Error("to has to be in your home");
+      const line = a.width && a.height && a.width < a.height ? 24 : 42;
+      const captions: Caption[] = [...(a.captions ?? []), ...(a.spoken ?? []).flatMap((s: { file: string; at?: number }) => {
+        let v: unknown; try { v = JSON.parse(fs.readFileSync(own(s.file), "utf8")); } catch { throw new Error(`${s.file} is not there, or it is no JSON`); }
+        return captionsOf(wordsOf(v), line, s.at ?? 0);
+      })];
+      const e: Edit = { name: path.basename(to, path.extname(to)), fps: a.fps, picture: tracks(a.picture), sound: tracks(a.sound), captions, marks: a.marks ?? [] };
+      const say = (l: string[]) => ({ content: [{ type: "text" as const, text: l.join("\n") }] });
+      if (!zipped) {
+        if (!captions.length) throw new Error("give captions or spoken");
+        if (e.picture.length || e.sound.length || e.marks.length) throw new Error("a timeline needs a file that ends with .zip");
+        const s = srtOf(captions, line);
+        fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, s.srt);
+        return say([`${a.to} has ${captions.length} subtitles.`, ...s.notes]);
+      }
+      if (!e.picture.length && !e.sound.length) throw new Error("give at least one track, in picture or sound");
+      if (!(RATES as readonly number[]).includes(a.fps)) throw new Error(`give fps, one of ${RATES.join(", ")}`);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      const mine = turn.then(() => editFile(to, e, line)); turn = mine.catch(() => {});
+      const r = await mine;
+      return say([`${a.to} holds a timeline of ${Math.round(r.seconds * 10) / 10} seconds with ${r.files} ${r.files === 1 ? "file" : "files"}${captions.length ? ` and ${captions.length} subtitles` : ""}.`, ...r.notes,
+        `Tell your person how to open it: unpack the zip, then in DaVinci Resolve File, Import, Timeline and choose timeline.otio; in Premiere Pro File, Import. When it asks where the files are, choose the folder media.${captions.length ? " subtitles.srt is brought in by itself and laid onto the timeline." : ""}${a.width && a.height ? ` The timeline does not say how large the picture is: it has to be set to ${a.width} × ${a.height}.` : ""}`]);
     } catch (e) {
       return { isError: true, content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }] };
     }

@@ -153,3 +153,68 @@ test('in a house whose welcome was never finished but where somebody lives, a ne
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/waking up|here/)
   expect(steps).toEqual([{ step: 'done', data: {} }])
 })
+
+test('one that answers mail is told to lack a mailbox, and gets the one you connect', async ({ page }) => {
+  const wrong = await enter(page)
+  await page.getByRole('radio', { name: /^Answer my mail/ }).check()
+  await next(page); await title(page, 'How should it live?')
+  await next(page); await title(page, 'What will it think with?')
+  await next(page); await title(page, 'Where does it live, and with whom?')
+  await expect(page.getByText('You connect your mailbox right after it wakes.')).toBeVisible()
+  await next(page)
+  await page.getByLabel(/^Its name/).fill('Fern')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByText('it has no mailbox')).toBeVisible()
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/mailbox-born.png` })
+  await page.getByRole('link', { name: 'Connect your mailbox' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'E-mail' })).toBeVisible()
+  const sent: string[] = []
+  await page.route('**/api/connections/**', (r) => { sent.push(`${r.request().method()} ${r.request().url().split('/api')[1]}`); return r.fulfill({ json: r.request().url().endsWith('/new/test') || r.request().url().endsWith('/connections/test') ? { ok: true, test: { ok: true, say: 'It works. 3 letters are in it.' } } : { ok: true } }) })
+  await page.route('**/api/connections', (r) => (r.request().method() === 'POST' ? r.fulfill({ json: { ok: true, id: 'mail-1' } }) : r.fallback()))
+  await page.getByLabel(/address/i).first().fill('ana@example.com')
+  await page.getByLabel(/password/i).first().fill('abcdefgh')
+  await page.getByRole('button', { name: 'Check and save' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'is connected' })).toContainText('Fern can use it from the next wake.')
+  expect(sent).toContain('PUT /connections/mail-1/creatures/2')
+  if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/mailbox-done.png` })
+  await expect(page.getByRole('link', { name: 'Go to Fern' })).toHaveAttribute('href', /#\/c\/2$|#\/c\/2\//)
+  expect(wrong).toEqual([])
+})
+
+test('one that has not woken yet has no mind to read: its pages say that, and its life knows its last day', async ({ page }) => {
+  const wrong = await enter(page)
+  for (const name of ['How should it live?', 'What will it think with?', 'Where does it live, and with whom?', 'Anything to tell it first?']) { await next(page); await title(page, name) }
+  await page.getByLabel(/^Its name/).fill('Fern')
+  await page.getByRole('button', { name: 'Wake it' }).click()
+  await expect(page.getByRole('link', { name: 'Go to its page' }).or(page.getByRole('link', { name: 'Go to Fern' }))).toBeVisible()
+  for (const at of ['mind', 'memories', 'wake', 'genome']) {
+    await page.goto(`${house.base}/#/c/2/${at}`)
+    await expect(page.getByText('Fern has not been awake yet')).toHaveCount(1)
+    await page.goto(`${house.base}/#/c/2/life`)
+    await expect(page.getByRole('heading', { name: 'What happens on day 30' })).toHaveCount(1)
+    await expect(page.getByText('Fern has not been awake yet')).toHaveCount(0)
+  }
+  expect(wrong).toEqual([])
+})
+
+test('a home with eight, one of a very long name: its top stays readable, it can’t be mixed before it woke, and the folded chat shows a face', async ({ page }) => {
+  const long = 'Donaudampfschifffahrtsgesellschaftskapit', wrong = await enter(page, '#/agents', { width: 1280, height: 800 })
+  const made = await page.evaluate(async (long) => {
+    const out: unknown[] = []
+    for (const name of [long, 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus']) out.push((await (await fetch('/api/creatures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lifespanDays: 30, mode: 'with', runtime: 'container', boards: 'none', name }) })).json()).ok)
+    return out
+  }, long)
+  expect(made).toEqual(Array(7).fill(true))
+  await page.goto(`${house.base}/?again#/c/2`)
+  const h1 = page.locator('#page h1').filter({ hasText: long })
+  await expect(h1).toBeVisible()
+  // not one letter under the other
+  expect((await h1.boundingBox())!.height).toBeLessThan(180)
+  expect(await sideways(page)).toBe(false)
+  await expect(page.getByRole('link', { name: `Give ${long} a job` })).toHaveText('Give it a job')
+  await expect(page.getByRole('button', { name: /^Talk to / }).first()).toBeVisible()
+  await page.goto(`${house.base}/?again#/mix/2`)
+  await expect(page.getByText(`${long} has not been awake yet. It can be mixed`)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Someone new, from Alba' })).toBeVisible()
+  expect(wrong).toEqual([])
+})
