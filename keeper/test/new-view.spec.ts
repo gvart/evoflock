@@ -37,3 +37,20 @@ test('a listener is the newest one, and is gone when it is left out', async ({ p
   })
   expect(out).toEqual([1, 2])
 })
+
+test('what is in use stays where it is when something before it goes: the focus, and a frame that runs', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const { draw, html } = await import('/lib/view.js' as string), el = document.createElement('div')
+    document.body.append(el)
+    const view = (tray: boolean) => html`${tray ? html`<ul key="tray"><li>one</li></ul><p>on its way</p>` : ''}<div key="box"><textarea></textarea></div><div key="frame"><iframe srcdoc="x"></iframe></div>`
+    draw(el, view(true))
+    const t = el.querySelector('textarea')!, f = el.querySelector('iframe')!
+    await new Promise((r) => { f.onload = r })
+    let loads = 0, left = 0
+    f.onload = () => { loads++ }; t.focus(); t.onblur = () => { left++ }
+    for (const on of [false, true, false]) draw(el, view(on))
+    await new Promise((r) => setTimeout(r, 200))
+    return { focused: document.activeElement === t, left, loads, order: [...el.children].map((x) => x.localName + (x.firstElementChild?.localName ?? '')) }
+  })
+  expect(out).toEqual({ focused: true, left: 0, loads: 0, order: ['divtextarea', 'diviframe'] })
+})

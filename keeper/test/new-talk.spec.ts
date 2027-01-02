@@ -205,6 +205,107 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** Pastes this text into the box, as a browser would. */
 const paste = (page: Page, text: string) => words(page).evaluate((e, t) => { const d = new DataTransfer(); d.setData('text/plain', t); return e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, text)
 
+/** Lets go of files over the conversation. */
+const drops = async (page: Page, files: { name: string; data: Buffer }[]) => { const d = await page.evaluateHandle((l) => { const t = new DataTransfer(); for (const [n, b] of l) t.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], n)); return t }, files.map((f) => [f.name, f.data.toString('base64')] as const)); await page.dispatchEvent('.body:not([inert]) .tk8', 'drop', { dataTransfer: d }) }
+/** A picture of this size, drawn by the page. */
+const drawn = async (page: Page, w: number, h: number) => Buffer.from(await page.evaluate(([w, h]) => { const c = document.createElement('canvas'); c.width = w!; c.height = h!; c.getContext('2d')!.fillRect(0, 0, w!, h!); return c.toDataURL('image/png').split(',')[1]! }, [w, h]), 'base64')
+
+test('one picture alone has its own shape, and a long one is read in its own size', async ({ page }) => {
+  const wrong = await enter(page, '#/talk', { width: 1440, height: 900 })
+  await room(page)
+  const size = () => front(page).locator('.mpx').evaluate((e) => { const r = e.getBoundingClientRect(), i = e.querySelector('img')!.getBoundingClientRect(); return [r.width, r.height, i.width, i.height].map(Math.round) })
+  for (const [w, h, is] of [[1600, 900, [360, 203]], [600, 2400, [120, 360]], [48, 48, [48, 48]]] as const) {
+    await drops(page, [{ name: `p-${w}.png`, data: await drawn(page, w, h) }])
+    await expect(page.getByRole('list', { name: 'What comes along' }).getByRole('img')).toHaveCount(1)
+    await words(page).press('Enter')
+    await expect(front(page).getByRole('button', { name: `Open p-${w}.png large` })).toBeVisible()
+    await expect.poll(size).toEqual([...is, ...is])
+  }
+  await page.getByRole('button', { name: 'Open p-600.png large' }).click()
+  const box = page.locator('.lbv'), wide = () => box.locator('img').evaluate((e) => Math.round(e.getBoundingClientRect().width)), over = () => box.evaluate((e) => e.scrollHeight - e.clientHeight)
+  expect(await over()).toBe(0)
+  await page.getByRole('button', { name: 'Show it in its own size' }).click()
+  await expect.poll(wide).toBe(600)
+  expect(await over()).toBeGreaterThan(1000)
+  await page.getByRole('button', { name: 'Show all of it' }).click()
+  await expect.poll(over).toBe(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Open p-48.png large' }).click()
+  await expect(page.getByRole('button', { name: 'Show it in its own size' })).toBeDisabled()
+  expect(wrong).toEqual([])
+})
+
+test('what can’t be shown or played is a file to save, and one the home could not give just then is asked for again', async ({ page }) => {
+  const wrong = await enter(page)
+  await room(page)
+  let away = true
+  await page.route('**/api/chat/files/*', (r) => (away && r.request().resourceType() !== 'xhr' ? r.abort() : r.continue()))
+  await drops(page, [{ name: 'torn.png', data: Buffer.from('no picture') }, { name: 'clip.mp4', data: Buffer.from('no film') }, { name: 'good.png', data: PNG }])
+  await expect(page.getByRole('list', { name: 'What comes along' }).getByRole('button', { name: /^Take out/ })).toHaveCount(3)
+  await words(page).press('Enter')
+  await expect(front(page).getByRole('button', { name: 'Open good.png large' })).toHaveCount(1)
+  away = false
+  await expect(front(page).getByRole('link', { name: 'Save torn.png' })).toContainText('Can’t be shown here', { timeout: 15_000 })
+  await expect(front(page).getByRole('link', { name: 'Save clip.mp4' })).toContainText('Can’t be played here', { timeout: 15_000 })
+  await expect.poll(() => front(page).getByRole('img', { name: 'good.png' }).evaluate((e: HTMLImageElement) => e.naturalWidth), { timeout: 15_000 }).toBe(1)
+  expect(wrong.filter((w) => !/Failed to load|ERR_/.test(w))).toEqual([])
+})
+
+test('files that were added outlive a reload, and one that does not come leaves the cursor in the box', async ({ page }) => {
+  const wrong = await enter(page)
+  await room(page)
+  await words(page).fill('Look')
+  await drops(page, [{ name: 'nothing.txt', data: Buffer.alloc(0) }])
+  await expect(page.getByRole('alert')).toHaveText('nothing.txt is empty.')
+  await expect(words(page)).toBeFocused()
+  await drops(page, [{ name: 'perch.png', data: PNG }, { name: 'list.txt', data: Buffer.from('one') }])
+  const tray = page.getByRole('list', { name: 'What comes along' })
+  await expect(tray.getByRole('button', { name: /^Take out/ })).toHaveCount(2)
+  await page.reload()
+  await expect(words(page)).toHaveValue('Look')
+  await tray.getByRole('button', { name: 'Take out list.txt' }).click()
+  await page.reload()
+  await expect(tray.getByRole('listitem')).toHaveCount(1)
+  await words(page).press('Enter')
+  await expect(front(page).getByRole('button', { name: 'Open perch.png large' })).toBeVisible()
+  await page.reload()
+  await expect(words(page)).toHaveValue('')
+  await expect(tray).toHaveCount(0)
+  expect(wrong).toEqual([])
+})
+
+test('sent while its files are still on their way, a message goes out with the last of them, unless one writes on', async ({ page }) => {
+  const wrong = await enter(page)
+  await room(page)
+  let go = () => {}
+  const hold = () => { const held = new Promise<void>((done) => { go = done }); return held }
+  let held = hold()
+  await page.route('**/api/chat/files?name=*', async (r) => { await held; await r.continue() })
+  await words(page).fill('With a picture')
+  await drops(page, [{ name: 'perch.png', data: PNG }])
+  await words(page).press('Enter')
+  await expect(page.getByText('It goes out when the files are here')).toBeVisible()
+  await words(page).press('Enter')
+  go()
+  await expect(front(page)).toContainText('With a picture')
+  await expect(front(page).getByRole('button', { name: 'Open perch.png large' })).toHaveCount(1)
+  await expect(words(page)).toHaveValue('')
+  await expect(words(page)).toBeFocused()
+  held = hold()
+  await words(page).fill('Another')
+  await drops(page, [{ name: 'trout.png', data: PNG }])
+  await words(page).press('Enter')
+  await words(page).pressSequentially(' one')
+  await expect(page.getByText('It goes out when the files are here')).toHaveCount(0)
+  go()
+  await expect(page.getByRole('button', { name: 'Take out trout.png' })).toBeVisible()
+  await expect(words(page)).toHaveValue('Another one')
+  await words(page).press('Enter')
+  await expect(front(page)).toContainText('Another one')
+  await expect(page.locator('.grp').getByText('With a picture', { exact: true })).toHaveCount(1)
+  expect(wrong).toEqual([])
+})
+
 test('pictures are brought with “Add something”, stand in the message, and open large one after the other', async ({ page }) => {
   const wrong = await enter(page)
   await room(page)

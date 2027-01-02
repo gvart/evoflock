@@ -70,6 +70,16 @@ function make(from, fns) {
 }
 const keyOf = (n) => (n.nodeType === 1 ? (n[LIVE]?.attrs?.key ?? n.getAttribute('key')) : null)
 const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName.toLowerCase() === b.nodeName.toLowerCase()
+/** Puts a node where it belongs. What is taken out and put in again loses the focus, a film stops and a frame loads anew:
+ *  one that has any of it stays, and what stands before it goes behind it. */
+function place(el, n, spot) {
+  const here = document.activeElement, holds = (x) => x.contains(here) && here !== document.body, runs = (x) => x.nodeType === 1 && (x.matches('video, audio, iframe') || !!x.querySelector('video, audio, iframe'))
+  if (n.parentNode !== el || !spot || !(holds(n) || runs(n))) return void el.insertBefore(n, spot)
+  const before = []
+  for (let x = spot; x && x !== n; x = x.nextSibling) before.push(x)
+  if (!holds(n) && before.some((x) => holds(x) || runs(x))) return void el.insertBefore(n, spot)
+  n.after(...before)
+}
 function kids(el, from, fns) {
   const keyed = new Map(), wanted = new Set([...from.childNodes].map(keyOf).filter((k) => k !== null))
   // what code put there itself (a layer, a hint) was never drawn, and is not ours to take away
@@ -86,7 +96,7 @@ function kids(el, from, fns) {
     if (n && !alike(n, f)) { n.remove(); n = undefined }
     if (n) patch(n, f, fns); else n = make(f, fns)
     const spot = after ? after.nextSibling : el.firstChild
-    if (n !== spot) el.insertBefore(n, spot)
+    if (n !== spot) place(el, n, spot)
     after = n
   }
   for (const n of free) n.remove()

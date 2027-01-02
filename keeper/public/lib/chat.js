@@ -103,18 +103,21 @@ export const words = {
 // ---- what is being written: one draft for each room, the same in the small chat and on the page Talk
 /** What one writes, without what is on its way. */
 const writing = () => ({ text: '', files: [], about: '', /** the message it answers */ answers: null, /** in a room of more: the only one who gets it */ only: null, /** the message of yours it says better */ edit: null, /** what was being written before that, and comes back after it */ before: null })
-const drafts = new Map(), nothing = () => ({ ...writing(), sending: false, /** files on their way */ coming: 0, /** of each: {name, part, stop} */ going: [] })
-// the words of a draft outlive a reload; its files don't
+const drafts = new Map(), nothing = () => ({ ...writing(), sending: false, /** files on their way */ coming: 0, /** it goes out when they are there: {done} */ soon: null, /** of each: {name, part, stop} */ going: [] })
+// a draft outlives a reload, its files too: the home has them already, and keeps one in no message for a day
 const KEPT = 'drafts', store = () => { try { return JSON.parse(localStorage.getItem(KEPT) ?? '{}') } catch { return {} } }
-export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '' }); return d }
-function keepDrafts() {
-  const all = store()
-  for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room] }
-  try { localStorage.setItem(KEPT, JSON.stringify(all)) } catch { /* private window */ }
+const KEPT_FILES = 'draft-files', A_WHILE = 20 * 3600_000, brought = () => { try { return JSON.parse(localStorage.getItem(KEPT_FILES) ?? '{}') } catch { return {} } }
+export const draftOf = (room) => { let d = drafts.get(String(room)); if (!d) { const l = brought()[room]; drafts.set(String(room), d = { ...nothing(), text: store()[room] ?? '', files: Array.isArray(l) ? l.filter((f) => f?.id && f.at > Date.now() - A_WHILE) : [] }) } return d }
+export function keepDrafts() {
+  const all = store(), files = brought()
+  for (const [room, d] of drafts) { const text = d.edit ? d.before?.text ?? '' : d.text; if (text.trim()) all[room] = text; else delete all[room]; const l = [...d.before?.files ?? [], ...d.files].filter((f) => f.at); if (l.length) files[room] = l; else delete files[room] }
+  try { localStorage.setItem(KEPT, JSON.stringify(all)); localStorage.setItem(KEPT_FILES, JSON.stringify(files)) } catch { /* private window */ }
 }
 let keeping = 0
+/** Not by itself any more: it is written on, or a file did not come. */
+const unsoon = (d) => { const s = d.soon; d.soon = null; s?.done(false) }
 /** Called at every letter. */
-export const typed = (room, text) => { draftOf(room).text = text; clearTimeout(keeping); keeping = setTimeout(keepDrafts, 400) }
+export const typed = (room, text) => { const d = draftOf(room); d.text = text; unsoon(d); clearTimeout(keeping); keeping = setTimeout(keepDrafts, 400) }
 /** A message of yours is said better. What you were writing waits meanwhile. */
 export function editIn(m) {
   const d = draftOf(m.room), { text, files, about, answers, only } = d
@@ -130,7 +133,7 @@ export async function bringFiles(room, list) {
   if (few.length < all.length) tell(`${MOST_FILES} files at a time. The first ones are in.`)
   d.coming += few.length; d.going.push(...few); changed()
   const gone = (f) => { d.going = d.going.filter((x) => x !== f); d.coming--; changed() }
-  let shown = 0
+  let shown = 0, failed = false
   for (const f of few) {
     // taken out before its turn came
     f.drop = () => { f.off = true; f.stop?.() }
@@ -139,13 +142,16 @@ export async function bringFiles(room, list) {
   for (const f of few) {
     if (f.off) { gone(f); continue }
     try {
+      if (!f.file.size) throw new Failed(`${f.name} is empty.`, 400)
       if (f.file.size > 1024 ** 3) throw new Failed(`${f.name} is larger than 1 GB.`, 413)
       const p = bringFile(f.file, f.on); f.stop = f.on.stop
       const got = await p
-      if (!f.off) d.files.push({ ...got, ...(f.file.head ? { head: f.file.head } : {}) })
-    } catch (err) { if (err.status !== 401 && !err.stopped) tell(err instanceof Failed ? err.message : `${f.name} could not be brought.`, { bad: true }) }
+      if (!f.off) { d.files.push({ ...got, at: Date.now(), ...(f.file.head ? { head: f.file.head } : {}) }); keepDrafts() }
+    } catch (err) { if (!err.stopped) failed = true; if (err.status !== 401 && !err.stopped) tell(!err.status ? `${f.name} could not be brought.` : err.message.includes(f.name) ? err.message : `${f.name}: ${err.message}`, { bad: true }) }
     gone(f)
   }
+  // another handful may still be on its way
+  if (failed) unsoon(d); else if (!d.coming) d.soon?.done(true)
 }
 const TAKES = { picture: 'image/png,image/jpeg,image/gif,image/webp', film: 'video/*', sound: 'audio/*' }
 /** Opens the computer's own window to choose files. `kind`: picture, film or sound, else any. `now`: a phone makes a new one. */
@@ -173,8 +179,20 @@ export function pasted(room, e, field) {
   file.head = text.trim().slice(0, 300)
   void bringFiles(room, [file])
 }
+/** True once all files are there. Sent before that, a message goes out with the last of them, unless one is written on or a file fails. */
+async function there(d) {
+  if (!d.coming) return true
+  if (d.soon) return false
+  const mine = d.soon = { done: null }
+  changed()
+  const all = await new Promise((done) => { mine.done = done })
+  if (d.soon === mine) d.soon = null
+  changed()
+  return all
+}
 /** Sends the draft of a room, does what it commands, or says a message better. True when it is done and the draft is empty. */
 export async function sendDraft(room) {
+  if (!await there(draftOf(room))) return false
   const d = draftOf(room), text = d.text.trim(), sent = [...d.files], edit = d.edit
   if (d.sending || d.coming || (!text && !d.files.length)) return false
   d.sending = true; changed()
