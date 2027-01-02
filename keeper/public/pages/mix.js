@@ -247,7 +247,7 @@ export default {
     const Q = questions(m), s = cx.state, title = m.b ? 'Mix two into one' : `Someone new, from ${m.a.name}`, verb = m.into.includes(s.into) ? `Join into ${m[s.into].name}` : m.b ? 'Join them' : 'Start it'
     // answering one question can take another one away
     s.at = Math.min(s.at, Q.length)
-    const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a><a class="btn" href=${cx.href('lab')}>Close</a>`
+    const line = `Everything is answered already. Change what you like, then press “${verb}”.`, more = html`<a class="tx mx-how" href=${cx.href('guide')}>${icon('ask', 18)}Show me how it works</a>`
     return html`${isPhone() ? band({ title, line, right: more }) : ''}<div class="mx-pg">${isPhone() ? '' : html`<header><div><h1>${title}</h1><p class="lead">${line}</p></div>${more}</header>`}
 ${stage(cx, Q)}<div class="mx-cl"><section>${s.at < Q.length ? question(cx, Q) : result(cx, Q)}</section>${outcome(cx)}</div></div>`
   },

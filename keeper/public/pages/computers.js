@@ -78,6 +78,11 @@ async function code(cx, many = false) {
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); say('Copied.') } catch { say('Copying isn’t allowed here. Mark the text and copy it yourself.', { bad: true }) }
 }
+/** What is wrong with this computer. A command in it stands apart, to be copied. */
+function told(text) {
+  const [, words, line] = /^(.*): (sudo .+)$/s.exec(text) ?? [null, text, '']
+  return html`<span class="cpsy">${words}${line ? html`:<span class="cpk"><code class="cpy">${line}</code><button type="button" class="btn" aria-label="Copy the command" onclick=${() => copy(line)}>Copy</button></span>` : ''}</span>`
+}
 // ---- one row for each: its name, who lives there, its version; "Manage" opens what you set for it, what it says of itself, and removing it
 const STEP = 50, FIND_FROM = 5
 const FILTER = { all: ['All', () => true], old: ['Older version', (e, cx) => isOlder(e, want(cx))], full: ['Full', (e) => e.full], away: ['Not reachable', (e) => e.status === 'unreachable'], empty: ['Empty', (e) => e.lives === 0] }
@@ -229,9 +234,9 @@ export default {
   },
   view(cx) {
     const { hosts, alone } = cx.data, off = hosts.filter((h) => h.status === 'unreachable').length, n = hosts.length + 1
-    const line = n === 1 ? 'The computers your agents run on. One, this computer.' : `The computers your agents run on. ${NUM[n] ?? n}, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
+    const line = n === 1 ? `Your agents run on this computer.${alone ? '' : ' You can add more.'}` : `The computers your agents run on. ${NUM[n] ?? n}, ${off ? `${off === 1 ? 'one' : off} can’t be reached` : hosts.some((h) => h.status !== 'online') ? 'one not heard from yet' : n === 2 ? 'both on' : 'all on'}.`
     const adding = cx.state.adding || !!cx.state.pair
     const right = alone ? '' : html`<button type="button" class="btn pri end" aria-expanded=${String(adding)} onclick=${() => cx.set(adding ? { adding: false, pair: null } : { adding: true })}>${icon('plus', 16, 2.2)}Add an environment</button>`
-    return frame(cx, { title: 'Environments', line, right, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}<span>${m.text}</span></p>`)}${cx.data.envs ? olderNote(cx) : ''}${adding ? add(cx) : ''}${rows(cx)}${alone ? html`<p class="sm" key="alone">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p>` : ''}<section>${leads(cx, 'packages', 'Shared packages', 'From npm and PyPI, fetched once and used by all agents here.')}</section>` })
+    return frame(cx, { title: 'Environments', line, right, body: html`${(house.needs?.machine ?? []).map((m) => html`<p class="cpw2" role="status">${icon('warn', 18)}${told(m.text)}</p>`)}${cx.data.envs ? olderNote(cx) : ''}${adding ? add(cx) : ''}${rows(cx)}${alone ? html`<p class="sm" key="alone">This house keeps to one computer. Others can join a house that was set up with Evoflock’s own installation.</p>` : ''}<section>${leads(cx, 'packages', 'Shared packages', 'From npm and PyPI, fetched once and used by all agents here.')}</section>` })
   },
 }
