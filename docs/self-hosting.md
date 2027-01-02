@@ -32,6 +32,7 @@ Written after the command, as in `curl -fsSL https://evoflock.com/install.sh | b
 | `--join http://<house>:8080` | This computer joins a house that runs on another one, and agents can live on both. For Debian, Ubuntu and Raspberry Pi OS. At its end it asks for a code: get it in the house under Settings, Environments. Also for a computer that was taken out of its house: whoever lives on it stays |
 | `--screen` | For a Raspberry Pi 5 with the desktop of Raspberry Pi OS: the first agent gets the screen for itself, and the computer logs in as that agent |
 | `--docker` | One container, also where it could run without |
+| `--password` | A new password for the page, when the old one is forgotten. Every browser has to sign in again. Nothing else changes, and your agents go on. |
 | `--remove` | Takes Evoflock off this computer again, with everybody who lives there, after it asked you. Save a [backup](#a-backup-and-another-computer) before. Node, Podman and other packages stay |
 | `--version v0.3.0` | That version and not the newest |
 

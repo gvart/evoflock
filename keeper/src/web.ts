@@ -239,6 +239,8 @@ const SESSION_MS = 30 * 24 * 3_600_000
 const DUPE_MS = 10_000 // the same text from one session this soon is a double send
 const LOCK_MS = 60_000
 const MAX_FAILS = 5
+/** From all addresses together, in LOCK_MS. */
+const MAX_FLOOD = 100
 const MAX_BODY = 64 * 1024
 /** a .genome with all that its agent brings in it */
 const MAX_WHOLE = 16 * 1024 * 1024
@@ -541,8 +543,9 @@ function makeSite(o: SiteOptions) {
   const bareHost = o.bareHost === false ? { bareHost: false } : {} // said only where it is so
   const streams = new Set<ServerResponse>()
   const zipped = new Map<string, { etag: string; data: Buffer }>() // the page's files, packed once each
-  let fails = 0
-  let lockedUntil = 0
+  // wrong passwords are counted for each address, so that whoever tries them keeps nobody else out; all together only when it is a flood
+  const fails = new Map<string, { n: number; until: number }>()
+  let flood = { since: 0, n: 0 }
   // the chain is checked from a checkpoint, at most VERIFY_CHUNK rows a step: `inc` follows the head, `full` re-walks it daily
   let chain: { at: number; alert: Alert | null } | null = null
   let inc: { seq: number; hash: string } | undefined
@@ -819,8 +822,19 @@ function makeSite(o: SiteOptions) {
     return undefined
   }
 
+  /** A new password ends every sign-in but the one it was chosen from, and those of the house itself, which never end. */
+  function onlyHere(mine?: string): void {
+    for (const [t, exp] of sessions) if (t !== mine && exp !== Infinity) sessions.delete(t)
+    passwordAt = changedAt()
+  }
+  // it can also be changed on the computer itself (deploy/get.sh --password)
+  const passwordIn = o.globalData ?? o.keeperData
+  const changedAt = () => { try { return passwordIn && !o.scoped ? statSync(join(passwordIn, 'password.json')).mtimeMs : 0 } catch { return 0 } }
+  let passwordAt = changedAt()
+
   function authed(req: IncomingMessage): boolean {
     if (o.trusted) return true
+    if (!o.scoped && changedAt() !== passwordAt) onlyHere()
     const token = cookieOf(req)
     if (!token) return false
     const exp = sessions.get(token)
@@ -1504,6 +1518,7 @@ function makeSite(o: SiteOptions) {
     if (step === 'password') {
       if (typeof d.password !== 'string' || d.password.length < 8 || d.password.length > 200) return json(res, 400, { ok: false, error: 'the password must be 8 to 200 characters' })
       writePasswordHash(setupData, hashPassword(d.password))
+      onlyHere(cookieOf(req))
       writeSetup(setupData, { ...s, passwordChanged: true })
     } else if (typeof step === 'string' && STEP_KEYS[step]) {
       const extra = Object.keys(d).filter((k) => !STEP_KEYS[step]!.includes(k))
@@ -1950,6 +1965,7 @@ function makeSite(o: SiteOptions) {
     // the recorder is another process, so poll the shared log instead of subscribing to this one
     let last = (o.log.db.prepare('SELECT max(seq) AS n FROM events').get() as { n: number | null }).n ?? 0
     const poll = setInterval(() => {
+      if (!authed(req)) return void res.end() // its sign-in was ended
       try {
         for (const e of o.log.since(last, 100)) {
           last = e.seq
@@ -2077,17 +2093,21 @@ function makeSite(o: SiteOptions) {
     try { return json(res, 200, fed!.hosts.accept((await readBody(req)) as PairRequest)) } catch (err) { return json(res, 403, { ok: false, error: err instanceof Error ? err.message : String(err) }) }
   }
   async function login(req: IncomingMessage, res: ServerResponse) {
-    if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
+    const from = req.socket.remoteAddress ?? '', shut = () => now() < (fails.get(from)?.until ?? 0) || (flood.n >= MAX_FLOOD && now() < flood.since + LOCK_MS)
+    if (shut()) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     let body: unknown
     try { body = await readBody(req) } catch { return json(res, 400, { ok: false, error: 'invalid request' }) }
     // re-check after the await: parallel requests all passed the first check
-    if (now() < lockedUntil) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
+    if (shut()) return json(res, 429, { ok: false, error: 'too many attempts; try again in a minute' })
     const pw = obj(body).password
     if (typeof pw !== 'string' || ![(setupData && readPasswordHash(setupData)) || o.passwordHash, o.appKeyHash].some((h) => h && checkPassword(pw, h))) {
-      if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now() + LOCK_MS }
+      const n = (fails.get(from)?.n ?? 0) + 1
+      if (fails.size >= 1000) fails.clear()
+      fails.set(from, n >= MAX_FAILS ? { n: 0, until: now() + LOCK_MS } : { n, until: 0 })
+      flood = now() < flood.since + LOCK_MS ? { ...flood, n: flood.n + 1 } : { since: now(), n: 1 }
       return json(res, 401, { ok: false, error: 'wrong password' })
     }
-    fails = 0
+    fails.delete(from)
     for (const [t, exp] of sessions) if (exp <= now()) sessions.delete(t)
     const token = randomBytes(32).toString('hex')
     sessions.set(token, now() + SESSION_MS)

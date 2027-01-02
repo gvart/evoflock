@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { makeWorld, createBrain, PASSWORD, T0, type World } from './fixtures/seed.ts'
 import { openBrain } from '../src/brain-read.ts'
+import { writePasswordHash } from '../src/setup.ts'
 import { hashPassword } from '../src/web.ts'
 import { MIGRATIONS } from './fixtures/brain-schema.ts'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -65,6 +66,23 @@ test('five wrong passwords lock login for one minute', async () => {
     assert.equal((await post(w, '/login', { password: PASSWORD })).status, 429)
     w.now.t += 2_000
     assert.equal((await post(w, '/login', { password: PASSWORD })).status, 200)
+  } finally { await w.close() }
+})
+
+test('a new password ends every other sign-in, also when it was changed on the computer itself', async () => {
+  const w = await makeWorld({ web: (dir) => ({ keeperData: dir }) })
+  try {
+    const mine = await login(w), other = await login(w)
+    const live = await fetch(`${w.base}/api/live`, { headers: { cookie: other } })
+    assert.equal(live.status, 200)
+    assert.equal((await post(w, '/api/setup', { step: 'password', data: { password: 'a brand new one' } }, { cookie: mine, origin: w.base })).status, 200)
+    assert.deepEqual([(await get(w, '/api/now', mine)).status, (await get(w, '/api/now', other)).status], [200, 401])
+    await live.text() // what it was still being told ends too
+    assert.equal((await post(w, '/login', { password: PASSWORD })).status, 401)
+    // deploy/get.sh --password writes the same file
+    writePasswordHash(w.dir, hashPassword('and another one'))
+    assert.equal((await get(w, '/api/now', mine)).status, 401)
+    assert.equal((await post(w, '/login', { password: 'and another one' })).status, 200)
   } finally { await w.close() }
 })
 

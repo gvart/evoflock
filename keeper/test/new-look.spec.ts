@@ -23,6 +23,38 @@ const settled = (page: Page) => expect(page.locator('#page > .body')).toHaveCoun
 const sideways = (page: Page) => page.evaluate(() => [document.documentElement, document.querySelector('#page > .body')!].some((e) => e.scrollWidth > e.clientWidth))
 const entries = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link').allInnerTexts().then((t) => t.map((x) => x.split(/[\n,]/)[0]!.replace(/\s*\d+.*$/, '').trim()).filter(Boolean))
 
+test('who forgot the password is told the way to a new one, and who signs in elsewhere is in here too', async ({ page, context }) => {
+  const house = await demo() // one of its own, whose password changes
+  await page.goto(house.base)
+  await page.getByText('Forgot it?').click()
+  await expect(page.getByText('install.sh | bash -s -- --password')).toBeVisible()
+  for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 800 }); expect(await page.evaluate(() => { const g = document.querySelector('.gate')!; return g.scrollWidth - g.clientWidth }), String(width)).toBe(0) }
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/forgot.png` })
+  const other = await context.newPage()
+  await other.goto(house.base)
+  await other.getByLabel('Password').fill(DEMO_PASSWORD)
+  await other.keyboard.press('Enter')
+  await expect(other.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible({ timeout: 15_000 })
+  // a new password, chosen in one of them, ends the sign-in of a browser elsewhere but not its own
+  const far = await context.browser()!.newContext(), there = await far.newPage()
+  await there.goto(house.base)
+  await there.getByLabel('Password').fill(DEMO_PASSWORD)
+  await there.keyboard.press('Enter')
+  await expect(there.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await page.goto(`${house.base}/#/app`)
+  await page.getByRole('button', { name: 'Change it' }).click()
+  await page.getByLabel('New password').fill('a brand new one')
+  await page.getByLabel('The same again').fill('a brand new one')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Every other browser has to sign in again.')).toBeVisible()
+  await there.goto(`${house.base}/#/agents`)
+  await expect(there.getByLabel('Password')).toBeVisible()
+  await page.goto(`${house.base}/#/agents`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible()
+  await far.close(); await house.close()
+})
+
 test('a wrong password says so, the right one opens Home, where the creature that lives here is', async ({ page }) => {
   await page.goto(`${house.base}/new`)
   await page.getByLabel('Password').fill('nope')
