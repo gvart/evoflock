@@ -396,15 +396,20 @@ let signedIn = false
 // who was in before asks for all of the first screen at once; who was not would only be refused as often
 const wasIn = () => { try { return localStorage.getItem('in') === '1' } catch { return false } }
 const noteIn = (on) => { try { if (on) localStorage.setItem('in', '1'); else localStorage.removeItem('in') } catch { /* private window */ } }
+let again = 0
 function signIn(words = '') {
   signedIn = false; noteIn(false); stop(); stopChat()
   const box = $('in')
   $('pg').hidden = true; box.hidden = false
   const go = async (f) => {
     const b = f.querySelector('button'); b.disabled = true
+    clearInterval(again)
     try { const r = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: f.querySelector('input').value }) }), a = await r.json().catch(() => null); if (!r.ok) throw new Error(a?.error ?? 'It didn’t work.'); box.hidden = true; f.querySelector('input').value = ''; noteIn(true); await enter() } catch (err) { signIn(err instanceof TypeError ? 'Evoflock can’t be reached.' : err.message) }
   }
-  draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Evoflock</h1><p>Your agents at work, and what they grow into.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p></form>`)
+  draw(box, html`<form onsubmit=${(e, f) => { e.preventDefault(); void go(f) }}>${creature({ id: 1, alive: true, lifeId: 1 }, 132, { awake: false })}<h1>Evoflock</h1><p>Your agents at work, and what they grow into.</p><label class="vh" for="pw">Password</label><input id="pw" class="fd" type="password" autocomplete="current-password" placeholder="Password" required aria-describedby="pwe"><button type="submit" class="btn pri">Come in</button><p class="bad" id="pwe" role="alert">${words}</p><details class="infg"><summary>Forgot it?</summary><p>In a terminal on the computer where Evoflock runs, this asks for a new one. Your agents and all they know stay.</p><code class="cpy">curl -fsSL https://evoflock.com/install.sh | <span>bash -s -- --password</span></code><p>In the Evoflock app you can choose a new one under App settings, This app.</p></details></form>`)
+  // who signs in elsewhere, in another tab or through the app, is in here too
+  clearInterval(again)
+  again = setInterval(() => { if (!box.hidden) fetch('/api/setup').then((r) => { if (r.ok && !box.hidden) { clearInterval(again); box.hidden = true; noteIn(true); void enter() } }, () => {}) }, 4000)
   const b = box.querySelector('button'); b.disabled = false
   box.querySelector('input').focus()
 }

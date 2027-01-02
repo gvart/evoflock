@@ -155,6 +155,11 @@ body:has(> .pg[hidden] + .gate[hidden])::after { content: ''; position: fixed; l
 .gate p { margin: 0; color: var(--sky-t) }
 .gate .fd, .gate .btn { width: 100%; height: 50px; font-size: var(--fs-b) }
 .gate .bad { min-height: 23px; font-weight: var(--fw-2); color: var(--t1) }
+.infg { width: 100%; font-size: var(--fs-1) }
+.infg summary { min-height: 44px; display: grid; place-items: center; cursor: pointer; color: var(--sky-t); list-style: none; text-decoration: underline; text-underline-offset: 3px }
+.infg summary::-webkit-details-marker { display: none }
+.infg code { display: block; margin: var(--sp-2) 0; padding: var(--sp-3); border-radius: var(--r-2); background: var(--raised); color: var(--t1); font-size: var(--fs-0); text-align: left; overflow-wrap: anywhere; user-select: all }
+.infg code span { white-space: nowrap }
 #pg[hidden], .gate[hidden] { display: none }
 @media (prefers-reduced-motion: no-preference) { .dlg { animation: csi .22s cubic-bezier(.3, 1.35, .5, 1) } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important } .sw * , .sw::before { transition: none } }

@@ -18,7 +18,7 @@ async function change(cx) {
   const wrong = s.one.length < 8 ? { one: 'At least 8 characters.' } : s.one.length > 200 ? { one: 'At most 200 characters.' } : s.one !== s.two ? { two: 'This is not the same as above.' } : null
   cx.set({ wrong, busy: !wrong })
   if (wrong) return cx.el.querySelector('[aria-invalid]')?.focus()
-  const r = await did(() => post('/setup', { step: 'password', data: { password: s.one } }), 'The password is changed.')
+  const r = await did(() => post('/setup', { step: 'password', data: { password: s.one } }), 'The password is changed. Every other browser has to sign in again.')
   if (r) { if (house.setup) house.setup.passwordChanged = true; cx.set({ ...fresh(), open: false }) } else cx.set({ busy: false })
 }
 const password = (cx) => { const s = cx.state; return html`<section><h2 class="h2">Password</h2>${s.open

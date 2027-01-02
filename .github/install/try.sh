@@ -46,6 +46,14 @@ grep -q 'whoever lives here stays' /tmp/again.log || fails "it did not see that 
 cookie=$(enter "$password"); [[ -n $cookie ]] || fails "the password was lost"
 echo "== it was brought up to date"
 
+# the password was forgotten
+old=$password password='another one for tests'
+run $options --password
+[[ -n $(enter "$password") ]] || fails "the new password does not open the page"
+[[ -z $(enter "$old" 2>/dev/null || true) ]] || fails "the old password still opens the page"
+if ask "$at/api/creatures"; then fails "who was signed in with the old password still is"; fi
+cookie=$(enter "$password"); echo "== it has a new password"
+
 # somebody is born, so that there is more to take away than an empty house
 ask -d '{"step":"done","data":{}}' "$at/api/setup"; echo
 model=$(ask -d '{"name":"Nobody","provider":"local","baseUrl":"http://localhost:9999","modelId":"none","contextWindow":65536}' "$at/api/models" | sed 's/.*"id":"\([^"]*\)".*/\1/')

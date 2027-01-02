@@ -9,6 +9,7 @@
 #   --screen                       a Raspberry Pi with a desktop: the first agent gets the screen for itself
 #   --docker                       in one Docker container, also where it could run without
 #   --remove                       takes Evoflock off this computer again, with everybody who lives here, after a question
+#   --password                     a new password for its page, when the old one is forgotten; nothing else changes
 #   --version v0.3.0               this version and not the newest
 #   --from <folder>                a clone of the repository instead of a download
 #
@@ -34,7 +35,7 @@ ask_password() { # sets $password. From the terminal, because the script itself 
   local again
   while :; do
     read -rsp "Choose a password for its page: " password <&3; echo
-    [[ -n $password ]] || { echo "It can't be empty."; continue; }
+    (( ${#password} >= 8 )) || { echo "It needs at least 8 characters."; continue; }
     read -rsp "Once more: " again <&3; echo
     [[ $password != "$again" ]] || break
     echo "Those two were different."
@@ -87,6 +88,18 @@ HASH='const { hashPassword } = await import(process.argv[1])
 let pw = ""; for await (const c of process.stdin) pw += c
 console.log(hashPassword(pw))'
 
+# the same as the page does under App settings; every browser has to sign in again then. It runs as the one who keeps the page's files
+NEW_PASSWORD='const { hashPassword } = await import("/opt/keeper/src/web.ts"), { readSetup, writePasswordHash, writeSetup } = await import("/opt/keeper/src/setup.ts")
+let pw = ""; for await (const c of process.stdin) pw += c
+const dir = "/var/lib/keeper"; writePasswordHash(dir, hashPassword(pw)); writeSetup(dir, { ...readSetup(dir), passwordChanged: true })'
+new_password() { # $@: what runs a command where the house is, as its keeper
+  terminal
+  ask_password
+  printf '%s' "$password" | "$@" node --disable-warning=ExperimentalWarning --input-type=module -e "$NEW_PASSWORD" || stop "That did not work. The lines above say why. Nothing was changed."
+  password=''
+  echo; echo "The password is changed. Sign in with the new one."
+}
+
 # ---- on the system itself
 
 on_system() {
@@ -97,6 +110,11 @@ on_system() {
   if command -v docker >/dev/null && [[ -n $(house_label $NAME) ]]; then
     [[ -z $join ]] || stop "This computer has a house of its own, in the container $NAME."
     in_docker; return
+  fi
+  if [[ -n $anew ]]; then
+    [[ -f /etc/keeper-web.env ]] || stop "There is no page of Evoflock on this computer. Run this on the one where your home is."
+    new_password root runuser -u keeper -- env
+    return
   fi
   if [[ -n $remove ]]; then
     [[ -f /etc/keeper.env || -d /opt/keeper || -d /var/lib/evoflock-export || -d /var/lib/wren-export ]] || stop "Evoflock is not on this computer."
@@ -193,6 +211,12 @@ in_docker() {
   [[ -z $join ]] || stop "Only Debian, Ubuntu, Raspberry Pi OS and systems made from them can join a house on another computer. This one can have a house of its own: run this without --join."
   [[ -z $screen ]] || stop "--screen is for Raspberry Pi OS with its desktop."
   label=$(house_label $NAME)
+  if [[ -n $anew ]]; then
+    [[ -n $label ]] || stop "Evoflock is not on this computer. Run this on the one where your home is."
+    [[ $(d container inspect --format '{{.State.Running}}' $NAME) == true ]] || stop "Evoflock is not running. Start it, and run this again."
+    new_password d exec -i -u keeper $NAME
+    return
+  fi
   if [[ -n $label ]]; then
     if [[ -n $remove ]]; then
       ask_removal "the container $NAME and its volume"
@@ -274,19 +298,21 @@ in_docker() {
 
 # all of it in a function: a download that breaks off half way then runs nothing
 main() {
-  join='' screen='' version='' from='' password='' work='' docker='' remove='' again=''
+  join='' screen='' version='' from='' password='' work='' docker='' remove='' again='' anew=''
   while (( $# )); do
     case $1 in
       --join) join=${2:-}; [[ $join =~ ^https?://[^/[:space:]]+/?$ ]] || stop "After --join comes the address of the house, such as http://192.168.1.20:8080"; join=${join%/}; shift ;;
       --screen) screen=1 ;;
       --docker) docker=1 ;;
       --remove) remove=1 ;;
+      --password) anew=1 ;;
       --version) version=${2:-}; [[ $version =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || stop "After --version comes one such as v0.3.0"; shift ;;
       --from) [[ -d ${2:-}/deploy ]] || stop "After --from comes the folder of a clone."; from=$(cd "$2" && pwd); shift ;;
       *) stop "There is no option $1. Without any, Evoflock is put on this computer." ;;
     esac
     shift
   done
+  [[ -z $anew || -z $join$screen$remove ]] || stop "--password goes alone."
   [[ -z $join || -z $screen ]] || stop "Choose one of --join and --screen."
   case $(uname -s) in Linux | Darwin) ;; *) stop "On Windows get the app: $SITE" ;; esac
   case $(uname -m) in x86_64 | aarch64 | arm64) ;; *) stop "This is a 32-bit system. Evoflock needs a 64-bit one, such as Raspberry Pi OS (64-bit)." ;; esac
