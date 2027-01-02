@@ -6,7 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Config } from "./config.ts";
-import { captionsOf, editFile, RATES, srtOf, wordsOf, type Caption, type Edit, type Piece } from "./edit-file.ts";
+import { assOf, captionsOf, editFile, RATES, srtOf, wordsOf, type Caption, type Edit, type Piece } from "./edit-file.ts";
 import { checkFilm, saysOf, type Want } from "./film-check.ts";
 import { hasFfmpeg } from "./hardware.ts";
 
@@ -54,9 +54,9 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
     file: z.string().min(1).describe("its path in your home"), at: at.describe("the second of the timeline where it begins"), from: at.optional().describe("the second of the file to begin with; its start when left out"),
     seconds: z.number().positive().max(86_400).optional().describe("how long it stands there; to the end of the file when left out. A still picture needs it"), name: z.string().max(200).optional().describe("what it is called in the editor") });
   server.registerTool("timeline_file", {
-    description: "Hand a film over so that your person can go on with it in DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and get a zip with the timeline, the files it uses and the subtitles. Only cuts are in it: titles, zooms, transitions and loudness you make into the files first, or leave to your person and say so. It makes subtitles too, also alone for a finished film, from your own list or from the times that ElevenLabs gives with a voice. The finished film itself you still make with ffmpeg.",
+    description: "Hand a film over so that your person can go on with it in DaVinci Resolve, Premiere Pro or Kdenlive: you say which piece of which file stands where, and get a zip with the timeline, the files it uses and the subtitles. Only cuts are in it: titles, zooms, transitions and loudness you make into the files first, or leave to your person and say so. It makes subtitles too, also alone for a finished film, as .srt for an upload or as .ass to lay them into the picture with a look that can be read, from your own list or from the times that ElevenLabs gives with a voice. The finished film itself you still make with ffmpeg.",
     inputSchema: {
-      to: z.string().min(5).describe("the file to write in your home: .zip for a timeline with its files, .srt for subtitles alone"),
+      to: z.string().min(5).describe("the file to write in your home: .zip for a timeline with its files, .srt for subtitles alone, .ass for subtitles that ffmpeg lays into the picture; that one needs width and height"),
       width: z.number().int().min(16).max(16384).optional().describe("of the film, in pixels; decides how long a line of a subtitle is"), height: z.number().int().min(16).max(16384).optional(),
       fps: z.number().optional().describe(`pictures a second, the same as in most of the files: ${RATES.join(", ")}`),
       picture: z.array(z.array(piece).min(1).max(1000)).max(20).optional().describe("tracks with pictures, the lowest first; one above covers those below it"),
@@ -68,7 +68,9 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
   }, async (a: any): Promise<CallToolResult> => {
     try {
       const own = (f: string) => path.resolve(config.homeDir, f.replace(/^~(?=\/|$)/, os.homedir())), to = own(a.to), zipped = /\.zip$/i.test(to), tracks = (l: Piece[][] | undefined) => (l ?? []).map((t) => t.map((p) => ({ ...p, file: own(p.file) })));
-      if (!zipped && !/\.srt$/i.test(to)) throw new Error("to has to end with .zip for a timeline, or with .srt for subtitles alone");
+      const drawn = /\.ass$/i.test(to);
+      if (!zipped && !drawn && !/\.srt$/i.test(to)) throw new Error("to has to end with .zip for a timeline, or with .srt or .ass for subtitles alone");
+      if (drawn && !(a.width && a.height)) throw new Error("give the width and height of the film: letters and edges go by them");
       if (!to.startsWith(path.resolve(config.homeDir) + path.sep)) throw new Error("to has to be in your home");
       const line = a.width && a.height && a.width < a.height ? 24 : 42;
       const captions: Caption[] = [...(a.captions ?? []), ...(a.spoken ?? []).flatMap((s: { file: string; at?: number }) => {
@@ -80,9 +82,9 @@ export function filmTools(server: McpServer, config: Config, can = hasFfmpeg): v
       if (!zipped) {
         if (!captions.length) throw new Error("give captions or spoken");
         if (e.picture.length || e.sound.length || e.marks.length) throw new Error("a timeline needs a file that ends with .zip");
-        const s = srtOf(captions, line);
-        fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, s.srt);
-        return say([`${a.to} has ${captions.length} subtitles.`, ...s.notes]);
+        const s = drawn ? assOf(captions, line, a.width, a.height) : srtOf(captions, line);
+        fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, "ass" in s ? s.ass : s.srt);
+        return say([`${a.to} has ${captions.length} subtitles.${drawn ? ` Lay them into the film last, after zooms and cuts, in the folder they are in: ffmpeg -i film.mp4 -vf "ass=${path.basename(to)}" -c:a copy out.mp4` : ""}`, ...s.notes]);
       }
       if (!e.picture.length && !e.sound.length) throw new Error("give at least one track, in picture or sound");
       if (!(RATES as readonly number[]).includes(a.fps)) throw new Error(`give fps, one of ${RATES.join(", ")}`);

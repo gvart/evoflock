@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { hasFfmpeg } from "../src/hardware.ts";
-import { browserHere } from "../src/page-film.ts";
+import { browserHere, camera } from "../src/page-film.ts";
 import { pageFilmTool, readSteps } from "../src/page-film-tool.ts";
 
 const browser = process.env.TEST_BROWSER ?? browserHere();
@@ -44,6 +44,20 @@ test("only a browser of the computer counts as one, not the program that starts 
   assert.equal(browserHere({ PATH: [own, usr].join(path.delimiter) }, d), path.join(usr, "google-chrome"));
 });
 
+test("the picture goes near to what a step is about and back out, and never over its edge", () => {
+  const s = (at: number, zoom?: number, where?: [number, number, number, number]) => ({ at, what: "", ...(zoom ? { zoom } : {}), ...(where ? { where } : {}) });
+  assert.equal(camera([s(0), s(1, 1, [0, 0, 10, 10]), s(2, 2)].slice(0, 2), 5, 1000, 500, 30), null, "nothing to do");
+  // the numbers of ffmpeg's words at one moment
+  const at = (f: string, t: number) => Object.fromEntries([...f.matchAll(/([xy][0-3])='([^']*)'/g)].map((m) => [m[1]!, Number(new Function("on", "clip", "pow", `return ${m[2]}`)(t * 30, (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), Math.pow))]));
+  const f = camera([s(0), s(1, 2, [900, 10, 80, 20]), s(3, 2), s(4)], 8, 1000, 500, 30)!;
+  const box = (t: number) => { const c = at(f, t); return [c.x0, c.y0, c.x3, c.y3].map((v) => Math.round(v!)); };
+  assert.deepEqual([box(0.9), box(2), box(3.9), box(5)], [[0, 0, 1000, 500], [500, 0, 1000, 250], [500, 0, 1000, 250], [0, 0, 1000, 500]]);
+  assert.match(f, /enable='between\(t,1\.00,4\.80\)'/);
+  // what is wide is never cut by it
+  const wide = at(camera([s(0, 3, [100, 100, 800, 50])], 8, 1000, 500, 30)!, 3);
+  assert.ok(wide.x0! <= 100 && wide.x1! >= 900, JSON.stringify(wide));
+});
+
 test("a page is filmed: typing, clicking by the words on it, the next page, and where it stopped", { skip: !browser || !hasFfmpeg() || process.platform === "win32" ? "no browser or no ffmpeg on this computer" : false }, async (t) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "br-")), start = path.join(d, "chromium");
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
@@ -53,7 +67,7 @@ test("a page is filmed: typing, clicking by the words on it, the next page, and 
   fs.writeFileSync(path.join(x.home, "b.html"), `<body style="margin:0;background:#00f">`);
   const r = await x.use({ width: 640, height: 360, scale: 1, steps: [{ do: "type", on: "City", text: "Porto" }, { do: "click", on: "show tides" }, { do: "click", on: "Tides for Porto" }, { do: "wait", seconds: 0.5 }, { do: "click", on: "Not there" }] });
   assert.match(r.text, /640 × 360, no sound\. It ends early\. Step 5, click Not there: there is nothing on the page/);
-  assert.match(r.text, /^0\.5 s type City “Porto” \[\d+, \d+, \d+, \d+\]$/m);
+  assert.match(r.text, /^0\.5 s type City “Porto”, clicked at [\d.]+ s \[\d+, \d+, \d+, \d+\]$/m);
   assert.deepEqual([r.bad, r.n, x.asked.length], [true, 2, 0]);
   const file = path.join(x.home, "f.mp4"), [w, h, rate, seconds] = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,avg_frame_rate,duration", "-of", "csv=p=0", file], { encoding: "utf8" }).trim().split(",");
   assert.deepEqual([w, h, rate], ["640", "360", "30/1"]);
@@ -61,6 +75,15 @@ test("a page is filmed: typing, clicking by the words on it, the next page, and 
   const px = execFileSync("ffmpeg", ["-v", "error", "-sseof", "-0.2", "-i", file, "-frames:v", "1", "-vf", "crop=2:2:600:20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
   assert.ok(px[2]! > 200 && px[0]! < 60, `the last picture is of the second page: ${[...px.subarray(0, 3)]}`);
   assert.deepEqual(fs.readdirSync(x.home).sort(), ["a.html", "b.html", "f.mp4"]);
+  // near: the small blue field fills the picture. A title without a pointer begins at its beginning
+  fs.writeFileSync(path.join(x.home, "c1.html"), `<body style="margin:0;background:#fff"><button style="position:absolute;left:560px;top:20px;width:40px;height:20px;background:#00f;border:0" aria-label="Blue"></button>`);
+  assert.match((await x.use({ page: "c1.html", to: "z.mp4", width: 640, height: 360, scale: 1, steps: [{ do: "click", on: "Blue", zoom: 4 }, { do: "wait", zoom: 4 }] })).text, /clicked at \d[\d.]* s \[560, 20, 40, 20\]/);
+  const at = (f: string, s: string, c: string) => [...execFileSync("ffmpeg", ["-v", "error", "-ss", s, "-i", path.join(x.home, f), "-frames:v", "1", "-vf", `scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=rgb24,crop=2:2:${c}`, "-f", "rawvideo", "-"]).subarray(0, 3)];
+  const blue = at("z.mp4", "2.2", "340:90"); assert.ok(blue[2]! > 200 && blue[0]! < 60, `near to it: ${blue}`);
+  fs.writeFileSync(path.join(x.home, "t.html"), `<style>body{margin:0;background:#0e1620}div{width:100vw;height:100vh;background:#4cb5f5;animation:a 2s linear .5s both}@keyframes a{from{opacity:0}to{opacity:1}}</style><div></div>`);
+  await x.use({ page: "t.html", to: "t.mp4", width: 640, height: 360, scale: 1, pointer: false, steps: [{ do: "wait", seconds: 3 }] });
+  const first = at("t.mp4", "0", "320:215"), last = at("t.mp4", "3.2", "320:215");
+  for (const [got, want] of [[first, [14, 22, 32]], [last, [76, 181, 245]]] as const) got.forEach((v, i) => assert.ok(Math.abs(v - want[i]!) <= 6, `the colour is that of the page, and nothing moved before: ${got}`));
   assert.match((await x.use({ page: "c.html" })).text, /there is no page c\.html/);
   assert.match((await x.use({ page: "http://127.0.0.1:9/" })).text, /could not be opened/);
 });
