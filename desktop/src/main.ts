@@ -1,7 +1,7 @@
 // The desktop app: a window on the observatory, the picture in the system's bar, the edge of the screen with the one
 // chat, and the key for every program. It holds no data of the creatures: all of it comes from the observatory.
 import { Waits } from './way-back.ts'
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net as internet, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, Tray, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type Session } from 'electron'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,7 @@ import { Doorway } from './doorway.ts'
 import { Homes, type Join } from './homes.ts'
 import { House } from './house.ts'
 import { Observatory, type Creature } from './observatory.ts'
-import { isOlder, serveOwnPages, versionOf } from './pages.ts'
+import { aheadKey, isOlder, serveOwnPages, versionOf } from './pages.ts'
 import { SelfUpdate, type OldHouse, type UpdateStep } from './self-update.ts'
 import { Recorder } from './recorder.ts'
 import { Programs, whyNotCommand } from './programs.ts'
@@ -22,6 +22,7 @@ import { Publish } from './publish.ts'
 import { Speech } from './speech.ts'
 import { checkPrefs, prefsOf, Settings, type Prefs } from './settings.ts'
 import { canInstall, compare, Installer, lookForUpdate, NOT_LOOKED, type Update } from './updates.ts'
+import { OnTheWay } from './on-the-way.ts'
 import { allPaused, askPlace, creaturesOf, heading, heads, stillSo, together, waiting, type Notice } from './words.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -70,6 +71,7 @@ function state() {
     ...choices(), origin: s.origin, speech: speech.state,
     // what agents may use on this computer, and what they did there lately
     doors: { browser: { on: !!doors.browser(s.origin), known: !!doors.browser(s.origin)?.connection, shown: agentBrowser.open }, programs: doors.of(s.origin).filter((d) => d.kind === 'program').map((d) => ({ id: d.id, name: d.name, command: d.command ?? '', known: d.connection !== null, state: programs.state(d.id) })), open: doors.of(s.origin).filter((d) => d.kind === 'folder').map((d) => ({ id: d.id, name: d.name, path: d.path, change: d.change, known: d.connection !== null })), used: doors.used(s.origin), trouble: doorway.trouble },
+    others: homes.known(s.origin),
     old, home: { ...homes.here.state, there: homes.here.origin !== null, open: homes.isHere(s.origin), old: outdated, shared: homes.file.now.here?.shared ?? false, working: homes.here.working, way: homes.way }, other: homes.other,
     place: { ...homes.place.state, can: homes.canPlace, way: homes.placeWay, there: homes.file.now.place?.hash !== undefined, of: homes.file.now.place?.joined ?? null, working: homes.place.working },
   }
@@ -78,12 +80,17 @@ const asks = () => (house.look.status === 'ok' ? house.look.asks ?? [] : [])
 const signedOut = () => (house.look.status === 'ok' ? house.look.signedOut ?? [] : [])
 const isOwn = (w: BrowserWindow) => w.webContents.getURL().startsWith(UI)
 let lastTray = '', lastChoices = ''
+let wasAway = false
 function changed(): void {
   if (!app.isReady() || !house || quitting) return // while quitting, no window may come back
   const s = state()
   for (const w of [main, panel, edge, prefs, joining]) if (w && !w.isDestroyed() && isOwn(w)) w.webContents.send('state', s)
   const c = choices(), key = JSON.stringify(c)
   if (key !== lastChoices) { lastChoices = key; if (main && !isOwn(main)) main.webContents.send('evoflock-app', c) }
+  // back after being away (or unlocked again): it may have come back as a newer version
+  const ok = s.status === 'ok'
+  if (ok && wasAway) void houseAhead(s.origin)
+  wasAway = !ok && s.status !== 'none'
   drawTray(s)
   tidy()
   placeEdge()
@@ -223,8 +230,21 @@ async function openHouse(origin: string, place: string, turn: number): Promise<v
   const mine = app.getVersion(), [version] = await Promise.all([homes.isHere(origin) ? mine : versionOf(origin, fetcher), ownPages()])
   if (!main || turn !== opening) return
   if (version !== undefined && isOlder(version, mine)) { if (old?.origin !== origin || !old.updating) isOld(origin, version) } else old = null
+  void houseAhead(origin, version)
   if (old && (old.updating || settings.now.oldFine !== fineKey(old))) return showOld()
   main.loadURL(`${origin}/${place}`).catch(() => { /* did-fail-load shows why */ })
+}
+/** The house is newer than this app, for example brought up to date from another computer while this app was open. The app's
+ *  own page still works with it, and misses what is new: said once, and the app looks for its own newer version at once. */
+async function houseAhead(origin: string | null, known?: string | null): Promise<void> {
+  if (origin === null) return
+  const version = known !== undefined ? known : await versionOf(origin, fetcher)
+  if (origin !== settings.now.origin) return
+  const key = aheadKey(origin, version, app.getVersion(), settings.now.toldAhead)
+  if (!key) return
+  settings.set({ toldAhead: key })
+  tell('Your Evoflock at home is newer than this app', `It runs ${version}, this app is ${app.getVersion()}. Everything works as before. Update the app to see what is new.`, () => { void lookNow().then(() => showPrefs()) })
+  if (settings.now.lookForUpdates) void lookNow()
 }
 const fineKey = (o: { origin: string; version: string | null }) => [o.origin, o.version ?? '', app.getVersion()].join(' ')
 function showOld(): void {
@@ -751,9 +771,28 @@ async function start(): Promise<void> {
   doorway.start()
   setKey()
   screen.on('display-metrics-changed', placeEdge)
+  // what the page sends to the house and has no answer to yet (see before-quit)
+  const toHouse = (url: string) => sameOrigin(url, settings.now.origin)
+  let unanswered = false
+  net.webRequest.onBeforeRequest((d, go) => { if (toHouse(d.url)) onTheWay.began(d.id, d.method); go({}) })
+  net.webRequest.onCompleted((d) => {
+    onTheWay.ended(d.id)
+    if (!toHouse(d.url)) return
+    // the house answers the window again after it did not, or somebody had to sign in again there: it was started again
+    // meanwhile, perhaps as a newer version
+    const back = unanswered && d.statusCode < 500
+    if (back) unanswered = false
+    if (back || (d.method === 'POST' && d.statusCode === 200 && new URL(d.url).pathname === '/login')) void houseAhead(settings.now.origin)
+  })
+  net.webRequest.onErrorOccurred((d) => { onTheWay.ended(d.id); if (toHouse(d.url) && !/ERR_ABORTED|ERR_CACHE/.test(d.error)) unanswered = true })
   // a login or a logout on the page is one for the app
   net.cookies.on('changed', (_e, c) => { if (c.name === 'session') void house.refresh() })
-  setInterval(() => void lookByItself(), 3_600_000)
+  // the computer woke up, or was unlocked: what the bar and the panel say is from before, so the house is looked at now
+  // and not at the next turn of the clock; the line may need a moment to come up, so once more a little later
+  const woke = () => { void house.refresh(); setTimeout(() => void house.refresh(), 5000) }
+  powerMonitor.on('resume', woke)
+  powerMonitor.on('unlock-screen', woke)
+  setInterval(() => { void lookByItself(); void houseAhead(settings.now.origin) }, 3_600_000)
   setTimeout(() => void lookByItself(), 30_000) // the network may come up after the login
   if (startedByComputer() && settings.now.origin !== null && !wanted) changed(); else showMain()
   // it may have been stopped with the computer, or be older than this app
@@ -761,6 +800,8 @@ async function start(): Promise<void> {
   void homes.placeUp()
 }
 
+const onTheWay = new OnTheWay()
+let waitedForSent = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal')
@@ -776,6 +817,8 @@ else {
   app.on('window-all-closed', () => { /* the app lives on in the bar */ })
   app.on('before-quit', (e) => {
     quitting = true
+    // something the person just sent is still on its way to the house: it gets a moment to arrive, once
+    if (!waitedForSent && onTheWay.count) { waitedForSent = true; e.preventDefault(); void onTheWay.idle(4000).then(() => app.quit()); return }
     if (noPause || !house || settings.now.onClose !== 'sleep' || house.look.status !== 'ok') return
     // "all sleep" also counts for quitting; not for longer than a few seconds
     noPause = true

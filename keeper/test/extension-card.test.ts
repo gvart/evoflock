@@ -333,3 +333,60 @@ test('the example for a signed-in service, as a home uses it: its tile, its firs
   // the tile follows at its next look
   assert.equal((await card()).old, false)
 })
+
+test('the example with a choice (docs/examples/greenhouse), as a home uses it: nothing is read until a house is chosen, then its tile, a project’s board, the card of a link, and “Water it” pressed once', async (t) => {
+  const { readFileSync } = await import('node:fs'), { join } = await import('node:path')
+  const s = await signIns()
+  t.after(() => { useExtensions(null); return s.close() })
+  // the service the example stands for: two houses with plants, and a tool that waters one
+  const plants = [{ id: '4', house: 'north', name: 'Tomato', bed: 'Bed 1', soil: 22, watered: '2027-01-01T07:00:00Z' }, { id: '5', house: 'north', name: 'Basil', bed: 'Bed 1', soil: 61, watered: '2027-01-02T07:00:00Z' }, { id: '6', house: 'north', name: 'Fig', bed: 'Bed 2', soil: 48, watered: '2027-01-02T07:00:00Z' }, { id: '8', house: 'glass', name: 'Orchid', bed: 'Shelf', soil: 70, watered: '2027-01-02T07:00:00Z' }]
+  const seen = (p: typeof plants[number]) => ({ ...p, state: p.soil < 30 ? 'thirsty' : 'fine', thirsty: p.soil < 30, link: `https://greenhouse.example/p/${p.id}` })
+  const used: [string, unknown][] = [], reads = { annotations: { readOnlyHint: true } }, takes = { inputSchema: { type: 'object', properties: { id: { type: 'string' }, house: { type: 'string' } } } }
+  s.own = {
+    tools: [{ name: 'list_houses', description: 'Lists houses.', ...reads, ...takes }, { name: 'list_plants', description: 'The plants of a house.', ...reads, ...takes }, { name: 'get_plant', description: 'One plant.', ...reads, ...takes }, { name: 'water_plant', description: 'Waters a plant.', ...takes }],
+    call(name, input) {
+      used.push([name, input])
+      if (name === 'list_houses') return { answer: { houses: [{ id: 'north', name: 'North house' }, { id: 'glass', name: 'Glass house' }] } }
+      if (name === 'list_plants') return input.house ? { answer: { plants: plants.filter((p) => p.house === input.house).map(seen) } } : { error: 'which house?' }
+      const one = plants.find((p) => p.id === input.id)
+      if (!one) return { error: 'no such plant' }
+      if (name === 'water_plant') { if (one.soil >= 30) return { error: 'it is wet enough' }; one.soil = 80 }
+      return { answer: seen(one) }
+    },
+  }
+  const x = await world(t, 'mcp', { address: `${s.at}/plain` })
+  const b = await x.send({ do: 'connection-in', origin: HOME, port: null, kind: 'mcpapp', address: `${s.at}/mcp`, trust: true } as any); assert.ok(b.ok, b.error)
+  const made = await x.w.m.s.handle({ do: 'connection-signed', address: await s.walk(b.connect!.url!) }); assert.ok(made.ok, made.error)
+  const id = made.connect!.about!.id
+  // the example's file as it stands, only with the stand-in's address where its own service would be
+  const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/examples/greenhouse/evoflock-extension.json'), 'utf8'))
+  assert.deepEqual(problems(file, 'repository'), [], 'the example is in order as it stands')
+  useExtensions([{ ...file, connect: { sign: 'mcp', at: `${s.at}/mcp` }, reaches: [new URL(s.at).hostname] } as Extension])
+  const tiles = async () => { const r = await x.send({ do: 'connection-tiles' }); assert.ok(r.ok, r.error); return r.connect!.tiles! }
+  const strips = async () => { const r = await x.send({ do: 'connection-strips', project: 3 } as any); assert.ok(r.ok, r.error); return r.connect!.strips! }
+  // before the choice: the page asks which house, with the two the service names, and no plant is asked for
+  const choices = await x.send({ do: 'connection-choices', id }); assert.ok(choices.ok, choices.error)
+  assert.deepEqual(choices.connect!.choices, [{ key: 'house', name: 'House', options: [{ value: 'north', show: 'North house' }, { value: 'glass', show: 'Glass house' }], chosen: null, old: false }])
+  assert.equal((await tiles()).length, 0)
+  assert.deepEqual(used.filter(([n]) => n === 'list_plants'), [])
+  assert.ok((await x.send({ do: 'connection-choose', id, name: 'house', value: 'north' } as any)).ok)
+  // Home's tile counts by state, a project's strip is a board by bed: both of the chosen house only
+  assert.deepEqual((await tiles()).map((v) => [v.extension, v.widget.show, v.widget.by, v.items.map((i) => [i.title, i.state])]), [['greenhouse', 'count', 'state', [['Tomato', 'thirsty'], ['Basil', 'fine'], ['Fig', 'fine']]]])
+  assert.deepEqual((await strips()).map((v) => [v.panel.name, v.needs, v.parts.map((p) => [p.show, p.by, p.items.map((i) => i.bed)])]), [['Beds', [], [['board', 'bed', ['Bed 1', 'Bed 1', 'Bed 2']]]]])
+  assert.ok(used.filter(([n]) => n === 'list_plants').every(([, input]) => (input as { house: string }).house === 'north'))
+  // a link in a chat becomes its card; "Water it" is there because the plant is thirsty
+  const LINK = 'https://greenhouse.example/p/4'
+  const card = async () => (await x.send({ do: 'connection-card', link: LINK, fresh: true })).connect!.card!
+  let c = await card()
+  assert.deepEqual([c.item.title, c.item.state, c.item.soil, (c.buttons as { name: string }[]).map((v) => v.name)], ['Tomato', 'thirsty', 22, ['Water it', 'Open in Greenhouse']])
+  const press = () => x.send({ do: 'connection-press', link: LINK, button: 0, seen: { id: '4' } })
+  const done = await press(); assert.ok(done.ok, done.error)
+  assert.deepEqual(used.filter(([n]) => n === 'water_plant'), [['water_plant', { id: '4' }]])
+  c = await card()
+  // the page leaves “Water it” out now, since `thirsty` says no; pressed from a page that still shows it, it is refused
+  assert.deepEqual([c.item.state, c.item.soil, c.item.thirsty], ['fine', 80, false])
+  assert.equal((await press()).status, 409)
+  // the other house: the tile follows the choice
+  assert.ok((await x.send({ do: 'connection-choose', id, name: 'house', value: 'glass' } as any)).ok)
+  assert.deepEqual((await tiles())[0]!.items.map((i) => i.title), ['Orchid'])
+})

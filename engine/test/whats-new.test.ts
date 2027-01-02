@@ -36,8 +36,8 @@ function mind() {
 
 /** What a release says is new and agents are not told of: their person sees or does it, or it tells itself. By pull request. */
 const NOT_TOLD: Record<string, number[]> = {
-  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472, 483, 484, 485, 486, 487, 490, 492, 493, 502, 504, 505, 507, 520, 569, 571, 585, 592, 556, 586, 602, 603, 614],
-  "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444, 462, 475, 511, 541, 551, 554, 555, 557, 559, 560, 564, 566, 567, 570, 573, 574, 577, 578, 580, 584, 587, 591, 596, 604, 608],
+  "a screen or a card of the app": [298, 318, 320, 321, 324, 330, 334, 342, 349, 354, 355, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 371, 372, 374, 375, 376, 377, 378, 379, 380, 381, 383, 384, 385, 386, 388, 389, 391, 393, 394, 396, 397, 398, 399, 400, 401, 402, 403, 408, 427, 429, 440, 441, 448, 466, 467, 468, 470, 472, 483, 484, 485, 486, 487, 490, 492, 493, 502, 504, 505, 507, 520, 569, 571, 585, 592, 556, 586, 602, 603, 614, 623],
+  "extensions, which their person adds": [352, 390, 395, 404, 405, 406, 417, 418, 420, 421, 422, 425, 444, 462, 475, 511, 541, 551, 554, 555, 557, 559, 560, 564, 566, 567, 570, 573, 574, 577, 578, 580, 584, 587, 591, 596, 604, 608, 619, 622],
   "told in every wake or by the tool when it matters": [305, 514, 546],
   "what happens when their person takes a connection away": [325],
   "this telling itself": [437],
@@ -69,7 +69,7 @@ async function surface(): Promise<Set<string>> {
   for (const place of ["", "1", "work"]) {
     const { dir, brain, clock } = mind(), url = "http://127.0.0.1:1";
     fs.writeFileSync(path.join(dir, "control", "connect.json"), JSON.stringify({ url, token: "t" }));
-    for (const [k, v] of Object.entries({ connections: "1", role: "1", ownModel: "1", jobs: "1", calls: "1", projects: "lead", endless: "1", tries: '["panels"]', place })) brain.setState(k, v);
+    for (const [k, v] of Object.entries({ connections: "1", role: "1", ownModel: "1", jobs: "1", calls: "1", projects: "lead product", endless: "1", tries: '["panels"]', place })) brain.setState(k, v);
     for (const k of ["RIGHTS", "ROLE", "PROJECT", "JOB", "WHITEBOARD", "PLACE"]) Object.assign(process.env, { [`${k}_URL`]: url, [`${k}_TOKEN`]: "t" });
     Object.assign(process.env, { RIGHTS_PACKAGES: "1", RIGHTS_ALL: "1" });
     const server = selfTools(brain, loadConfig(dir, {}), clock, brain.startWake("t", "m").id, boardFrom({ BOARD_URL: url, BOARD_TOKEN: "t" }), chatFrom(url, "t"));
@@ -228,6 +228,6 @@ test("the one that looks after a home with others hears of all it can use, over 
   s.brain.setState("rooms", JSON.stringify([{ room: 1, name: "Trailer", with: ["Moss"] }]));
   const told = [await s.wake(), await s.wake(), await s.wake(), await s.wake()].map((p) => NEWS.filter((n) => p.includes(n.text)).map((n) => n.id));
   assert.ok(told[0]!.length > 5 && told[1]!.length > 3, JSON.stringify(told));
-  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "started-once"].includes(i)));
+  assert.deepEqual(told.flat(), NEWS.map((n) => n.id).filter((i) => !["numbers", "controls", "tickets", "forms", "publish-at", "side-by-side", "look-later", "extension-panels", "extension-numbers", "numbers-of-what-went-out", "look-at-one-step", "name-with-plan", "day-and-outside", "steps-come-back", "persons-money", "started-once", "tickets-of-product", "service-errors"].includes(i)));
   assert.deepEqual(told[3], []);
 });

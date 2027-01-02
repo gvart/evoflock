@@ -2,9 +2,10 @@
 // is reported from outside. Only the models, GitHub's site and the page on the internet are pretended; git is the real one.
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gitEnv } from '../../engine/src/connections.ts'
 import { github } from './fixtures/github.ts'
@@ -14,7 +15,7 @@ import { world as toolsWorld } from './fixtures/tools-world.ts'
 const REPO = 'gvart/tide-clock', SITE = 'https://tide.example.org/'
 
 /** Evo looks after the home; Lena leads, Bo builds, Cleo checks and Otto sends things out. All four reach the project at GitHub. */
-async function world(t: TestContext, o: { private?: boolean } = {}) {
+async function world(t: TestContext, o: { private?: boolean; /** what comes in from GitHub is looked for so often, in ms */ looks?: number } = {}) {
   const now = { t: Date.now() }, hub = await github(t), clock = { now: () => now.t, mono: () => performance.now() }
   hub.add(REPO, { private: o.private ?? true })
   const x = await toolsWorld(t, 'githubapp', hub.signed, 'alone', {}, { clock })
@@ -29,7 +30,7 @@ async function world(t: TestContext, o: { private?: boolean } = {}) {
     main: (repo, commit) => { if (!site.byHand) live(repo, commit) },
     starts: (_file, body) => { site.started.push(body.ref); if (site.byHand) live(REPO, hub.git(REPO, 'rev-parse', 'main')) },
   }
-  const w = await teamWorld(t, x, now, { Evo: 3, Lena: 2, Bo: 4, Cleo: 5, Otto: 6 }, { home: 3, outside: { every: 1e9, askEvery: 0, watch: false } as never,
+  const w = await teamWorld(t, x, now, { Evo: 3, Lena: 2, Bo: 4, Cleo: 5, Otto: 6 }, { home: 3, outside: { every: o.looks ?? 1e9, askEvery: 0, watch: false } as never,
     async also({ projects }) { for (const l of projects.dueLooks()) { assert.equal(l.url, SITE); site.looks++; projects.looked(l.id, site.up, site.up ? '' : 'error 500') } for (const l of projects.dueSites()) projects.siteLooked(l.project, l.url, site.up, site.up ? '' : 'error 500') } })
   for (const creature of [4, 5, 6]) await x.send({ do: 'connection-give', id: x.id, creature, give: true })
   for (const c of [2, 4, 5, 6]) await x.send({ do: 'connection-asks', creature: c, asks: false })
@@ -240,4 +241,95 @@ test('the power goes in the middle of a check, a merge, a deploy and the way bac
   assert.match(r.told.Otto!, /Your last wake was cut off/)
   assert.deepEqual([Object.keys(g.pulls), merges(), site.started.length, site.up], [['1', '2'], 2, 3, true])
   assert.deepEqual(await w.needs(), [], 'the person was asked nothing at all')
+})
+
+test('an old project is handed over with failing tests and nothing written down, and is kept as it is for weeks', { timeout: 180_000, skip: process.platform === 'win32' }, async (t) => {
+  const w = await world(t, { looks: 100 }), { evo, lena, bo, cleo, otto, hub, g, hubUse, git, play } = w, sh = promisify(execFile), tmp = mkdtempSync(join(tmpdir(), 'old-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  // as it was left years ago: two tests fail, and what the README says is not so any more
+  const files: Record<string, string> = {
+    'package.json': '{ "name": "tide-clock", "type": "module" }\n', 'README.md': 'Build it with `make site`, then copy it to the server.\n',
+    'tide.js': 'export const next = (t) => t + 12 * 60\nexport const place = (name) => ({ hamburg: 3 })[name]\n',
+    'tide.test.js': "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { next, place } from './tide.js'\ntest('the next high tide', () => assert.equal(next(0), 745))\ntest('a place is found however it is written', () => assert.equal(place('Hamburg'), 3))\ntest('a place nobody knows', () => assert.equal(place('moon'), undefined))\n",
+  }
+  const env = { PATH: process.env.PATH, HOME: tmp, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b' } as unknown as NodeJS.ProcessEnv, old = join(tmp, 'old'), bare = join(g.dir, `${REPO}.git`)
+  await sh('git', ['clone', '-q', bare, old], { env }); for (const [f, x] of Object.entries(files)) writeFileSync(join(old, f), x)
+  await sh('git', ['-C', old, 'add', '.'], { env }); await sh('git', ['-C', old, 'commit', '-qm', 'As it was left'], { env }); await sh('git', ['-C', old, 'push', '-q', 'origin', 'main'], { env })
+  /** the checks of a commit, as its workflow would run them: really */
+  let n = 0, run = 500
+  const ci = (sha: string): 'success' | 'failure' => { const at = join(tmp, `ci-${++n}`); mkdirSync(at); hub.git(REPO, '--work-tree', at, 'checkout', '-f', sha, '--', '.'); return spawnSync(process.execPath, ['--test'], { cwd: at, env }).status === 0 ? 'success' : 'failure' }
+  const built = (sha: string, how: string) => { g.runs[++run] = { name: 'Tests', status: 'completed', conclusion: how, run_attempt: 1, updated_at: new Date(w.now.t).toISOString(), head_branch: 'main', head_sha: sha, html_url: `https://github.com/${REPO}/actions/runs/${run}`, actor: { login: 'gvart' }, head_repository: { full_name: REPO }, repository: { full_name: REPO }, head_commit: { message: 'A change' } } }
+  g.main = [['Tests', ci('main')]]; assert.equal(g.main[0]![1], 'failure')
+  built(hub.git(REPO, 'rev-parse', 'main'), 'failure')
+  g.lives!.main = (_repo, sha) => { g.main = [['Tests', ci(sha)]]; built(sha, g.main[0]![1]) }
+  const issue = (number: number, title: string, who = 'OWNER') => ({ number, title, body: 'As I said.', user: { login: who === 'OWNER' ? 'gvart' : 'stranger' }, author_association: who, state: 'open', created_at: new Date(w.now.t).toISOString(), html_url: `https://github.com/${REPO}/issues/${number}` })
+  g.issues = [issue(4, 'Add a dark theme, an app and a shop', 'NONE'), issue(3, 'It is 25 minutes late'), issue(2, 'Hamburg is not found')]
+  const change = async (branch: string, step: number, edit: (at: string) => void) => {
+    const at = join(bo.home, branch)
+    await git(bo, 'clone', '-q', `https://github.com/${REPO}`, branch); await git(bo, '-C', at, 'switch', '-qc', `bo/${branch}`); edit(at); await git(bo, '-C', at, 'commit', '-qam', branch); await git(bo, '-C', at, 'push', '-q', '-u', 'origin', `bo/${branch}`)
+    const r = JSON.parse((await hubUse(bo, 'open_pull_request', { branch: `bo/${branch}`, title: branch, description: 'As the step asks' })).match(/\{[\s\S]*\}/)![0]).number as number
+    g.pulls[r]!.checks = [['Tests', ci(`refs/heads/bo/${branch}`)]]
+    await bo.use('project_step', { do: 'hand_in', step, text: `It is pull request ${r}.`, pull_request: `${REPO}#${r}` })
+    return r
+  }
+  const swap = (from: string, to: string) => (at: string) => { const f = join(at, 'tide.js'), x = readFileSync(f, 'utf8'); assert.ok(x.includes(from)); writeFileSync(f, x.replace(from, to)) }
+  let pr = 0
+  const check = (step: number) => cleo.use('project_check', { do: 'pass', step, text: 'I ran its tests and compared them with the main branch.', commit: hub.git(REPO, 'rev-parse', `refs/heads/${g.pulls[pr]!.ref}`) }), isOut = (step: number) => otto.use('project_check', { do: 'pass', step, text: 'It is in the main branch. Where it runs nobody could find out.' })
+
+  for (let i = 0; i < 2; i++) await w.minute()
+  await w.call('POST', `/chat/rooms/${w.chat.roomWith(evo.id)}/messages`, { text: `I have an old project at GitHub, ${REPO}. Take it over and keep it working. I want nothing new in it.` })
+  let r = await play({
+    Evo: async () => { await evo.use('hand_over_project', { name: 'The tide clock', about: 'An old project. Keep it working. Nothing new in it.', repo: REPO, endless: true, rhythm: { days: ['mon', 'thu'], time: '09:00', zone: 'UTC', report: 'mon' }, team: TEAM }) },
+    Lena: async () => {
+      await lena.use('project_page', { how: 'node --test tries it. make site, as the README says, is not there any more. Nothing shows where it runs or how it gets there.' })
+      await lena.use('project_plan', { steps: [{ title: 'The next tide is 25 minutes late', about: 'Issue 3; its test fails.', who: 'Bo', hope: 'Its test passes' }, { title: 'Hamburg is not found', about: 'Issue 2; its test fails.', who: 'Bo', hope: 'All tests pass' }] })
+    },
+    Bo: async () => { pr = await change('tide', 1, swap('12 * 60', '12 * 60 + 25')) }, Cleo: () => check(1),
+    // the other test still fails, as it did for years: that holds nobody up, once somebody looked
+    Otto: async () => {
+      await assert.rejects(hubUse(otto, 'merge_pull_request', { number: pr }), /its checks failed: Tests\. The same fail in main already.*failed_before/)
+      assert.match(await hubUse(otto, 'merge_pull_request', { number: pr, failed_before: true }), /"merged": ?true/); await isOut(1)
+    },
+  })
+  assert.match(r.told.Lena!, /say in your next report what you could not find/); assert.match(r.told.Lena!, /Mending those checks comes before anything new/)
+  r = await play({ Bo: async () => { pr = await change('hamburg', 2, swap('[name]', '[name.toLowerCase()]')) }, Cleo: () => check(2), Otto: async () => { await hubUse(otto, 'merge_pull_request', { number: pr }); await isOut(2) } })
+  assert.deepEqual(g.main, [['Tests', 'success']])
+  const steps = async () => (await w.call('GET', '/team-projects/1')).project.steps as any[], settle = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 100 && !await ok(); i++) await new Promise((done) => setTimeout(done, 50)) }
+  // the home made these by itself
+  await settle(async () => (await w.call('GET', '/starts')).starts.length === 2)
+  assert.deepEqual((await w.call('GET', '/starts')).starts.map((s: any) => [s.kind, s.repo, s.project, s.trouble]), [['builds', REPO, 1, null], ['issues', REPO, 1, null]])
+
+  // three weeks. What each was told last
+  const reports: string[] = [], said: Record<string, string> = {}
+  const measure = async (who: typeof otto) => { for (const m of who.prompts.at(-1)!.matchAll(/Look now how it did, as you sent it out: step (\d+)/g)) await who.use('project_next', { do: 'outcome', step: Number(m[1]), helped: 'yes', learned: 'Its test passes.' }) }
+  const week = async (acts: { Lena?: () => Promise<unknown>; Bo?: () => Promise<unknown>; Cleo?: () => Promise<unknown>; Otto?: () => Promise<unknown> } = {}) => {
+    const left = { ...acts }, at = async (k: 'Lena' | 'Bo' | 'Cleo' | 'Otto', now: RegExp) => { const last = w.who[k].prompts.at(-1)!; if (left[k] && now.test(last)) { const f = left[k]!; delete left[k]; await f() } }
+    for (let i = 0; i < 7 * 24; i++) {
+      const got = await w.minute({
+        Lena: async () => { if (/weekly report is due/.test(lena.prompts.at(-1)!)) { reports.push('x'); await lena.use('project_next', { do: 'report', text: 'It works, and all tests pass. I could not find out where it runs: tell us, and we watch it.' }) } await at('Lena', /Something came in/) },
+        Bo: () => at('Bo', /you can begin with step/), Cleo: () => at('Cleo', /and you check it/), Otto: async () => { await measure(otto); await at('Otto', /and you send it out/) },
+      }, 60 * 60_000)
+      for (const [k, v] of Object.entries(got)) if (v.includes('Projects you work on')) said[k] = v
+    }
+    assert.deepEqual(Object.keys(left), [], 'somebody was never given their part')
+  }
+  await week()
+  // the person writes an issue, a stranger another one
+  g.issues = [issue(9, 'Make it pink', 'NONE'), issue(8, 'Bremen is missing'), ...g.issues]
+  await settle(async () => (await steps()).some((s) => /Bremen/.test(s.title)))
+  await week({
+    Lena: () => lena.use('project_lead', { do: 'give', step: 3, who: 'Bo', text: 'It is true.' }), Bo: async () => { pr = await change('bremen', 3, swap('hamburg: 3', 'hamburg: 3, bremen: 4')) }, Cleo: () => check(3),
+    Otto: async () => { await hubUse(otto, 'merge_pull_request', { number: pr }); await isOut(3) },
+  })
+  // the same build fails for two commits, also while nobody has seen to it yet: one ticket
+  for (const c of ['a', 'b']) { built(c.repeat(40), 'failure'); await settle(async () => (await steps()).some((s) => /failed on main/.test(s.title) && (c === 'a' || /came 2 times/.test(s.about)))) }
+  assert.deepEqual((await steps()).map((s) => s.title).filter((x) => /main|pink|dark/.test(x)), [`Tests failed on main in ${REPO}`])
+  await week({ Lena: async () => { await lena.use('project_lead', { do: 'give', step: 4, text: 'A computer at GitHub was away; it passes again.' }); await lena.use('project_step', { do: 'take', step: 4 }); await lena.use('project_step', { do: 'hand_in', step: 4, text: 'Nothing to mend.', helped: 'yes', learned: 'It was not us.' }) }, Cleo: () => cleo.use('project_check', { do: 'pass', step: 4, text: 'So it is.' }), Otto: () => otto.use('project_check', { do: 'pass', step: 4, text: 'Nothing of it has to go out.' }) })
+  // and a week in which nothing happens: nobody makes work of it
+  await week()
+  assert.match(said.Lena!, /Nothing is left on the list.*If they want it kept as it is, add only what it needs.*an empty list is right/)
+  for (const k of ['Bo', 'Cleo', 'Otto']) assert.match(said[k]!, /Nothing in it waits for you now/, k)
+  assert.equal(reports.length, 3)
+  assert.deepEqual(await w.needs(), [], 'the person was asked nothing')
+  assert.equal(hub.git(REPO, 'rev-list', '--count', 'main'), '5', 'and nothing else was changed')
 })

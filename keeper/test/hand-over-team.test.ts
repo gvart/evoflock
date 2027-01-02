@@ -10,7 +10,7 @@ import { peopleHere } from '../src/chat-serve.ts'
 import { Chat } from '../src/chat.ts'
 import { projectForCreature } from '../src/project-serve.ts'
 import { Projects } from '../src/projects.ts'
-import { names, rightsForCreature } from '../src/rights-serve.ts'
+import { names, newRepo, rightsForCreature } from '../src/rights-serve.ts'
 import { demo } from './fixtures/demo.ts'
 
 test('the agent that looks after the home hands a project over to a team right after its person asked, and nobody else can', async (t) => {
@@ -40,7 +40,7 @@ test('the agent that looks after the home hands a project over to a team right a
   assert.equal(projects.list().length, 0)
 
   const made = await hand(1, shop)
-  assert.deepEqual([made.status, made.state, made.limits], [200, 'started', { mostWeek: 0.2 }], JSON.stringify(made))
+  assert.deepEqual([made.status, made.state, made.limits], [200, 'started', { mostWeek: 0.2, most: 10, mostHours: 20 }], JSON.stringify(made))
   const p = projects.get(made.project) as any
   assert.deepEqual([p.state, p.handsOff, p.involve, p.lead.id, p.page.repo, p.team.map((m: any) => m.id), p.roles.map((r: any) => [r.who.id, r.role])], ['planning', true, shop.involve, 2, 'ada/shop', [2, 3, 4], [[3, 'builder'], [4, 'checker']]])
   // the plan of the one in charge begins the work: no yes in between
@@ -67,6 +67,13 @@ test('the agent that looks after the home hands a project over to a team right a
   assert.deepEqual([mine.projects[1].inCharge, mine.projects[1].steps.map((x: any) => [x.title, x.who])], [people.name(2), [['Read the code', people.name(3)]]])
   // nobody else does, and it can only read
   assert.deepEqual(await read(3, '/handed'), [200, { projects: [] }])
+  // what is sent out needs a place for its code: the person is asked for it once, with a link that is filled in, and nothing is opened before
+  const ships = { name: 'Büro & Werkzeug: lend it!', about: 'Neighbours lend things.', team: [...shop.team.slice(0, 2), { who: 4, role: 'operator' }, { who: 4, role: 'checker' }] }, before = projects.list().length
+  const asks = await hand(1, { ...ships, repoAsked: false }), link = new URL(asks.link)
+  assert.deepEqual([asks.state, link.origin + link.pathname, Object.fromEntries(link.searchParams), projects.list().length], ['repo', 'https://github.com/new', { name: 'buro-werkzeug-lend-it', description: 'Neighbours lend things.', visibility: 'private' }, before])
+  assert.equal(new URL(newRepo('家', '')).search, '?visibility=private')
+  // with a name for it, after a no, or where nothing is sent out, nobody is asked
+  for (const more of [{ repo: 'ada/lend' }, { repoAsked: true }, {}]) assert.match((await hand(1, { ...ships, repoAsked: false, ...more, ...('repo' in more || 'repoAsked' in more ? {} : { team: [{ who: 2, role: 'lead' }] }) })).error, /in the team twice|at least two/)
   // the next one: what is there is shown first, and nothing is opened
   const next = { ...shop, name: 'The shop again' }, n = projects.list().length, shown = await hand(1, { ...next, looked: false })
   assert.deepEqual([shown.status, shown.state, shown.projects.map((x: any) => [x.project, x.name, x.lead]), projects.list().length], [200, 'exists', [[blog.project, 'The blog', people.name(2)], [made.project, 'The shop', people.name(2)]], n])

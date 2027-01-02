@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerFor, isOlder, pageFile, versionOf } from '../src/pages.ts'
+import { aheadKey, answerFor, isOlder, pageFile, versionOf } from '../src/pages.ts'
 
 const dir = join(import.meta.dirname, '..', '..', 'keeper', 'public'), origin = 'http://pi.local:8080'
 
@@ -46,4 +46,13 @@ test('the setup windows have the same letters as the pages, byte for byte', () =
   for (const f of ['fonts.css', ...fonts.map((x) => join('fonts', x))]) assert.ok(readFileSync(join(ui, f)).equals(readFileSync(join(pages, f))), f)
   // the one that records is never seen
   for (const page of readdirSync(ui).filter((f) => f.endsWith('.html') && f !== 'record.html')) assert.match(readFileSync(join(ui, page), 'utf8'), /href="fonts\.css"[^]*font-src 'self'|font-src 'self'[^]*href="fonts\.css"/, page)
+})
+
+test('a house that is ahead of the app is said once for that house and those two versions, and never for one that is not ahead', () => {
+  const H = 'http://house.example'
+  assert.equal(aheadKey(H, '0.36.0', '0.35.0', null), `${H} 0.36.0 0.35.0`)
+  assert.equal(aheadKey(H, '0.36.0', '0.35.0', `${H} 0.36.0 0.35.0`), null, 'said already')
+  assert.equal(aheadKey(H, '0.37.0', '0.35.0', `${H} 0.36.0 0.35.0`), `${H} 0.37.0 0.35.0`, 'a still newer house is said again')
+  assert.equal(aheadKey('http://other.example', '0.36.0', '0.35.0', `${H} 0.36.0 0.35.0`), 'http://other.example 0.36.0 0.35.0', 'another house is another matter')
+  for (const house of ['0.35.0', '0.34.9', null, undefined]) assert.equal(aheadKey(H, house, '0.35.0', null), null, String(house))
 })

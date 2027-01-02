@@ -56,7 +56,7 @@ test('a team looks after a channel, and learns from its numbers', { timeout: 120
 
   await w.call('POST', `/chat/rooms/${w.chat.roomWith(evo.id)}/messages`, { text: 'Grow my channel about tide clocks: make and post videos on YouTube, Instagram and TikTok, and learn from the numbers.' })
   let r = await play({
-    Evo: () => evo.use('hand_over_project', { name: 'Tide clock channel', about: 'Grow the channel about tide clocks with videos.', endless: true, rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '09:00', zone: 'UTC', report: 'mon' }, team: [{ who: 'Lena', role: 'lead' }, { who: 'Pia', role: 'builder' }, { who: 'Cleo', role: 'checker' }, { who: 'Otto', role: 'operator' }] }),
+    Evo: () => evo.use('hand_over_project', { name: 'Tide clock channel', about: 'Grow the channel about tide clocks with videos.', without_repo: true, endless: true, rhythm: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], time: '09:00', zone: 'UTC', report: 'mon' }, team: [{ who: 'Lena', role: 'lead' }, { who: 'Pia', role: 'builder' }, { who: 'Cleo', role: 'checker' }, { who: 'Otto', role: 'operator' }] }),
     Lena: async () => {
       await lena.use('project_page', { how: 'One minute each, upright, the title is a question.', places: [{ name: 'Tide and Clock on YouTube' }, { name: 'Tide on Instagram' }], errors: 'The comments on YouTube' })
       await lena.use('project_plan', { steps: [{ title: 'Low tide in one minute', about: 'A film for YouTube and Instagram.', who: 'Pia', hope: 'More than 1,000 views in 3 days' }, { title: 'Why clocks run late', who: 'Pia', hope: 'People stay longer than 40%' }] })

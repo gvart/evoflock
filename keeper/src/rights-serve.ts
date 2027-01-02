@@ -6,7 +6,7 @@ import type { AnyCommand } from './helper-client.ts'
 import { costOf, mostOf, startOf } from './lab-own.ts'
 import { tooLittle } from './lab-ask.ts'
 import { grantText, wantsTo } from './permits.ts'
-import type { Projects } from './projects.ts'
+import { likeWeek, type Projects } from './projects.ts'
 import { BadPublication, readPrepared, type Publications } from './publications.ts'
 import { readSmall } from './role-serve.ts'
 import type { MyRole } from './roles.ts'
@@ -30,6 +30,11 @@ const ASKED_MS = 30 * 60_000
 export function names(said: string[], repo: unknown): boolean {
   const parts = (typeof repo === 'string' ? repo : '').trim().replace(/(\.git)?\/*$/, '').split('/').at(-1)!.split(/[-_.\s]+/).filter(Boolean).map((x) => x.replace(/[^\p{L}\p{N}]/gu, '\\$&'))
   return parts.length > 0 && said.some((t) => new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[-_.\\s]*')}(?![\\p{L}\\p{N}])`, 'iu').test(t))
+}
+/** GitHub's own page for a new project, filled in as far as it can be (docs.github.com, "Creating a new repository from a URL query"). */
+export function newRepo(name: unknown, about: unknown): string {
+  const plain = String(name ?? '').normalize('NFKD').replace(/[^\w\s.-]/g, '').trim().toLowerCase().replace(/[\s_.-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60).replace(/-$/, ''), says = String(about ?? '').replace(/\s+/g, ' ').trim()
+  return `https://github.com/new?${new URLSearchParams({ ...(plain ? { name: plain } : {}), ...(says ? { description: says.length > 200 ? `${says.slice(0, 199)}…` : says } : {}), visibility: 'private' })}`
 }
 const MAX_WHO = 10
 /** And for all it looks after, without naming them. */
@@ -201,6 +206,8 @@ export function rightsForCreature(o: RightsServe) {
         const there = b.looked === false ? o.projects.going() : []
         if (there.length) return send(res, 200, { state: 'exists', projects: there }), true
         if (!Array.isArray(b.team) || b.team.length < 2 || b.team.length > 20) throw new No('a team that works by itself needs at least two agents: nobody passes their own work')
+        // a program that is sent out again and again needs a home for its code, and only the person can make one: asked once, before anything is opened
+        if (b.repoAsked === false && b.repo === undefined && (b.team as unknown[]).some((m) => (m as { role?: unknown } | null)?.role === 'operator')) return send(res, 200, { state: 'repo', link: newRepo(b.name, b.about) }), true
         // whoever looks after the home knows everybody who lives in it
         const all = o.people.ids().filter((x) => x !== id && o.people.life(x))
         const roles: Record<string, string> = {}, team: number[] = []
@@ -216,7 +223,8 @@ export function rightsForCreature(o: RightsServe) {
         if (!Object.values(roles).includes('checker')) throw new No('the team needs a checker: without one nobody looks at the work before it counts')
         if (!Object.values(roles).includes('builder')) throw new No('the team needs a builder')
         const files = b.files === undefined ? [] : o.chat.filesBy(b.files, { creature: id, life: life.id }).map((f) => f.id)
-        const limits = b.most === undefined && b.mostWeek === undefined ? { mostWeek: HAND_WEEK } : { ...(b.most === undefined ? {} : { most: b.most }), ...(b.mostWeek === undefined ? {} : { mostWeek: b.mostWeek }) }
+        // a part of the plan's week holds only those who think with a plan: dollars and hours for the others go with it, as they do the other way round
+        const week = b.most === undefined ? b.mostWeek ?? HAND_WEEK : b.mostWeek, limits = { ...(week === undefined ? {} : { mostWeek: week }), ...(b.most !== undefined ? { most: b.most } : typeof week === 'number' && week > 0 && week <= 1 ? likeWeek(week) : {}) }
         const p = o.projects.create({ name: b.name, about: b.about ?? '', team, lead, ...limits, roles, handsOff: true, involve: b.involve ?? [], namesOk: true, ...(b.repo === undefined ? {} : { page: { repo: b.repo } }), ...(b.endless === true ? { endless: true, rhythm: b.rhythm } : {}), ...(files.length ? { files } : {}) }, { creature: id, life: life.id }, names(o.chat.saidTo({ creature: id, life: life.id }, 50), b.repo))
         send(res, 200, { state: 'started', project: p.id, lead: nameOf(lead), limits })
       } else throw new No('not found', 404)

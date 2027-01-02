@@ -216,6 +216,15 @@ test("before a project is handed over, it sees which ones are there", async () =
   assert.deepEqual(sent.map((x) => x.looked), [false, true]);
 });
 
+test("for what has no place for its code yet, it is given the link its person needs, once", async () => {
+  const sent: any[] = [], link = "https://github.com/new?name=lend-it&visibility=private";
+  const call = toolsOf((s) => rightsTools(s, { handOver: async (v: any) => { sent.push(v); return v.repoAsked === false ? { state: "repo", link } : { project: 8, lead: "Moss" }; } } as any));
+  const asks = await call("hand_over_project", { name: "Lend it" });
+  assert.ok(asks.includes(`Open ${link} `) && /^Nothing was opened yet\.[^]*Add README[^]*only this once/.test(asks), asks);
+  for (const more of [{ without_repo: true }, { repo: "ada/lend-it" }]) assert.match(await call("hand_over_project", { name: "Lend it", ...more }), /handed over, as project 8\./);
+  assert.deepEqual(sent.map((x) => [x.repoAsked, x.repo, "without_repo" in x]), [[false, undefined, false], [true, undefined, false], [undefined, "ada/lend-it", false]]);
+});
+
 test("what is written on a ticket reaches whoever does it, and stands in what it reads when it wakes", () => {
   const e = { name: "G", step: 3, title: "Record", words: "Also the wren." };
   assert.match(workNews({ ...e, what: "comment", by: "person", wakes: true })!, /In the project "G" your person wrote on step 3.*Also the wren.*Take it into account.*do comment/);

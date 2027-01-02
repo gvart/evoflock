@@ -7,7 +7,7 @@ export type NewsAsk = { project: string; what: 'issues' | 'pulls' | 'labels' | '
 /** One thing that is new, such as an issue. `n` rises, but for builds: one that began earlier may fail later. `belongs`: whoever wrote it is one of the project's own people. */
 export type NewsItem = { n: number; at: number; title: string; text: string; by: string; belongs: boolean; open: boolean; link: string | null
   /** of an issue or a pull request, also where `n` is that of the label's event */ number?: number; pull?: true; draft?: true; /** from which branch into which */ from?: string; into?: string
-  /** who put the label on */ put?: string; /** of a build: its branch and commit, and which try it was */ branch?: string; commit?: string; attempt?: number; /** the same build went through on that branch since */ mended?: true }
+  /** who put the label on */ put?: string; /** of a build: its branch and commit, and which try it was */ branch?: string; commit?: string; attempt?: number; /** the same build went through on that branch since */ mended?: true; /** when it began to fail there, without having gone through since */ red?: number }
 /** `upTo`: how far it was looked, also where nothing of it counts */
 export type News = { news: NewsItem[]; upTo: number }
 type Obj = Record<string, any>
@@ -79,8 +79,10 @@ export async function githubNews(read: Read, a: NewsAsk, ours?: string): Promise
   const runs = numbered(listed((await read(`${at}/actions/runs?status=completed&per_page=50${branch ? `&branch=${encodeURIComponent(branch)}` : ''}`))?.workflow_runs), 'id')
   const key = (r: Obj) => JSON.stringify([r.workflow_id ?? r.name, r.head_branch, own(r)]), well = new Map<string, number>()
   for (const r of runs) if (r.conclusion === 'success') well.set(key(r), Math.max(well.get(key(r)) ?? 0, r.id))
+  const red = new Map<string, number>(), since = new Map<number, number>()
+  for (const r of [...runs].sort((x, y) => x.id - y.id)) { if (r.conclusion === 'success') red.delete(key(r)); else if (FAILED.includes(r.conclusion)) { if (!red.has(key(r))) red.set(key(r), time(r.updated_at)); since.set(r.id, red.get(key(r))!) } }
   const news = runs.filter((r) => FAILED.includes(r.conclusion)).map((r): NewsItem => ({ n: r.id, at: time(r.updated_at), title: str(r.name, 200), text: str(r.head_commit?.message, 2000), by: login(r.triggering_actor ?? r.actor),
     // a change from a copy of the project is a stranger's: they decide how often it fails, and what is said of it
-    belongs: own(r), open: true, link: link(r.html_url), branch: str(r.head_branch, 250), commit: str(r.head_sha, 64), attempt: Number(r.run_attempt) || 1, ...((well.get(key(r)) ?? 0) > r.id ? { mended: true as const } : {}) })).sort((x, y) => x.at - y.at || x.n - y.n)
+    belongs: own(r), open: true, link: link(r.html_url), branch: str(r.head_branch, 250), commit: str(r.head_sha, 64), attempt: Number(r.run_attempt) || 1, red: since.get(r.id)!, ...((well.get(key(r)) ?? 0) > r.id ? { mended: true as const } : {}) })).sort((x, y) => x.at - y.at || x.n - y.n)
   return { news, upTo: upTo(news) }
 }

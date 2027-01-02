@@ -40,6 +40,11 @@ arranges Home, adds a screen made of the app's own parts, and brings a page of i
    for a button that is not always there), a tile and the first things after the sign-in. Its `answers.json` says what
    the service's tools would answer, so `npm run check-extension -- <your folder> --run` fills the card and says what
    each button would do, without the service.
+   `docs/examples/greenhouse/` adds what a service with several teams or places needs: a choice the person makes once
+   (`choose`), a tile that counts and a project's board, both only of what was chosen.
+   In a home such an extension works with the tool server that the person connected under Services by signing in, at
+   exactly the address in `connect.at`. A service that has only a key can't be connected by an extension from a
+   repository yet, and `mentions`, `starts` and `news` are checked but not used yet: the check says so.
 7. **A service of your own, without a server.** `docs/examples/shelf/` brings a program: a small tool server in one
    file that the home runs in a closed box. It gives a card, a tile on Home and a panel for a project. Its `server.js`
    says in its first lines what a program must answer. `npm run check-extension -- <your folder> --run` starts your
@@ -61,7 +66,7 @@ until the person adds it again and says yes to its sheet.
 | --- | --- |
 | `extension` | `1`, the number of this format |
 | `id`, `name`, `version`, `maker`, `about` | who it is |
-| `connect` | `{ "sign": "mcp", "at": … }` for a tool server one signs in to, `{ "sign": "key", "base": …, "how": "bearer" }` for a key, `{ "sign": "none" }` with a program |
+| `connect` | `{ "sign": "mcp", "at": … }` for a tool server one signs in to, `{ "sign": "key", "base": …, "how": "bearer" }` for a key (see "A service with a key"), `{ "sign": "none" }` with a program |
 | `reaches` | every host that is called for it. Nothing else is called |
 | `guide` | what agents are told about the service, up to 6,000 letters |
 | `program` | a tool server of its own, which runs in a closed box (below) |
@@ -288,7 +293,7 @@ An extension may bring a tool server of its own: `"program": { "run": ["node", "
 - `run` begins with `node` or `python3`. Finished (compiled) programs are not taken.
 - Every file is named with its sha256, and every package with its exact version, so that a yes covers exactly what was seen.
   The home fetches the packages; the program cannot.
-- With `"sign": "key"` it is given the key of its connection, which can go nowhere but to those hosts.
+- With `"sign": "key"` an extension that comes with the app is given the key of its connection, which can go nowhere but to those hosts. The program of one from a repository never gets a key.
 - It is answered to, it does not talk by itself: for each question it may say 2 MB, one message 1 MB at most, and it has
   30 seconds for an answer. One that says more, answers late or stops listening is ended and its container removed; it
   starts again at its next use.
@@ -299,6 +304,28 @@ An extension may bring a tool server of its own: `"program": { "run": ["node", "
 A person pastes the address of a repository. The home takes the file at a tag or an exact commit, never from a moving branch,
 and shows who made it, which hosts it reaches, which tools it uses by itself, which tools change things, its guide, and whether
 it brings a program. A newer version asks again only when one of these changed (`reachesMore`).
+
+## A service with a key
+
+Some services have no sign-in, only a key that you copy from your account there. An extension from a repository can
+work with such a service, for reading only:
+
+```json
+"connect": { "sign": "key", "base": "https://api.weather.example/v1", "how": "header", "header": "X-Api-Key",
+             "hint": "Under Account, API keys, at weather.example." },
+"reaches": ["api.weather.example"],
+"reads": { "now": { "get": "/harbours/now", "items": "harbours", "pick": { "title": "name", "value": "wind" }, "every": "15m" } }
+```
+
+- After it is added, its row under "From a repository" says that it needs a key, with the button "Type the key". Until
+  then it shows nothing and the service is not asked. `hint` tells the person where to find a key.
+- The home keeps the key with the extension and sends it with nothing but a `GET` to a path below `base`, as a bearer
+  token or in the header you name. An answer that sends on to another address is an error: the key is not carried along.
+- Nothing can be changed with it. A button with a `tool` is refused by the check, a button with a `job` or `open` works
+  as everywhere. No program and no agent gets the key, and the page never shows more than its last four letters.
+- A newer version keeps the key only while `base`, `how` and `header` are the same. One that names another address
+  asks the person for the key again.
+- The key goes when the person takes it away or removes the extension.
 
 ## After it is removed
 
